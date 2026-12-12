@@ -1,0 +1,442 @@
+import random
+from dataclasses import replace
+
+import pygame
+import pytest
+from table import ANY_DECK, CARDS, ME, OPPONENT, PLENTY_OF_MANA, Table, engaged
+from test_client_match import MatchWindow
+from test_random_matches import play_random_match
+
+from clash.cards import Zone
+from clash.client.animation import Glide, Stage, Step, deal_steps, is_untouched, steps_for
+from clash.client.look import LOGICAL_SIZE
+from clash.client.match_controls import MatchControls
+from clash.client.match_events import describe_event
+from clash.client.screens.result import ResultScreen
+from clash.protocol import messages as m
+from clash.rules import EndReason, Match, Phase, view_for
+
+
+def seen(events, player):
+    return tuple(event.seen_by(player) for event in events)
+
+
+class AnimatedWindow(MatchWindow):
+    """Time passes only when the test says so."""
+
+    watches_animations = True
+
+    def happens(self, events):
+        self.receive(m.MatchUpdate(seen(events, self.player), view_for(self.table.match, self.player)))
+
+    def wait(self, seconds):
+        self.app.step(seconds)
+        self.app.draw()
+
+    @property
+    def stage(self):
+        return self.screen._stage
+
+
+# steps
+
+
+def test_every_animation_of_random_matches_can_be_drawn_and_ends_at_the_right_position():
+    surface = pygame.Surface(LOGICAL_SIZE)
+    kinds = set()
+    stages = {}
+
+    def watch(match, events):
+        for player in (ME, OPPONENT):
+            view = view_for(match, player)
+            stage, controls = stages[player]
+            controls.start_animations()
+            steps = steps_for(stage.view, seen(events, player), CARDS)
+            kinds.update(type(step).__name__ for step in steps)
+            stage.add(steps)
+            while stage.is_busy:
+                stage.draw(surface, lambda board, hidden: board.draw(surface, controls, None, hidden))
+                stage.advance(0.23)
+            assert replace(stage.view, actions=view.actions, decision=view.decision, result=view.result) == view
+            stage.view = view
+            controls.set_view(view)
+
+    def start(match):
+        for player in (ME, OPPONENT):
+            view = view_for(match, player)
+            stages[player] = Stage(view), MatchControls(CARDS, view, lambda request: None)
+
+    for seed in range(4):
+        stages.clear()
+        play_random_match(seed, started=start, watch=watch)
+
+    assert kinds >= {"Glide", "Arrow", "Battle", "Banner"}
+
+
+def test_creatures_that_return_together_move_together():
+    table = Table(mine={"hand": ["Tsunami"]}, theirs={"battle": ["Zrul", "Flux", "June"]})
+    before = view_for(table.match, ME)
+
+    steps = [step for step in steps_for(before, table.play("Tsunami"), CARDS) if isinstance(step, Glide)]
+
+    # paying with five mana, playing the card, and one step for all three creatures
+    assert len(steps) == 7
+    assert len(steps[6]._moves) == 3
+
+
+def test_mana_is_engaged_one_card_after_the_other_from_left_to_right():
+    table = Table(mine={"hand": ["Gulgurd"], "mana": ["June", "Zrul", "Flux", "June", "Zrul", "Flux", "Volta"]})
+    before = view_for(table.match, ME)
+    june, zrul, flux, june_2, zrul_2, flux_2, volta = [card.uid for card in before.own.mana]
+
+    events = table.match.play_card(ME, table.mine("Gulgurd"), [zrul_2, volta, june, zrul, flux_2, flux])
+    steps = steps_for(before, events, CARDS)
+
+    engaged_cards = [[card.uid for card in step.after.own.mana if card.engaged] for step in steps]
+    assert engaged_cards == [
+        [june],
+        [june, zrul],
+        [june, zrul, flux],
+        [june, zrul, flux, zrul_2],
+        [june, zrul, flux, zrul_2, flux_2],
+        [june, zrul, flux, zrul_2, flux_2, volta],
+        # Gulgurd enters the battle zone
+        [june, zrul, flux, zrul_2, flux_2, volta],
+    ]
+    assert all(step.duration > 0 for step in steps)
+    assert june_2 not in engaged_cards[-1]
+
+
+def test_hidden_cards_stay_hidden_while_they_move():
+    table = Table(Phase.ATTACK, theirs={"deck": ["Baraq"]})
+    before = view_for(table.match, ME)
+    events = seen(table.match.end_turn(ME), ME)
+    stage = Stage(before)
+    stage.add(steps_for(before, events, CARDS))
+
+    poses = []
+    while stage.is_busy:
+        step = stage._steps[0]
+        if isinstance(step, Glide):
+            poses += [pose for uid in step._moves for pose in step._motions[uid]]
+        stage.advance(step.duration)
+
+    assert len(poses) == 2
+    assert all(pose.card is None for pose in poses)
+
+
+def test_card_turns_over_when_it_is_drawn_or_played_from_a_hidden_hand():
+    table = Table(Phase.ATTACK, theirs={"deck": ["Baraq"], "hand": ["Flux"]})
+    for player, events, expected in (
+        (OPPONENT, table.match.end_turn(ME), 1),
+        (ME, table.match.play_mana(OPPONENT, table.theirs("Flux")), 4),
+    ):
+        # the view before does not matter for this, as long as the card is where it starts
+        view = view_for(Table(Phase.ATTACK, theirs={"deck": ["Baraq"], "hand": ["Flux"]}).match, player)
+        stage = Stage(view)
+        stage.add(step for step in steps_for(view, seen(events, player), CARDS) if isinstance(step, Glide))
+        while stage.is_busy and not getattr(stage._steps[0], "_moves", None):
+            stage.advance(stage._steps[0].duration)
+        (start, end) = next(iter(stage._steps[0]._motions[uid] for uid in stage._steps[0]._moves))
+        assert (start.card, end.card) == (None, expected)
+
+
+# the stage
+
+
+def view():
+    return view_for(Table().match, ME)
+
+
+def test_steps_are_shown_one_after_the_other():
+    first, second, third = (replace(view(), turn=turn) for turn in (2, 3, 4))
+    log = []
+    stage = Stage(view())
+    stage.add([Step(first, 1.0, "one", lambda: log.append(1)), Step(second, 0.5, None, lambda: log.append(2))])
+    assert (stage.view.turn, stage.text, stage.final_view.turn) == (1, "one", 3)
+
+    stage.advance(0.9)
+    assert (stage.view.turn, log) == (1, [])
+    stage.advance(0.2)
+    assert (stage.view.turn, stage.text, log) == (2, "one", [1])
+    stage.add([Step(third, 0.5, "three")])
+    stage.advance(0.5)
+    assert (stage.view.turn, stage.text, log) == (3, "three", [1, 2])
+    stage.advance(0.5)
+    assert (stage.view.turn, stage.text, stage.is_busy) == (4, None, False)
+
+
+def test_many_waiting_steps_are_played_faster():
+    stage = Stage(view())
+    stage.add([Step(view(), 1.0) for _ in range(60)])
+
+    seconds = 0
+    while stage.is_busy:
+        stage.advance(1 / 60)
+        seconds += 1 / 60
+
+    assert seconds < 25
+
+
+# the beginning
+
+
+def fresh_match():
+    return Match((ANY_DECK, ANY_DECK), CARDS, random.Random(1), first_player=ME)
+
+
+@pytest.mark.parametrize("player", [ME, OPPONENT])
+def test_cards_are_dealt_until_the_match_looks_as_the_server_says(player):
+    final = view_for(fresh_match(), player)
+
+    start, steps = deal_steps(final)
+
+    assert (start.own.deck_count, start.opponent.deck_count) == (40, 40)
+    assert (start.own.hand, start.own.safeguards) == ((), ())
+    assert steps[-1].after == final
+    assert all(
+        side.deck_count + len(side.hand) + len(side.safeguards) == 40
+        for step in steps
+        for side in (step.after.own, step.after.opponent)
+    )
+
+
+def test_only_a_new_match_is_dealt():
+    match = fresh_match()
+    assert is_untouched(view_for(match, ME))
+
+    match.next_phase(ME)
+
+    assert not is_untouched(view_for(match, ME))
+
+
+def test_nothing_can_be_done_until_the_cards_are_dealt():
+    table = Table()
+    table.match = fresh_match()
+    window = AnimatedWindow(table)
+    assert window.stage.is_busy
+    assert not window.shows("Next phase")
+
+    window.wait(10)
+    window.frames()
+
+    assert window.shows("Next phase")
+    assert window.screen.controls.clickable
+
+
+# the match screen
+
+
+def test_cards_can_not_be_clicked_while_something_moves():
+    table = Table(mine={"hand": ["Jollish", "Hulor"], "deck": ["Flux"]})
+    window = AnimatedWindow(table)
+    window.click_card(table.mine("Jollish"))
+    window.happens(table.play("Jollish"))
+    assert window.stage.is_busy
+    assert (window.screen.controls.clickable, window.screen.controls.buttons) == ((), [])
+
+    window.wait(10)
+
+    assert not window.stage.is_busy
+    assert table.mine("Hulor") in window.screen.controls.clickable
+
+
+def test_what_happens_is_told_while_it_is_shown():
+    table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"safeguards": ["Flux", "June"]})
+    window = AnimatedWindow(table, OPPONENT)
+
+    window.happens(table.attack_safeguards("Zrul", 2))
+    assert window.shows("Your opponent attacks your safeguard 2 with Zrul.")
+    assert not window.shows("Take it to your hand")
+    window.wait(10)
+    window.frames()
+
+    assert window.shows("Your safeguard 2 was June.")
+    assert window.shows("Take it to your hand")
+
+
+def test_next_update_waits_until_the_first_one_has_been_shown():
+    table = Table(Phase.MANA, {"hand": ["Flux"], "mana": []})
+    window = AnimatedWindow(table, OPPONENT)
+
+    window.happens(table.match.play_mana(ME, table.mine("Flux")))
+    window.happens(table.match.next_phase(ME))
+    assert window.stage.view.phase is Phase.MANA
+    window.wait(10)
+
+    assert window.stage.view == window.screen.controls.view == view_for(table.match, OPPONENT)
+
+
+def test_input_stays_locked_between_two_updates():
+    table = Table(Phase.ATTACK, {"battle": ["Tsunami"]}, {"hand": ["Flux", "June"], "deck": ["Zrul"]})
+    window = AnimatedWindow(table, OPPONENT)
+    window.happens(table.match.end_turn(ME))
+    total = sum(step.duration for step in window.stage._steps)
+    window.happens(table.match.play_mana(OPPONENT, table.theirs("Flux")))
+
+    # the first update is over, and the second one has just begun
+    window.wait(total + 0.1)
+
+    assert window.stage.is_busy
+    assert window.screen.controls.buttons == []
+    window.wait(10)
+    assert window.screen.controls.buttons
+
+
+def test_counters_follow_what_is_shown():
+    table = Table(Phase.ATTACK, theirs={"deck": ["Baraq", "June"]})
+    window = AnimatedWindow(table, OPPONENT)
+
+    window.happens(table.match.end_turn(ME))
+    assert window.stage.view.own.deck_count == 2
+    window.wait(10)
+
+    assert window.stage.view.own.deck_count == 1
+
+
+def test_result_waits_for_the_last_attack():
+    table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"safeguards": []})
+    window = AnimatedWindow(table)
+    window.happens(table.attack_player("Zrul"))
+    window.receive(m.MatchEnded(m.Outcome.VICTORY, EndReason.ATTACK))
+    assert window.stage.is_busy
+    window.click("Surrender")
+    window.click("Surrender")
+    assert window.sent == []
+
+    window.wait(0.5)
+    assert not isinstance(window.app.screen, ResultScreen)
+    for _ in range(40):
+        window.wait(0.1)
+
+    assert isinstance(window.app.screen, ResultScreen)
+
+
+def test_choice_that_arrives_with_an_animation_can_be_made_after_it():
+    table = Table(mine={"hand": ["Lydia Von Stein"], "graveyard": ["Flux"]})
+    window = AnimatedWindow(table)
+    window.happens(table.play("Lydia Von Stein"))
+    assert window.screen._graveyards is None
+
+    window.wait(10)
+
+    assert window.screen._graveyards
+    assert window.screen.controls.clickable == (table.mine("Flux"),)
+
+
+def test_graveyards_opened_for_a_choice_do_not_cover_what_it_does():
+    table = Table(mine={"hand": ["Ejzif"], "graveyard": ["Ejzif", "Murriephan, The Puny"]})
+    table.play("Ejzif")
+    window = AnimatedWindow(table)
+    window.wait(5)
+    assert window.screen._graveyards
+
+    window.happens(table.choose(table.mine("Ejzif", "graveyard")))
+    assert window.stage.is_busy
+    assert window.screen._graveyards is None
+
+    # the next creature has to be chosen there too
+    window.wait(5)
+    assert window.screen._graveyards
+
+
+def test_open_graveyard_follows_the_animation():
+    table = Table(mine={"hand": ["Black Plague"], "graveyard": ["Flux"]}, theirs={"battle": ["June"]})
+    table.play("Black Plague")
+    window = AnimatedWindow(table)
+    window.click_at((1260, 554))
+    assert len(window.screen._graveyards.cards) == 1
+
+    window.happens(table.choose(table.theirs("June")))
+    window.wait(10)
+    window.frames()
+
+    assert len(window.screen._graveyards.cards) == 2
+
+
+def test_open_graveyard_changes_before_the_last_step():
+    table = Table(Phase.ATTACK, {"battle": ["Tsunami"], "graveyard": ["Flux"]})
+    window = AnimatedWindow(table)
+    window.click_at((1260, 554))
+
+    window.happens(table.match.end_turn(ME))
+    window.wait(0.6)
+
+    assert window.stage.is_busy
+    assert len(window.screen._graveyards.cards) == 2
+
+
+def test_pause_during_an_animation():
+    table = Table(Phase.ATTACK, theirs={"deck": ["Flux"]})
+    window = AnimatedWindow(table, OPPONENT)
+    window.happens(table.match.end_turn(ME))
+    window.receive(m.OpponentDisconnected(100))
+    window.wait(10)
+    window.frames()
+    assert window.shows("The match is paused.")
+    assert window.screen.controls.buttons == []
+
+    window.receive(m.OpponentReconnected())
+
+    assert window.shows("Next phase")
+
+
+# texts
+
+
+def texts(table, events, player, before):
+    result = []
+    for step in steps_for(before, seen(events, player), CARDS):
+        result.append(step.text)
+    return [text for text in result if text]
+
+
+def test_turn_is_described_from_both_sides():
+    for player, expected in (
+        (ME, ["You play Zrul."]),
+        (OPPONENT, ["Your opponent plays Zrul."]),
+    ):
+        table = Table(mine={"hand": ["Zrul"], "mana": PLENTY_OF_MANA})
+        before = view_for(table.match, player)
+        assert texts(table, table.play("Zrul"), player, before) == expected
+
+
+def test_battle_with_a_blocker_is_described():
+    table = Table(Phase.ATTACK, {"battle": ["Qroax"]}, {"battle": [engaged("Ejzif"), "Hulor"]})
+    table.attack_creature("Qroax", "Ejzif")
+    before = view_for(table.match, OPPONENT)
+
+    assert texts(table, table.choose(table.theirs("Hulor")), OPPONENT, before) == [
+        "Hulor blocks Qroax.",
+        "3000 against 3000 power.",
+        "Hulor goes to the graveyard. Qroax goes to the graveyard.",
+    ]
+
+
+def test_hidden_cards_are_not_named():
+    table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"safeguards": ["June"], "deck": ["Baraq"]})
+    table.attack_safeguards("Zrul", 1)
+    before = view_for(table.match, ME)
+
+    assert texts(table, table.choose(), ME, before) == ["Your opponent takes the broken safeguard to their hand."]
+    drawn = [describe_event(e, view_for(table.match, ME), CARDS) for e in seen(table.match.end_turn(ME), ME)]
+    assert "Your opponent draws a card." in drawn
+
+
+@pytest.mark.parametrize(
+    ("source", "destination", "text"),
+    [
+        (Zone.BATTLE, Zone.HAND, "Flux goes to your hand."),
+        (Zone.BATTLE, Zone.MANA, "Flux goes to your mana zone."),
+        (Zone.GRAVEYARD, Zone.BATTLE, "Flux goes to your battle zone."),
+        (Zone.MANA, Zone.HAND, "Flux goes to your hand."),
+        (Zone.SAFEGUARDS, Zone.GRAVEYARD, "Flux is crushed."),
+        (Zone.SAFEGUARDS, Zone.BATTLE, "You play Flux from a broken safeguard."),
+    ],
+)
+def test_moves_are_described(source, destination, text):
+    table = Table(mine={source: ["Flux"]})
+    before = view_for(table.match, ME)
+    table.match._move(table.match.zones[ME][source][0], destination)
+
+    assert describe_event(table.match._complete()[0], before, CARDS) == text

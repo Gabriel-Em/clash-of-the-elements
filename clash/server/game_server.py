@@ -1,0 +1,509 @@
+"""Sessions, lobby, rooms and matches, independent of how messages are transported.
+
+Everything runs in one thread. Only checking and hashing passwords leaves it, so no other request can interfere while a
+request is being handled, except during those two.
+"""
+
+import asyncio
+import math
+import random
+import sqlite3
+from collections import deque
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+
+from clash.cards import Card
+from clash.cards.decks import InvalidDeck
+from clash.protocol import messages as m
+from clash.rules import EndReason, Event, IllegalMove, Match, view_for
+from clash.server import accounts, deck_storage
+from clash.server.accounts import InvalidRegistration, User
+
+MAX_CHAT_LENGTH = 150
+# lines that a player gets to see again after rejoining
+CHAT_HISTORY = 100
+
+
+class RequestRefused(Exception):
+    """The message can be shown to the player."""
+
+
+@dataclass(eq=False)
+class Session:
+    """One connection. `send` queues a message, `close` ends the connection after the queued messages."""
+
+    send: Callable[[m.Update], None]
+    close: Callable[[], None]
+    connected: bool = True
+    user: User | None = None
+    room: Room | None = None
+    match: OngoingMatch | None = None
+
+
+@dataclass(eq=False)
+class Seat:
+    session: Session
+    deck_id: int | None = None
+    # the cards at the moment the deck was chosen; later changes to the deck don't matter
+    deck: dict[int, int] | None = None
+    ready: bool = False
+
+
+@dataclass(eq=False)
+class Room:
+    id: int
+    owner: Seat
+    guest: Seat | None = None
+    match: OngoingMatch | None = None
+    chat: deque[m.ChatLine] = field(default_factory=lambda: deque(maxlen=CHAT_HISTORY))
+
+    def seats(self) -> list[Seat]:
+        return [self.owner, self.guest] if self.guest else [self.owner]
+
+
+@dataclass(eq=False)
+class Player:
+    """A player of a match, who may be disconnected."""
+
+    user: User
+    # None while disconnected, and until a player who logged in again has rejoined
+    session: Session | None
+    # while disconnected: when the match is lost, in the time of the event loop
+    deadline: float | None = None
+    timer: asyncio.TimerHandle | None = None
+
+
+@dataclass(eq=False)
+class OngoingMatch:
+    room: Room
+    match: Match
+    players: tuple[Player, Player]
+
+    def number_of(self, user: User) -> int:
+        return 0 if self.players[0].user.id == user.id else 1
+
+    def is_paused(self) -> bool:
+        return any(player.session is None for player in self.players)
+
+
+class GameServer:
+    def __init__(
+        self, db: sqlite3.Connection, cards: Mapping[int, Card], rng: random.Random, reconnect_seconds: float
+    ):
+        self.db = db
+        self.cards = cards
+        self.rng = rng
+        self.reconnect_seconds = reconnect_seconds
+        self.sessions: dict[int, Session] = {}
+        self.rooms: dict[int, Room] = {}
+        self.matches: dict[int, OngoingMatch] = {}
+        self._last_room_id = 0
+
+    # requests
+
+    async def handle(self, session: Session, request: m.Request) -> None:
+        try:
+            if isinstance(request, m.Register | m.Login | m.LoginRemembered):
+                if session.user:
+                    raise RequestRefused("You are already logged in.")
+                if isinstance(request, m.Register):
+                    await self._register(session, request)
+                elif isinstance(request, m.LoginRemembered):
+                    self._login_remembered(session, request)
+                else:
+                    await self._login(session, request)
+            elif not session.user:
+                raise RequestRefused("You are not logged in.")
+            elif isinstance(request, m.Rejoin):
+                self._rejoin(session)
+            elif session.user.id in self.matches and not session.match:
+                raise RequestRefused("You have a match in progress. Rejoin it first.")
+            else:
+                self._handle_logged_in(session, request)
+        except (RequestRefused, InvalidRegistration, InvalidDeck, IllegalMove) as refusal:
+            session.send(m.Rejected(type(request).__name__, str(refusal)))
+
+    def _handle_logged_in(self, session: Session, request: m.Request) -> None:
+        match request:
+            case m.SendChat(text=text):
+                self._chat(session, text)
+            case m.CreateDeck(name=name):
+                self._send_decks(session, created=deck_storage.create_deck(self.db, session.user.id, name))
+            case m.SaveDeck(deck_id=deck_id, cards=cards):
+                deck_storage.save_deck(self.db, session.user.id, deck_id, cards, self.cards)
+                self._send_decks(session)
+            case m.DeleteDeck(deck_id=deck_id):
+                deck_storage.delete_deck(self.db, session.user.id, deck_id)
+                self._send_decks(session)
+            case m.CreateRoom():
+                self._create_room(session)
+            case m.JoinRoom(room_id=room_id):
+                self._join_room(session, room_id)
+            case m.LeaveRoom():
+                self._waiting_room(session)
+                self._leave_room(session)
+                self._broadcast_lobby()
+            case m.ChooseDeck(deck_id=deck_id):
+                self._choose_deck(session, deck_id)
+            case m.SetReady(ready=ready):
+                self._set_ready(session, ready)
+            case _:
+                self._match_command(session, request)
+
+    def disconnected(self, session: Session) -> None:
+        """The connection is gone. Can be called more than once."""
+        if not session.connected:
+            return
+        session.connected = False
+        if not session.user:
+            return
+
+        del self.sessions[session.user.id]
+        if session.match:
+            self._player_left_match(session)
+        elif session.room:
+            self._leave_room(session)
+        self._broadcast_lobby()
+
+    # accounts
+
+    async def _register(self, session: Session, request: m.Register) -> None:
+        accounts.validate_registration(request.username, request.nickname, request.password, request.email)
+        password_hash = await asyncio.to_thread(accounts.hash_password, request.password)
+        accounts.create_user(self.db, request.username, request.nickname, request.email, password_hash)
+        session.send(m.Registered())
+
+    async def _login(self, session: Session, request: m.Login) -> None:
+        found = accounts.find_user(self.db, request.username)
+        if not found or not await asyncio.to_thread(accounts.password_matches, request.password, found[1]):
+            raise RequestRefused("The username or password is wrong.")
+        if not session.connected:
+            return
+        user, _ = found
+        if self._claim_account(session, user, request.take_over):
+            self._welcome(session, accounts.remember_login(self.db, user.id) if request.remember else None)
+
+    def _login_remembered(self, session: Session, request: m.LoginRemembered) -> None:
+        user = accounts.find_remembered_user(self.db, request.token)
+        if not user:
+            raise RequestRefused("This login is no longer valid. Enter your password.")
+        if self._claim_account(session, user, request.take_over):
+            if not request.remember:
+                accounts.forget_login(self.db, request.token)
+            self._welcome(session, request.token if request.remember else None)
+
+    def _claim_account(self, session: Session, user: User, take_over: bool) -> bool:
+        """Returns whether the session now belongs to the user, which needs `take_over` if another one does."""
+        other = self.sessions.get(user.id)
+        if other:
+            if not take_over:
+                session.send(m.AlreadyLoggedIn())
+                return False
+            other.send(m.SessionTakenOver())
+            self.disconnected(other)
+            other.close()
+
+        session.user = user
+        self.sessions[user.id] = session
+        return True
+
+    def _welcome(self, session: Session, remember_token: str | None) -> None:
+        user = session.user
+        session.send(
+            m.LoggedIn(
+                accounts.load_profile(self.db, user.id),
+                deck_storage.load_decks(self.db, user.id),
+                self._match_to_rejoin(user),
+                remember_token,
+            )
+        )
+        self._broadcast_lobby()
+
+    def _match_to_rejoin(self, user: User) -> m.MatchToRejoin | None:
+        ongoing = self.matches.get(user.id)
+        if not ongoing:
+            return None
+        number = ongoing.number_of(user)
+        opponent = ongoing.players[1 - number].user.nickname
+        return m.MatchToRejoin(opponent, self._seconds_left(ongoing.players[number]))
+
+    # lobby and chat
+
+    def _broadcast_lobby(self) -> None:
+        users = [m.OnlineUser(session.user.nickname, _status(session)) for session in self.sessions.values()]
+        state = m.LobbyState(
+            tuple(sorted(users, key=lambda user: user.nickname.lower())),
+            tuple(
+                m.RoomInfo(
+                    room.id,
+                    _nickname(room, 0),
+                    _nickname(room, 1),
+                    room.match is not None,
+                )
+                for room in self.rooms.values()
+            ),
+        )
+        for session in self._sessions_in_lobby():
+            session.send(state)
+
+    def _sessions_in_lobby(self) -> list[Session]:
+        return [session for session in self.sessions.values() if self._is_in_lobby(session)]
+
+    def _is_in_lobby(self, session: Session) -> bool:
+        return not session.room and not session.match and session.user.id not in self.matches
+
+    def _chat(self, session: Session, text: str) -> None:
+        text = " ".join(text.split())
+        if not text:
+            raise RequestRefused("The message can't be empty.")
+        if len(text) > MAX_CHAT_LENGTH:
+            raise RequestRefused(f"The message can't be longer than {MAX_CHAT_LENGTH} characters.")
+        line = m.ChatLine(session.user.nickname, text)
+
+        room = session.match.room if session.match else session.room
+        if not room:
+            for other in self._sessions_in_lobby():
+                other.send(m.LobbyChat(line))
+            return
+
+        room.chat.append(line)
+        members = session.match.players if session.match else room.seats()
+        for member in members:
+            if member.session:
+                member.session.send(m.RoomChat(line))
+
+    def _send_decks(self, session: Session, created: int | None = None) -> None:
+        session.send(m.DecksChanged(deck_storage.load_decks(self.db, session.user.id), created))
+
+    # rooms
+
+    def _create_room(self, session: Session) -> None:
+        self._check_can_enter_room(session)
+        self._last_room_id += 1
+        session.room = Room(self._last_room_id, Seat(session))
+        self.rooms[session.room.id] = session.room
+        self._send_room(session.room)
+        self._broadcast_lobby()
+
+    def _join_room(self, session: Session, room_id: int) -> None:
+        self._check_can_enter_room(session)
+        room = self.rooms.get(room_id)
+        if not room:
+            raise RequestRefused("This room does not exist any more.")
+        if room.guest or room.match:
+            raise RequestRefused("This room is full.")
+
+        room.guest = Seat(session)
+        session.room = room
+        self._send_room(room)
+        self._broadcast_lobby()
+
+    def _check_can_enter_room(self, session: Session) -> None:
+        if session.room or session.match:
+            raise RequestRefused("You can't create or join a room while you are already in one.")
+        if not deck_storage.has_playable_deck(self.db, session.user.id):
+            raise RequestRefused("You need a complete deck before you can create or join a room.")
+
+    def _leave_room(self, session: Session) -> None:
+        room = session.room
+        session.room = None
+        session.send(m.RoomLeft(closed=False))
+
+        if session is room.owner.session:
+            del self.rooms[room.id]
+            if room.guest:
+                room.guest.session.room = None
+                room.guest.session.send(m.RoomLeft(closed=True))
+        else:
+            room.guest = None
+            room.owner.ready = False
+            # the next guest must not read this conversation
+            room.chat.clear()
+            self._send_room(room)
+
+    def _waiting_room(self, session: Session) -> tuple[Room, Seat]:
+        """The room of a player whose match has not started."""
+        if not session.room:
+            raise RequestRefused("You are not in a room.")
+        room = session.room
+        return room, room.owner if session is room.owner.session else room.guest
+
+    def _choose_deck(self, session: Session, deck_id: int) -> None:
+        room, seat = self._waiting_room(session)
+        seat.deck = deck_storage.load_playable_deck(self.db, session.user.id, deck_id)
+        seat.deck_id = deck_id
+        seat.ready = False
+        self._send_room(room)
+
+    def _set_ready(self, session: Session, ready: bool) -> None:
+        room, seat = self._waiting_room(session)
+        if ready and not room.guest:
+            raise RequestRefused("Wait for another player to join.")
+        if ready and not seat.deck:
+            raise RequestRefused("Choose a deck first.")
+
+        seat.ready = ready
+        self._send_room(room)
+        if all(seat.ready for seat in room.seats()):
+            self._start_match(room)
+
+    def _send_room(self, room: Room) -> None:
+        for seat in room.seats():
+            seat.session.send(
+                m.RoomState(
+                    room.id,
+                    _nickname(room, 0),
+                    _nickname(room, 1),
+                    room.owner.ready,
+                    room.guest is not None and room.guest.ready,
+                    seat.deck_id,
+                )
+            )
+
+    # matches
+
+    def _start_match(self, room: Room) -> None:
+        seats = room.owner, room.guest
+        ongoing = OngoingMatch(
+            room,
+            Match([seat.deck for seat in seats], self.cards, self.rng),
+            tuple(Player(seat.session.user, seat.session) for seat in seats),
+        )
+        room.match = ongoing
+        for player in ongoing.players:
+            self.matches[player.user.id] = ongoing
+            player.session.room = None
+            player.session.match = ongoing
+        for number in (0, 1):
+            self._send_match_state(ongoing, number)
+        self._broadcast_lobby()
+
+    def _send_match_state(self, ongoing: OngoingMatch, number: int) -> None:
+        opponent = ongoing.players[1 - number]
+        ongoing.players[number].session.send(
+            m.MatchState(
+                opponent.user.nickname,
+                view_for(ongoing.match, number),
+                tuple(ongoing.room.chat),
+                None if opponent.session else self._seconds_left(opponent),
+            )
+        )
+
+    def _match_command(self, session: Session, request: m.Request) -> None:
+        ongoing = session.match
+        if not ongoing:
+            raise RequestRefused("You are not in a match.")
+        if ongoing.is_paused() and not isinstance(request, m.Surrender):
+            raise RequestRefused("The match is paused until your opponent comes back.")
+
+        number = ongoing.number_of(session.user)
+        match = ongoing.match
+        match request:
+            case m.PlayMana(uid=uid):
+                events = match.play_mana(number, uid)
+            case m.NextPhase():
+                events = match.next_phase(number)
+            case m.EndTurn():
+                events = match.end_turn(number)
+            case m.PlayCard(uid=uid, mana=mana):
+                events = match.play_card(number, uid, mana)
+            case m.AttackCreature(attacker=attacker, target=target):
+                events = match.attack_creature(number, attacker, target)
+            case m.AttackSafeguards(attacker=attacker, safeguards=safeguards):
+                events = match.attack_safeguards(number, attacker, safeguards)
+            case m.AttackPlayer(attacker=attacker):
+                events = match.attack_player(number, attacker)
+            case m.Answer(chosen=chosen):
+                events = match.answer(number, chosen)
+            case m.Surrender():
+                events = match.surrender(number)
+            case _:
+                raise TypeError(f"no handler for {request!r}")
+        self._match_changed(ongoing, events)
+
+    def _match_changed(self, ongoing: OngoingMatch, events: list[Event]) -> None:
+        for number, player in enumerate(ongoing.players):
+            if player.session:
+                visible = tuple(event.seen_by(number) for event in events)
+                player.session.send(m.MatchUpdate(visible, view_for(ongoing.match, number)))
+        if ongoing.match.result:
+            self._end_match(ongoing)
+
+    def _end_match(self, ongoing: OngoingMatch) -> None:
+        """Without a result, the match was abandoned by both players."""
+        result = ongoing.match.result
+        if result and result.winner is not None:
+            winner, loser = ongoing.players[result.winner], ongoing.players[1 - result.winner]
+            accounts.record_result(self.db, winner.user.id, loser.user.id)
+
+        del self.rooms[ongoing.room.id]
+        for number, player in enumerate(ongoing.players):
+            if player.timer:
+                player.timer.cancel()
+            del self.matches[player.user.id]
+            # also reaches a player who logged in again but has not rejoined
+            session = self.sessions.get(player.user.id)
+            if session:
+                session.match = None
+                session.send(m.MatchEnded(_outcome(ongoing.match, number), result.reason if result else None))
+                session.send(m.ProfileChanged(accounts.load_profile(self.db, player.user.id)))
+        self._broadcast_lobby()
+
+    # disconnecting from a match and coming back
+
+    def _player_left_match(self, session: Session) -> None:
+        ongoing = session.match
+        number = ongoing.number_of(session.user)
+        player, opponent = ongoing.players[number], ongoing.players[1 - number]
+
+        loop = asyncio.get_running_loop()
+        player.session = None
+        player.deadline = loop.time() + self.reconnect_seconds
+        player.timer = loop.call_at(player.deadline, self._time_is_up, ongoing, number)
+        if opponent.session:
+            opponent.session.send(m.OpponentDisconnected(self._seconds_left(player)))
+
+    def _rejoin(self, session: Session) -> None:
+        ongoing = self.matches.get(session.user.id)
+        if not ongoing or session.match:
+            raise RequestRefused("There is no match to rejoin.")
+
+        number = ongoing.number_of(session.user)
+        player, opponent = ongoing.players[number], ongoing.players[1 - number]
+        player.timer.cancel()
+        player.session, player.deadline, player.timer = session, None, None
+        session.match = ongoing
+        self._send_match_state(ongoing, number)
+        if opponent.session:
+            opponent.session.send(m.OpponentReconnected())
+        self._broadcast_lobby()
+
+    def _time_is_up(self, ongoing: OngoingMatch, number: int) -> None:
+        if ongoing.players[1 - number].session:
+            self._match_changed(ongoing, ongoing.match.forfeit(number))
+        else:
+            self._end_match(ongoing)
+
+    def _seconds_left(self, player: Player) -> int:
+        return max(0, math.ceil(player.deadline - asyncio.get_running_loop().time()))
+
+
+def _status(session: Session) -> m.UserStatus:
+    if session.match:
+        return m.UserStatus.MATCH
+    return m.UserStatus.ROOM if session.room else m.UserStatus.LOBBY
+
+
+def _nickname(room: Room, number: int) -> str | None:
+    if room.match:
+        return room.match.players[number].user.nickname
+    seats = room.seats()
+    return seats[number].session.user.nickname if number < len(seats) else None
+
+
+def _outcome(match: Match, number: int) -> m.Outcome:
+    if not match.result:
+        return m.Outcome.ABANDONED
+    if match.result.reason is EndReason.DRAW:
+        return m.Outcome.DRAW
+    return m.Outcome.VICTORY if match.result.winner == number else m.Outcome.DEFEAT

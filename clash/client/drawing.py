@@ -1,0 +1,77 @@
+"""Fonts, card images and shapes for everything that is drawn without widgets."""
+
+import functools
+from pathlib import Path
+
+import pygame
+import pygame_gui
+
+from clash.cards import CARD_BACK_IMAGE, load_cards
+
+FONTS_DIR = Path(pygame_gui.__file__).parent / "data"
+
+
+@functools.cache
+def font(size: int, bold: bool = False) -> pygame.Font:
+    """The same typeface that the widgets use."""
+    return pygame.Font(FONTS_DIR / f"NotoSans-{'Bold' if bold else 'Regular'}.ttf", size)
+
+
+@functools.cache
+def _full_card_image(card_id: int | None) -> pygame.Surface:
+    path = CARD_BACK_IMAGE if card_id is None else load_cards()[card_id].image_path
+    return pygame.image.load(path).convert_alpha()
+
+
+@functools.cache
+def card_image(card_id: int | None, size: tuple[int, int]) -> pygame.Surface:
+    """Without an id, the back of a card."""
+    return pygame.transform.smoothscale(_full_card_image(card_id), size)
+
+
+def draw_text(
+    surface: pygame.Surface,
+    text: str,
+    position: tuple[int, int],
+    size: int,
+    color: pygame.typing.ColorLike,
+    bold: bool = False,
+    anchor: str = "midleft",
+) -> pygame.Rect:
+    """The anchor is the point of the text that lies at the position, for example "center"."""
+    image = font(size, bold).render(text, True, color)
+    return surface.blit(image, image.get_rect(**{anchor: position}))
+
+
+@functools.lru_cache(maxsize=256)
+def _glow(size: tuple[int, int], color: str, reach: int) -> pygame.Surface:
+    glow = pygame.Surface((size[0] + 2 * reach, size[1] + 2 * reach), pygame.SRCALPHA)
+    for distance in range(reach, 0, -1):
+        shade = pygame.Color(color)
+        shade.a = round(235 * (1 - distance / (reach + 1)) ** 1.15)
+        rect = glow.get_rect().inflate(-2 * (reach - distance), -2 * (reach - distance))
+        pygame.draw.rect(glow, shade, rect, width=2, border_radius=4 + distance)
+    return glow
+
+
+def draw_glow(
+    surface: pygame.Surface, rect: pygame.Rect, color: str, reach: int, frame: int, strength: float = 1.0
+) -> None:
+    """Light around a rectangle, and a solid frame. The strength, from 0 to 1, only changes the light."""
+    glow = _glow(rect.size, color, reach)
+    glow.set_alpha(round(255 * strength))
+    surface.blit(glow, rect.move(-reach, -reach))
+    pygame.draw.rect(surface, color, rect.inflate(2 * frame, 2 * frame), width=frame, border_radius=5)
+
+
+@functools.lru_cache(maxsize=64)
+def _panel(size: tuple[int, int]) -> pygame.Surface:
+    panel = pygame.Surface(size, pygame.SRCALPHA)
+    pygame.draw.rect(panel, "#141c2ee8", panel.get_rect(), border_radius=10)
+    pygame.draw.rect(panel, "#2c3a57", panel.get_rect(), width=1, border_radius=10)
+    return panel
+
+
+def draw_panel(surface: pygame.Surface, rect: pygame.Rect) -> None:
+    """Looks like the panels of the widgets."""
+    surface.blit(_panel(rect.size), rect)

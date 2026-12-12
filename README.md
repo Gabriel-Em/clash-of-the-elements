@@ -1,0 +1,312 @@
+# Clash of the Elements, a 2D Online Trading Card Game
+
+A two-player online card game inspired by an old TCG called **Duel Masters** that people used to play with physical cards. Build a deck of **creatures** and **spells**, break your opponent's **safeguards**, and attack one more time to win.
+
+It is a Python remake of [Clash of the Elements](https://github.com/Gabriel-Em/Clash-of-the-Elements___Online-2D-TCG), my degree project, which was written in C# with WPF.
+
+> **Status:** in development. The game can be played from start to finish, on one computer or over an encrypted connection.
+
+![Login screen with a fan of cards](docs/screenshots/login.png)
+
+![Collection screen, where decks are built](docs/screenshots/collection.png)
+
+# About this remake
+
+The 26 cards, their artwork, the turn structure and the layout of the board come from the original. The code is new: a `pygame` client and a server that talk over WebSockets. The main differences are:
+
+- **The server runs the rules.** In the original, each client worked out the results itself. Here the server checks every move and sends each player only what they are allowed to see.
+- **Cards do what they say.** Effects follow the card texts, so "creature" never includes spells. Effects that have a valid card must be used.
+- **Choices are made on the board**, by clicking highlighted cards, instead of in separate windows.
+- **Disconnecting doesn't break a match.** It pauses, and the player has 3 minutes to come back.
+- **An empty deck no longer crashes the game**, and a match that nobody can win ends in a draw.
+- **Rooms** have their own screen with deck choice and chat, which continues during the match.
+- **New interface and animations**, drawn in code. Only the card images are reused.
+- **Safer accounts and connections**: salted password hashes, a "Remember me" that doesn't store the password, and optional encryption for playing over the internet.
+- **Simpler to run**: the data is in one SQLite file, and the client can be packaged for Windows so that players don't have to install anything.
+
+# Gameplay and Rules
+
+## Goal
+
+Each player starts the match protected by **5 safeguards**, which are face-down cards. Use your creatures and spells to break all of your opponent's safeguards, then land one more attack on your opponent to win.
+
+## Key Terms
+
+| Term | Meaning |
+|---|---|
+| Element | Every card belongs to one of five elements: **Air**, **Earth**, **Ether**, **Fire** or **Water** |
+| Safeguards | Face-down cards that protect a player. A broken safeguard goes to its owner's hand |
+| Battle zone | Where creatures are played and fight |
+| Mana zone | Your resource pool, built from cards in your hand |
+| Graveyard | Where destroyed creatures and used spells go. Both graveyards can be viewed at any time |
+| Engaged | A card that has been used: spent mana, or a creature that attacked or blocked. It is turned sideways and becomes ready again at the start of its owner's next turn |
+| Summoning sickness | A creature can't attack on the turn it is played |
+
+## Cards
+
+There are two card types:
+
+- **Creatures** stay in the battle zone and have **Power**, which decides who wins a battle.
+- **Spells** have a one-time effect and then go to the graveyard.
+
+Every card has an **element**, a **cost**, and may have one or more [abilities](#card-abilities).
+
+## Deck Building
+
+- A deck needs exactly **40 cards** to be played. Unfinished decks can be saved.
+- You can include up to **4 copies** of the same card.
+
+## Starting a Match
+
+1. One player creates a room and another joins it. Both choose a deck and set themselves as ready.
+2. A random player is chosen to go first.
+3. Both decks are shuffled.
+4. Each player puts the top **5** cards of their deck face down as their safeguards.
+5. Each player draws the next **5** cards as their opening hand.
+
+## Turn Structure
+
+Each turn goes through these phases in order. You can't go back to an earlier phase.
+
+```
+Start of turn ─► Mana phase ─► Summon phase ─► Attack phase ─► End of turn
+```
+
+### 1. Start of Turn
+
+- All your engaged mana and creatures become ready again.
+- Your creatures lose summoning sickness.
+- You draw a card.
+
+The player who goes first skips this step on their first turn, so **they don't draw on turn 1**.
+
+### 2. Mana Phase
+
+- You may put **one** card from your hand into your mana zone. Any card can be used as mana.
+- This is optional, and you can skip straight to the Summon phase.
+
+### 3. Summon Phase
+
+- Play as many cards from your hand as you can pay for (see [Mana and Costs](#mana-and-costs)).
+- Creatures enter the battle zone with summoning sickness.
+- Spells take effect immediately and go to the graveyard at the end of the turn.
+
+![Putting a card into the mana zone, then summoning Zrul with Water, Fire and Air mana](docs/screenshots/summon.gif)
+
+### 4. Attack Phase
+
+Each of your creatures without summoning sickness may attack **once** per turn. Attacking engages the creature. For each attack, choose one:
+
+- **Attack safeguards:** break one of your opponent's safeguards (some creatures break 2 at once). You choose which ones.
+- **Attack a creature:** battle one of your opponent's **engaged** creatures. Ready creatures can't be attacked.
+- **Attack the opponent:** only possible once your opponent has **no safeguards left**. If the attack isn't blocked, you win.
+
+Some creatures have effects that happen whenever they attack. These take effect before your opponent can block.
+
+#### Breaking safeguards
+
+A broken safeguard goes into its owner's hand. If several break at once, the defending player chooses the order they are revealed in. If a broken card has **Safeguard Active**, its owner can instead play it immediately **for free**, even though it's the opponent's turn.
+
+![A safeguard is broken and goes to its owner's hand](docs/screenshots/break_safeguard.gif)
+
+![Decadence of Life is revealed from a broken safeguard, played for free, and sends the attacker to its owner's mana zone](docs/screenshots/safeguard_active.gif)
+
+#### Blocking
+
+When one of your creatures or safeguards, or you yourself, are attacked, you may block with one of your ready creatures that has **Defender**. The blocker battles the attacker instead, and blocking engages it. Some creatures can't be blocked.
+
+![Hulor, a Defender, blocks an attack on a safeguard and wins the battle](docs/screenshots/block.gif)
+
+### 5. End of Turn
+
+Spells in play go to the graveyard and your opponent's turn begins. There is no hand size limit.
+
+## Mana and Costs
+
+To play a card with cost **N**, engage **N** cards in your mana zone. **At least one** of them must be the same element as the card you're playing; the rest can be any element.
+
+*Example: a Fire card with cost 5 needs 5 ready mana cards, at least one of them Fire (e.g. 1 Fire + 4 Water).*
+
+Mana cards stay in your mana zone unless an effect moves them.
+
+## Elements
+
+Elements have no strengths or weaknesses against each other, so a battle only compares Power. An element only matters when paying costs: you need mana of a card's element to play it.
+
+## Battles
+
+- The creature with **higher Power wins**, and the loser is destroyed.
+- On a **tie**, both creatures are destroyed.
+- Power bonuses from **Bloodthirst** only apply while the creature is attacking.
+- Some creatures change how a battle ends. For example, Araneidae always takes the other creature down with it.
+
+A destroyed creature goes to its owner's graveyard, unless an effect sends it somewhere else.
+
+![Zrul attacks an engaged Qroax, wins with 3000 against 2000 power, and Qroax goes to the graveyard](docs/screenshots/battle.gif)
+
+## Card Abilities
+
+| Ability | Effect |
+|---|---|
+| Defender | Can block attacks |
+| Bloodthirst | Extra Power while attacking |
+| Safeguard Active | Can be played for free when it's revealed from a broken safeguard |
+
+Many cards also have their own effects, for example:
+
+- drawing cards, destroying creatures, or returning cards to their owner's hand when played,
+- effects that happen whenever the creature attacks,
+- breaking 2 safeguards at once, or sending broken safeguards to the graveyard instead of the hand,
+- being impossible to block, being unable to attack, or attacking the turn it's played.
+
+Each card's text describes exactly what it does.
+
+### Choosing cards for an effect
+
+- If an effect asks for a card and a valid one exists, you **must** choose one, even if the text says "you can" or "you may". You can't do anything else in the match until you have.
+- If no valid card exists, that effect is skipped. The card itself is still played.
+- An effect that says "creature" can only choose creatures, never spells.
+- A creature that another card puts into the battle zone counts as summoned, so its own effects happen too. For example, if Ejzif brings back Murriephan, you must return a card from your mana zone to your hand.
+
+![Black Plague is played, and one of the opponent's creatures is chosen on the board](docs/screenshots/card_effect.gif)
+
+## Winning the Game
+
+You win when:
+
+- one of your creatures makes an **unblocked attack on an opponent who has no safeguards**,
+- your opponent **surrenders**, or
+- your opponent disconnects and doesn't come back within **3 minutes**.
+
+![The opponent has no safeguards left, and an attack on them wins the match](docs/screenshots/win.gif)
+
+Running out of cards in your deck doesn't make you lose. Anything that would make you draw is skipped, and the match goes on.
+
+The match is a **draw** when nobody can win any more: both decks are empty, and neither player has a creature left that could attack safeguards or the opponent. A draw doesn't count as a win or a loss.
+
+### Disconnecting
+
+If a player disconnects, the match pauses and the opponent sees a 3-minute countdown. When the missing player logs in again, they are told about the match and rejoin it exactly where it stopped. If neither player is there when the time runs out, the match ends without a result.
+
+# Controls
+
+| Where | Mouse | What it does |
+|---|---|---|
+| Collection | Left click on a card or a deck entry | Adds a copy to the deck |
+| Collection | Right click on a card or a deck entry | Removes a copy from the deck |
+| Collection | Mouse wheel | Turns the pages, or scrolls the list under the mouse |
+| Match | Point at a card | Shows it with its stats and current state |
+| Match | Left click on a card | Selects it, or deselects it. Cards that can be selected glow blue, selected ones glow gold |
+| Match | Hold the right button on a card | Enlarges it |
+| Match | Left click on a graveyard | Shows both graveyards |
+
+In a match, the panel on the right always says what you can do or have to choose. Two marks can appear on creatures: **zz** means that it can't attack this turn, and **M** means that it goes to its owner's mana zone when it is destroyed.
+
+# Building and running
+
+#### Prerequisites
+- Python 3.14 or newer
+
+#### Installing
+
+With [uv](https://docs.astral.sh/uv/):
+```
+uv sync
+```
+
+Or with pip:
+```
+python3.14 -m venv .venv
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+```
+
+#### Running the server
+```
+uv run python -m clash.server
+```
+It listens on this computer only, and keeps accounts and decks in `clash.sqlite3` in the current folder. Use `--help` to see how to change that.
+
+To play against yourself, create two test accounts, each with three complete decks: *Blitz*, fast creatures with mana denial and removal, *Fire and Water*, which wears the opponent down and finishes with Eliondrox, and *Fortress*, which holds the board with Defenders and brings creatures back with Ejzif:
+```
+uv run python -m clash.server.create_test_accounts
+```
+Their usernames are `player_one` and `player_two`, and both have the password `password`. If the accounts exist already, only missing decks are added. Don't create them for a server that other people can reach.
+
+#### Running the client
+```
+uv run python -m clash.client
+```
+It connects to a server on this computer, unless there is a [settings file](#connecting-to-a-server). Start it twice to play against yourself with the two test accounts.
+
+With **Remember me** ticked, the next start only needs a click on Log in. The login is kept in `remembered_login.json` in the current folder, without the password: the file contains a token that works only for this server. Don't share it, because whoever has it can log in. To forget the login, untick the box and log in once.
+
+With pip, activate the environment and leave out `uv run` in all these commands.
+
+## Playing over the internet
+
+One computer runs the server, and everybody connects to it. The server and all clients must have the same version of the game.
+
+#### Hosting a server
+
+1. Create a certificate, which encrypts the connections. `openssl` is part of most Linux systems and of Git for Windows:
+   ```
+   openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 3650 -subj "/CN=Clash of the Elements" -keyout server.key -out server.crt
+   ```
+   In Git Bash, write `"//CN=Clash of the Elements"`. Every player needs `server.crt`. Never give `server.key` to anybody.
+2. Start the server with it, for connections from everywhere, and with a database that has no test accounts:
+   ```
+   uv run python -m clash.server --host 0.0.0.0 --certificate server.crt --key server.key --database online.sqlite3
+   ```
+3. Allow incoming TCP connections to port 8765 in the firewall of the computer.
+4. In the router, forward TCP port 8765 to the computer. Players connect to the public address of the router. This doesn't work if the internet provider shares one public address between several customers.
+
+Under WSL 2 with its default network, Windows also has to pass connections on to Linux. In PowerShell as administrator, with the address that `hostname -I` shows first in WSL, which can change when WSL restarts:
+```
+netsh interface portproxy add v4tov4 listenaddress=0.0.0.0 listenport=8765 connectaddress=<WSL address> connectport=8765
+```
+To undo it: `netsh interface portproxy delete v4tov4 listenaddress=0.0.0.0 listenport=8765`. Running the server directly in Windows doesn't need this.
+
+#### Connecting to a server
+
+The client reads `client_settings.toml` in the current folder:
+```toml
+server = "wss://203.0.113.5:8765"
+certificate = "server.crt"
+```
+- `server` is the address. `wss://` is encrypted, `ws://` is not.
+- `certificate` is the file from the host, relative to the settings file. The client then trusts only the server with this certificate, whatever its address is. Leave it out for a server whose certificate comes from a known authority.
+
+Without the file, the client connects to this computer. `--server` with an address replaces the whole file.
+
+#### Packaging the client for Windows
+
+This creates `dist/clash-of-the-elements-windows.zip`, for 64-bit Windows, on any system that has `uv`:
+```
+uv run python -m tools.package_windows_client --server wss://203.0.113.5:8765 --certificate server.crt
+```
+Players unpack it and start `Clash of the Elements.bat`. They don't have to install anything, and the address and the certificate are already set. If something goes wrong, `client.log` in the same folder says why.
+
+## Development
+
+#### Running the tests
+```
+uv run pytest
+```
+The tests don't open a window, so they also run on a machine without a screen.
+
+#### Changing dependencies
+
+Dependencies are declared in `pyproject.toml`. After changing them, regenerate `requirements.txt`:
+```
+uv export --no-hashes --no-annotate -o requirements.txt
+```
+
+# Contributing
+Pull requests are welcome. For major changes, please open an issue first to discuss what you would like to change.
+
+# Contact
+Feel free to contact me via email - gabriel.pop@yandex.com
+
+# License
+- **[MIT license](http://opensource.org/licenses/mit-license.php)**

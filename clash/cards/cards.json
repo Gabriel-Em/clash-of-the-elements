@@ -1,0 +1,319 @@
+[
+  {
+    "id": 1,
+    "name": "Baraq",
+    "type": "creature",
+    "element": "Air",
+    "cost": 7,
+    "power": 3500,
+    "race": "Elemental",
+    "text": "When you summon this creature you can destroy one of your opponent's creatures of power 3000 or less. Whenever this creature attacks, destroy one of your opponent's creatures of power 3000 or less.",
+    "effects": [
+      {"trigger": "play", "action": "destroy", "count": 1, "side": "opponent", "zone": "battle", "creatures_only": true, "max_power": 3000},
+      {"trigger": "attack", "action": "destroy", "count": 1, "side": "opponent", "zone": "battle", "creatures_only": true, "max_power": 3000}
+    ]
+  },
+  {
+    "id": 2,
+    "name": "Cataclysm",
+    "type": "spell",
+    "element": "Air",
+    "cost": 6,
+    "text": "Send one of your opponent's creatures from the battlezone to his hand. Send one of your opponent's creatures from his mana zone to his hand. Destroy one of your opponent's creatures of power 3000 or less.",
+    "effects": [
+      {"trigger": "play", "action": "move", "count": 1, "side": "opponent", "zone": "battle", "destination": "hand", "creatures_only": true},
+      {"trigger": "play", "action": "move", "count": 1, "side": "opponent", "zone": "mana", "destination": "hand", "creatures_only": true},
+      {"trigger": "play", "action": "destroy", "count": 1, "side": "opponent", "zone": "battle", "creatures_only": true, "max_power": 3000}
+    ]
+  },
+  {
+    "id": 3,
+    "name": "Cyclonius",
+    "type": "creature",
+    "element": "Air",
+    "cost": 3,
+    "power": 2500,
+    "race": "Elemental",
+    "text": "When this creature is summoned you can choose a card in your opponent's mana zone and send it to his hand.",
+    "effects": [
+      {"trigger": "play", "action": "move", "count": 1, "side": "opponent", "zone": "mana", "destination": "hand"}
+    ]
+  },
+  {
+    "id": 4,
+    "name": "Flux",
+    "type": "creature",
+    "element": "Air",
+    "cost": 2,
+    "power": 4000,
+    "race": "Alien",
+    "text": "Whenever this creature attacks, return it to your hand after the attack.",
+    "abilities": ["returns_after_attack"]
+  },
+  {
+    "id": 5,
+    "name": "Volta",
+    "type": "creature",
+    "element": "Air",
+    "cost": 3,
+    "power": 1000,
+    "race": "Elemental",
+    "text": "Whenever this creature attacks, destroy all other creatures of power 2000 or less.",
+    "effects": [
+      {"trigger": "attack", "action": "destroy", "count": "all", "side": "both", "zone": "battle", "creatures_only": true, "max_power": 2000, "others_only": true}
+    ]
+  },
+  {
+    "id": 6,
+    "name": "Decadence of Life",
+    "type": "spell",
+    "element": "Earth",
+    "cost": 5,
+    "text": "[Safeguard Active] (whenever this card would be sent to hand from your safeguard you may choose to summon it immediately instead). Send one of your opponent's creatures to his mana zone.",
+    "abilities": ["safeguard_active"],
+    "effects": [
+      {"trigger": "play", "action": "move", "count": 1, "side": "opponent", "zone": "battle", "destination": "mana", "creatures_only": true}
+    ]
+  },
+  {
+    "id": 7,
+    "name": "Jugguro, The Protector",
+    "type": "creature",
+    "element": "Earth",
+    "cost": 5,
+    "power": 7000,
+    "race": "Royal Beast",
+    "text": "[Defender] (whenever an opponent's creature attacks, you can choose this creature to become the target of the attacker instead). This creature can't attack Summoners or Safeguards.",
+    "abilities": ["defender", "only_attacks_creatures"]
+  },
+  {
+    "id": 8,
+    "name": "Murriephan, The Puny",
+    "type": "creature",
+    "element": "Earth",
+    "cost": 2,
+    "power": 3000,
+    "race": "Royal Beast",
+    "text": "When you put this creature into the battlezone you must send a card from your mana zone to your hand.",
+    "effects": [
+      {"trigger": "play", "action": "move", "count": 1, "side": "own", "zone": "mana", "destination": "hand"}
+    ]
+  },
+  {
+    "id": 9,
+    "name": "Siorvys, Protector of the Forest",
+    "type": "creature",
+    "element": "Earth",
+    "cost": 7,
+    "power": 5500,
+    "race": "Ancient Dragon",
+    "text": "[Defender] (whenever an opponent's creature attacks, you can choose this creature to become the target of the attacker instead). This creature can break 2 Safeguards at once.",
+    "abilities": ["defender"],
+    "safeguards_broken": 2
+  },
+  {
+    "id": 10,
+    "name": "Terrane",
+    "type": "creature",
+    "element": "Earth",
+    "cost": 5,
+    "power": 3000,
+    "race": "Elemental",
+    "text": "Give every creature on the battlezone: \"Whenever this creature would be destroyed its destination becomes your mana zone instead of your graveyard.\"",
+    "effects": [
+      {"trigger": "play", "action": "grant_mana_on_destroy", "count": "all", "side": "both", "zone": "battle", "creatures_only": true}
+    ]
+  },
+  {
+    "id": 11,
+    "name": "Araneidae",
+    "type": "creature",
+    "element": "Ether",
+    "cost": 3,
+    "power": 1000,
+    "race": "Spider",
+    "text": "Whenever this creature attacks or is attacked by another creature, both creatures are sent to their graveyards.",
+    "abilities": ["destroys_both_in_battle"]
+  },
+  {
+    "id": 12,
+    "name": "Black Plague",
+    "type": "spell",
+    "element": "Ether",
+    "cost": 5,
+    "text": "Choose one of your opponent's creatures from his battle zone and send it to their graveyard.",
+    "effects": [
+      {"trigger": "play", "action": "destroy", "count": 1, "side": "opponent", "zone": "battle", "creatures_only": true}
+    ]
+  },
+  {
+    "id": 13,
+    "name": "Ejzif",
+    "type": "creature",
+    "element": "Ether",
+    "cost": 3,
+    "power": 500,
+    "race": "Wizard",
+    "text": "Send one creature from your graveyard to your battle zone.",
+    "effects": [
+      {"trigger": "play", "action": "move", "count": 1, "side": "own", "zone": "graveyard", "destination": "battle", "creatures_only": true}
+    ]
+  },
+  {
+    "id": 14,
+    "name": "Lydia Von Stein",
+    "type": "creature",
+    "element": "Ether",
+    "cost": 4,
+    "power": 2000,
+    "race": "Witch",
+    "text": "When you play this creature you may bring 2 of your own creatures from your graveyard to your hand.",
+    "effects": [
+      {"trigger": "play", "action": "move", "count": 2, "side": "own", "zone": "graveyard", "destination": "hand", "creatures_only": true}
+    ]
+  },
+  {
+    "id": 15,
+    "name": "Rockoz",
+    "type": "creature",
+    "element": "Ether",
+    "cost": 7,
+    "power": 6000,
+    "race": "Gargoyle",
+    "text": "[Defender] (whenever an opponent's creature attacks, you can choose this creature to become the target of the attacker instead). This creature can break 2 safeguards at once.",
+    "abilities": ["defender"],
+    "safeguards_broken": 2
+  },
+  {
+    "id": 16,
+    "name": "Elemental Burn",
+    "type": "spell",
+    "element": "Fire",
+    "cost": 5,
+    "text": "Destroy one of your opponent's creatures that has power 6000 or less.",
+    "effects": [
+      {"trigger": "play", "action": "destroy", "count": 1, "side": "opponent", "zone": "battle", "creatures_only": true, "max_power": 6000}
+    ]
+  },
+  {
+    "id": 17,
+    "name": "Eliondrox",
+    "type": "creature",
+    "element": "Fire",
+    "cost": 9,
+    "power": 8000,
+    "race": "Dragon",
+    "text": "Whenever this creature breaks a Safeguard its destination becomes your opponent's graveyard instead of his hand. This creature can break 2 Safeguards at once.",
+    "abilities": ["crushes_safeguards"],
+    "safeguards_broken": 2
+  },
+  {
+    "id": 18,
+    "name": "Gulgurd",
+    "type": "creature",
+    "element": "Fire",
+    "cost": 6,
+    "power": 4000,
+    "race": "Hell Guard",
+    "text": "When you summon this creature destroy all creatures that have power 3000 or less.",
+    "effects": [
+      {"trigger": "play", "action": "destroy", "count": "all", "side": "both", "zone": "battle", "creatures_only": true, "max_power": 3000, "others_only": true}
+    ]
+  },
+  {
+    "id": 19,
+    "name": "Hulor",
+    "type": "creature",
+    "element": "Fire",
+    "cost": 2,
+    "power": 3000,
+    "race": "Giant",
+    "text": "[Defender] (whenever an opponent's creature attacks, you can choose this creature to become the target of the attacker instead). This creature cannot attack.",
+    "abilities": ["defender", "cannot_attack"]
+  },
+  {
+    "id": 20,
+    "name": "Qroax",
+    "type": "creature",
+    "element": "Fire",
+    "cost": 2,
+    "power": 2000,
+    "race": "Lizard",
+    "text": "[Bloodthirst] (whenever this creature attacks, its power is increased to 3000).",
+    "attack_bonus": 1000
+  },
+  {
+    "id": 21,
+    "name": "Zrul",
+    "type": "creature",
+    "element": "Fire",
+    "cost": 3,
+    "power": 3000,
+    "race": "Lizard",
+    "text": "This creature can attack during the same turn it was summoned.",
+    "abilities": ["attacks_when_summoned"]
+  },
+  {
+    "id": 22,
+    "name": "Glynrid",
+    "type": "creature",
+    "element": "Water",
+    "cost": 4,
+    "power": 3000,
+    "race": "Alien",
+    "text": "[Defender] (whenever an opponent's creature attacks, you can choose this creature to become the target of the attacker instead). When you summon this creature you must return a creature from your battlezone to your hand. Draw a card.",
+    "abilities": ["defender"],
+    "effects": [
+      {"trigger": "play", "action": "move", "count": 1, "side": "own", "zone": "battle", "destination": "hand", "creatures_only": true},
+      {"trigger": "play", "action": "draw", "count": 1}
+    ]
+  },
+  {
+    "id": 23,
+    "name": "Jollish",
+    "type": "creature",
+    "element": "Water",
+    "cost": 1,
+    "power": 1000,
+    "race": "Alien",
+    "text": "When you summon this creature draw a card.",
+    "effects": [
+      {"trigger": "play", "action": "draw", "count": 1}
+    ]
+  },
+  {
+    "id": 24,
+    "name": "June",
+    "type": "creature",
+    "element": "Water",
+    "cost": 5,
+    "power": 3000,
+    "race": "Elemental",
+    "text": "When you summon this creature send all other creatures that have power 3000 or less to their graveyards.",
+    "effects": [
+      {"trigger": "play", "action": "destroy", "count": "all", "side": "both", "zone": "battle", "creatures_only": true, "max_power": 3000, "others_only": true}
+    ]
+  },
+  {
+    "id": 25,
+    "name": "Orkallion",
+    "type": "creature",
+    "element": "Water",
+    "cost": 4,
+    "power": 3000,
+    "race": "Fish",
+    "text": "This creature cannot be blocked.",
+    "abilities": ["unblockable"]
+  },
+  {
+    "id": 26,
+    "name": "Tsunami",
+    "type": "spell",
+    "element": "Water",
+    "cost": 5,
+    "text": "Send all opponent's creatures to your opponent's hand.",
+    "effects": [
+      {"trigger": "play", "action": "move", "count": "all", "side": "opponent", "zone": "battle", "destination": "hand", "creatures_only": true}
+    ]
+  }
+]

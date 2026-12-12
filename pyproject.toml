@@ -1,0 +1,25 @@
+[project]
+name = "clash-of-the-elements"
+version = "0.1.0"
+description = "A 2D online trading card game"
+readme = "README.md"
+requires-python = ">=3.14"
+dependencies = [
+    "pygame-ce>=2.5.8,<3",
+    "pygame-gui>=0.6.14,<0.7",
+    "websockets>=17.4,<18",
+]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+# SDL's dummy video driver, used by the tests, has no hardware renderer
+filterwarnings = ["ignore:no fast renderer available"]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2,<10",
+]

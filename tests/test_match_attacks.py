@@ -1,0 +1,425 @@
+import pytest
+from table import ME, OPPONENT, Table, engaged, sick
+
+from clash.rules import AttackTarget, DecisionKind, IllegalMove, Phase
+
+
+def attack_table(mine, theirs=(), **their_zones):
+    return Table(Phase.ATTACK, {"battle": mine}, {"battle": list(theirs)} | their_zones)
+
+
+def survivors(table):
+    return table.names(ME, "battle"), table.names(OPPONENT, "battle")
+
+
+# battles
+
+
+@pytest.mark.parametrize(
+    ("attacker", "target", "expected"),
+    [
+        ("Flux", "Baraq", (["Flux"], [])),  # 4000 against 3500
+        ("Orkallion", "Baraq", ([], ["Baraq"])),  # 3000 against 3500
+        ("Orkallion", "Zrul", ([], [])),  # 3000 each
+        ("Qroax", "Cyclonius", (["Qroax"], [])),  # 2000 + 1000 against 2500
+        ("Qroax", "Zrul", ([], [])),  # 2000 + 1000 against 3000
+        ("Cyclonius", "Qroax", (["Cyclonius"], [])),  # no bonus while defending: 2500 against 2000
+        ("Araneidae", "Eliondrox", ([], [])),  # 1000 against 8000
+        ("Rockoz", "Araneidae", ([], [])),  # 6000 against 1000
+        ("Araneidae", "Ejzif", ([], [])),  # 1000 against 500
+        ("Araneidae", "Araneidae", ([], [])),
+    ],
+)
+def test_battle(attacker, target, expected):
+    table = attack_table([attacker], [engaged(target)])
+
+    table.attack_creature(attacker, target)
+
+    remaining = (
+        table.names(ME, "battle") + [n for n in table.names(ME, "hand")],  # Flux returns to hand when it survives
+        table.names(OPPONENT, "battle"),
+    )
+    assert remaining == expected
+    lost_mine = [] if expected[0] else [attacker]
+    lost_theirs = [] if expected[1] else [target]
+    assert (table.names(ME, "graveyard"), table.names(OPPONENT, "graveyard")) == (lost_mine, lost_theirs)
+
+
+def test_attacking_engages_the_creature_and_it_attacks_only_once():
+    table = attack_table(["Orkallion"])
+
+    table.attack_safeguards("Orkallion", 1)
+    table.choose()
+
+    assert table.find(ME, "Orkallion").engaged
+    with pytest.raises(IllegalMove):
+        table.attack_safeguards("Orkallion", 2)
+
+
+def test_ready_creatures_cannot_be_attacked():
+    table = attack_table(["Flux"], ["Ejzif"])
+
+    with pytest.raises(IllegalMove):
+        table.attack_creature("Flux", "Ejzif")
+
+
+@pytest.mark.parametrize("attacker", [sick("Flux"), engaged("Flux"), "Hulor", "Tsunami"])
+def test_creature_that_cannot_attack(attacker):
+    table = attack_table([attacker], [engaged("Ejzif")])
+    name = attacker if isinstance(attacker, str) else attacker[0]
+
+    with pytest.raises(IllegalMove):
+        table.attack_safeguards(name, 1)
+    with pytest.raises(IllegalMove):
+        table.attack_creature(name, "Ejzif")
+
+
+def test_opponents_creatures_cannot_be_used_to_attack():
+    table = attack_table([], ["Flux"])
+
+    with pytest.raises(IllegalMove):
+        table.match.attack_safeguards(ME, table.theirs("Flux"), table.safeguards(1))
+
+
+def test_creature_that_only_attacks_creatures():
+    table = attack_table(["Jugguro, The Protector"], [engaged("Ejzif")])
+
+    with pytest.raises(IllegalMove):
+        table.attack_safeguards("Jugguro, The Protector", 1)
+    table.attack_creature("Jugguro, The Protector", "Ejzif")
+
+    assert survivors(table) == (["Jugguro, The Protector"], [])
+
+
+def test_creature_that_only_attacks_creatures_cannot_win_the_match():
+    table = attack_table(["Jugguro, The Protector"], safeguards=[])
+
+    with pytest.raises(IllegalMove):
+        table.attack_player("Jugguro, The Protector")
+
+
+def test_creature_can_attack_the_turn_it_is_summoned_only_if_its_card_says_so():
+    table = Table(mine={"hand": ["Zrul", "Orkallion"]})
+    table.play("Zrul")
+    table.play("Orkallion")
+    table.match.next_phase(ME)
+
+    assert [attack.attacker for attack in table.match.actions(ME).attacks] == [table.mine("Zrul", "battle")]
+
+
+# safeguards
+
+
+def test_broken_safeguard_goes_to_its_owners_hand():
+    table = attack_table(["Orkallion"], safeguards=["Flux", "Baraq", "June"])
+
+    table.attack_safeguards("Orkallion", 2)
+    decision = table.match.decision
+    assert (decision.kind, decision.player) == (DecisionKind.REVEAL_SAFEGUARD, OPPONENT)
+    assert decision.revealed_card == 1  # Baraq
+    assert decision.options == ()
+    table.choose()
+
+    assert table.names(OPPONENT, "hand") == ["Baraq"]
+    assert table.names(OPPONENT, "safeguards") == ["Flux", "June"]
+    assert table.find(OPPONENT, "Baraq").safeguard_number is None
+    assert table.safeguards(1, 3) == [table.theirs("Flux", "safeguards"), table.theirs("June", "safeguards")]
+
+
+@pytest.mark.parametrize("numbers", [(), (1, 2)])
+def test_ordinary_creature_breaks_exactly_one_safeguard(numbers):
+    table = attack_table(["Flux"])
+
+    with pytest.raises(IllegalMove):
+        table.attack_safeguards("Flux", *numbers)
+
+
+def test_breaker_must_choose_two_different_safeguards():
+    table = attack_table(["Rockoz"])
+    first = table.safeguards(1)[0]
+
+    for uids in ([first], [first, first], table.safeguards(1, 2, 3), [first, 99999]):
+        with pytest.raises(IllegalMove):
+            table.match.attack_safeguards(ME, table.mine("Rockoz"), uids)
+
+
+def test_breaker_breaks_the_last_safeguard_alone():
+    table = attack_table(["Rockoz"], safeguards=["Flux"])
+
+    table.attack_safeguards("Rockoz", 1)
+    table.choose()
+
+    assert table.names(OPPONENT, "hand") == ["Flux"]
+    assert table.match.result is None
+
+
+def test_defender_chooses_the_order_in_which_safeguards_are_revealed():
+    table = attack_table(["Rockoz"], safeguards=["Flux", "Baraq", "June"])
+    flux, june = table.safeguards(1, 3)
+
+    table.attack_safeguards("Rockoz", 1, 3)
+    assert table.match.decision.kind is DecisionKind.ORDER_SAFEGUARDS
+    assert table.match.decision.player == OPPONENT
+    for wrong in ([june], [june, june], [june, flux, flux]):
+        with pytest.raises(IllegalMove):
+            table.choose(*wrong)
+    table.choose(june, flux)
+
+    assert table.match.decision.revealed_card == 24  # June
+    table.choose()
+    assert table.match.decision.revealed_card == 4  # Flux
+    table.choose()
+    assert table.names(OPPONENT, "hand") == ["June", "Flux"]
+    assert table.match.decision is None
+
+
+def test_safeguard_active_card_can_be_played_for_free():
+    table = attack_table(["Orkallion", "Flux"], safeguards=["Decadence of Life"], mana=[])
+    spell = table.theirs("Decadence of Life", "safeguards")
+
+    table.attack_safeguards("Orkallion", 1)
+    assert table.match.decision.options == (spell,)
+    table.choose(spell)
+
+    # the spell's owner now picks one of the attacking player's creatures
+    assert table.match.decision.player == OPPONENT
+    assert table.option_names() == ["Flux", "Orkallion"]
+    table.choose(table.mine("Flux"))
+
+    assert table.names(ME, "battle") == ["Orkallion"]
+    assert "Flux" in table.names(ME, "mana")
+    assert table.names(OPPONENT, "battle") == ["Decadence of Life"]
+    assert table.match.actions(ME).end_turn
+
+    table.match.end_turn(ME)
+    assert table.names(OPPONENT, "graveyard") == ["Decadence of Life"]
+
+
+def test_safeguard_active_card_can_be_taken_to_hand():
+    table = attack_table(["Orkallion"], safeguards=["Decadence of Life"])
+
+    table.attack_safeguards("Orkallion", 1)
+    table.choose()
+
+    assert table.names(OPPONENT, "hand") == ["Decadence of Life"]
+    assert table.names(ME, "battle") == ["Orkallion"]
+
+
+def test_card_without_safeguard_active_cannot_be_played_from_a_safeguard():
+    table = attack_table(["Orkallion"], safeguards=["Jollish"])
+    table.attack_safeguards("Orkallion", 1)
+
+    with pytest.raises(IllegalMove):
+        table.choose(table.theirs("Jollish", "safeguards"))
+
+
+def test_second_safeguard_still_breaks_after_the_attacker_is_removed():
+    table = attack_table(["Rockoz"], safeguards=["Decadence of Life", "Flux"])
+    spell, flux = table.safeguards(1, 2)
+
+    table.attack_safeguards("Rockoz", 1, 2)
+    table.choose(spell, flux)
+    table.choose(spell)
+    table.choose(table.mine("Rockoz"))
+    table.choose()
+
+    assert table.names(ME, "battle") == []
+    assert table.names(OPPONENT, "hand") == ["Flux"]
+    assert table.names(OPPONENT, "safeguards") == []
+
+
+def test_crushed_safeguards_go_to_the_graveyard_and_cannot_be_activated():
+    table = attack_table(["Eliondrox"], safeguards=["Decadence of Life", "Flux", "June"])
+
+    table.attack_safeguards("Eliondrox", 1, 2)
+
+    # nothing to decide: the order makes no difference when the cards cannot be activated
+    assert table.match.decision is None
+    assert sorted(table.names(OPPONENT, "graveyard")) == ["Decadence of Life", "Flux"]
+    assert table.names(OPPONENT, "hand") == []
+    assert table.names(OPPONENT, "safeguards") == ["June"]
+
+
+# attacking the player
+
+
+def test_unblocked_attack_on_a_player_without_safeguards_wins():
+    table = attack_table(["Orkallion"], safeguards=[])
+
+    table.attack_player("Orkallion")
+
+    assert (table.match.result.winner, table.match.result.reason) == (ME, "attack")
+
+
+def test_player_with_safeguards_cannot_be_attacked():
+    table = attack_table(["Orkallion"], safeguards=["Flux"])
+
+    with pytest.raises(IllegalMove):
+        table.attack_player("Orkallion")
+
+
+def test_next_creature_can_win_after_the_last_safeguard_broke():
+    table = attack_table(["Orkallion", "Zrul"], safeguards=["Flux"])
+
+    table.attack_safeguards("Orkallion", 1)
+    table.choose()
+    table.attack_player("Zrul")
+
+    assert table.match.result.winner == ME
+
+
+# blocking
+
+
+def test_both_players_see_what_is_being_attacked_while_blocking_is_decided():
+    table = attack_table(["Rockoz", "Zrul", "Volta"], ["Hulor", engaged("Baraq")])
+    table.attack_safeguards("Rockoz", 2, 4)
+    for player in (ME, OPPONENT):
+        decision = table.match.decision.seen_by(player)
+        assert (decision.source, decision.attack_target) == (table.mine("Rockoz"), AttackTarget.SAFEGUARDS)
+        assert decision.attacked == tuple(table.safeguards(2, 4))
+    table.choose(table.theirs("Hulor"))
+
+    table = attack_table(["Zrul"], ["Hulor", engaged("Baraq")])
+    table.attack_creature("Zrul", "Baraq")
+    assert table.match.decision.attack_target is AttackTarget.CREATURE
+    assert table.match.decision.attacked == (table.theirs("Baraq"),)
+
+    table = attack_table(["Zrul"], ["Hulor"], safeguards=[])
+    table.attack_player("Zrul")
+    assert (table.match.decision.attack_target, table.match.decision.attacked) == (AttackTarget.PLAYER, ())
+
+
+def test_blocker_takes_over_an_attack_on_safeguards():
+    table = attack_table(["Zrul"], ["Rockoz", "Flux"])
+
+    table.attack_safeguards("Zrul", 1)
+    assert table.match.decision.kind is DecisionKind.BLOCK
+    assert table.match.decision.player == OPPONENT
+    assert table.option_names() == ["Rockoz"]
+    table.choose(table.theirs("Rockoz"))
+
+    assert survivors(table) == ([], ["Rockoz", "Flux"])
+    assert table.find(OPPONENT, "Rockoz").engaged
+    assert len(table.names(OPPONENT, "safeguards")) == 5
+
+
+def test_blocker_takes_over_an_attack_on_a_creature():
+    table = attack_table(["Zrul"], [engaged("Ejzif"), "Rockoz"])
+
+    table.attack_creature("Zrul", "Ejzif")
+    table.choose(table.theirs("Rockoz"))
+
+    assert survivors(table) == ([], ["Ejzif", "Rockoz"])
+
+
+def test_blocker_takes_over_an_attack_on_the_player():
+    table = attack_table(["Flux"], ["Hulor"], safeguards=[])
+
+    table.attack_player("Flux")
+    table.choose(table.theirs("Hulor"))
+
+    assert table.match.result is None
+    assert table.names(OPPONENT, "graveyard") == ["Hulor"]
+
+
+def test_attack_continues_when_the_player_does_not_block():
+    table = attack_table(["Zrul"], ["Rockoz"], safeguards=[])
+
+    table.attack_player("Zrul")
+    table.choose()
+
+    assert table.match.result.winner == ME
+
+
+def test_unblockable_creature_is_not_offered_for_blocking():
+    table = attack_table(["Orkallion"], ["Rockoz"], safeguards=[])
+
+    table.attack_player("Orkallion")
+
+    assert table.match.result.winner == ME
+
+
+def test_engaged_defender_cannot_block():
+    table = attack_table(["Zrul"], [engaged("Rockoz")], safeguards=[])
+
+    table.attack_player("Zrul")
+
+    assert table.match.result.winner == ME
+
+
+def test_defender_can_block_on_the_turn_after_it_was_summoned():
+    table = attack_table(["Zrul"], [sick("Rockoz")], safeguards=[])
+
+    table.attack_player("Zrul")
+
+    assert table.option_names() == ["Rockoz"]
+
+
+def test_defender_blocks_only_once():
+    table = attack_table(["Zrul", "Volta"], ["Rockoz"], safeguards=[])
+
+    table.attack_player("Zrul")
+    table.choose(table.theirs("Rockoz"))
+    table.attack_player("Volta")
+
+    assert table.match.result.winner == ME
+
+
+def test_attack_bonus_counts_against_a_blocker():
+    table = attack_table(["Qroax"], ["Hulor"])
+
+    table.attack_safeguards("Qroax", 1)
+    table.choose(table.theirs("Hulor"))
+
+    assert survivors(table) == ([], [])
+
+
+def test_only_one_creature_can_block():
+    table = attack_table(["Zrul"], ["Rockoz", "Hulor"])
+    table.attack_safeguards("Zrul", 1)
+
+    with pytest.raises(IllegalMove):
+        table.choose(table.theirs("Rockoz"), table.theirs("Hulor"))
+
+
+# returning after an attack
+
+
+def test_flux_returns_to_hand_after_breaking_a_safeguard():
+    table = attack_table(["Flux"], safeguards=["June"])
+
+    table.attack_safeguards("Flux", 1)
+    assert table.names(ME, "battle") == ["Flux"]
+    table.choose()
+
+    assert (table.names(ME, "battle"), table.names(ME, "hand")) == ([], ["Flux"])
+    assert not table.find(ME, "Flux").engaged
+
+
+def test_flux_stays_destroyed_when_it_loses():
+    table = attack_table(["Flux"], [engaged("Rockoz")])
+
+    table.attack_creature("Flux", "Rockoz")
+    table.choose() if table.match.decision else None
+
+    assert (table.names(ME, "hand"), table.names(ME, "graveyard")) == ([], ["Flux"])
+
+
+def test_flux_does_not_return_from_the_mana_zone():
+    table = attack_table(["Flux"], safeguards=["Decadence of Life"])
+
+    table.attack_safeguards("Flux", 1)
+    table.choose(*table.match.decision.options)
+    table.choose(table.mine("Flux"))
+
+    assert table.names(ME, "hand") == []
+    assert "Flux" in table.names(ME, "mana")
+
+
+def test_flux_does_not_return_after_blocking_or_being_attacked():
+    table = attack_table(["Zrul"], [engaged("Flux")])
+
+    table.attack_creature("Zrul", "Flux")
+
+    assert table.names(OPPONENT, "battle") == ["Flux"]

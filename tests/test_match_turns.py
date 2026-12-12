@@ -1,0 +1,365 @@
+import random
+
+import pytest
+from table import ANY_DECK, CARDS, ME, OPPONENT, Table, engaged, sick
+
+from clash.cards import Zone
+from clash.rules import IllegalMove, Match, Phase
+
+
+def new_match(seed=1, first_player=None):
+    return Match((ANY_DECK, ANY_DECK), CARDS, random.Random(seed), first_player=first_player)
+
+
+def sizes(match, player):
+    return {str(zone): len(cards) for zone, cards in match.zones[player].items() if cards}
+
+
+# setup
+
+
+def test_each_player_starts_with_five_safeguards_and_five_cards():
+    match = new_match()
+
+    for player in (ME, OPPONENT):
+        assert sizes(match, player) == {"deck": 30, "hand": 5, "safeguards": 5}
+        assert [card.safeguard_number for card in match.zones[player][Zone.SAFEGUARDS]] == [1, 2, 3, 4, 5]
+
+
+def test_decks_are_shuffled_and_keep_all_their_cards():
+    match = new_match()
+    order = [card.card.id for zone in match.zones[ME].values() for card in zone]
+
+    assert sorted(order) == [card_id for card_id in range(1, 11) for _ in range(4)]
+    assert order != sorted(order)
+    assert order != [card.card.id for zone in new_match(seed=2).zones[ME].values() for card in zone]
+
+
+def test_either_player_can_be_chosen_to_go_first():
+    assert {new_match(seed).active_player for seed in range(20)} == {ME, OPPONENT}
+
+
+def test_first_turn_starts_in_the_mana_phase_without_drawing():
+    match = new_match(first_player=OPPONENT)
+
+    assert (match.active_player, match.phase, match.turn) == (OPPONENT, Phase.MANA, 1)
+    assert len(match.zones[OPPONENT][Zone.HAND]) == 5
+
+
+def test_second_player_draws_on_their_first_turn():
+    match = new_match(first_player=ME)
+    top_card = match.zones[OPPONENT][Zone.DECK][0]
+    match.next_phase(ME)
+    match.next_phase(ME)
+
+    match.end_turn(ME)
+
+    assert (match.active_player, match.phase, match.turn) == (OPPONENT, Phase.MANA, 2)
+    assert match.zones[OPPONENT][Zone.HAND][-1] is top_card
+    assert len(match.zones[OPPONENT][Zone.HAND]) == 6
+    assert len(match.zones[ME][Zone.HAND]) == 5
+
+
+# mana phase
+
+
+def test_playing_mana_moves_on_to_the_summon_phase():
+    table = Table(Phase.MANA, {"hand": ["Baraq", "Tsunami"], "mana": []})
+
+    table.match.play_mana(ME, table.mine("Tsunami"))
+
+    assert table.names(ME, "mana") == ["Tsunami"]
+    assert table.names(ME, "hand") == ["Baraq"]
+    assert not table.find(ME, "Tsunami").engaged
+    assert table.match.phase is Phase.SUMMON
+
+
+def test_only_one_card_can_become_mana_each_turn():
+    table = Table(Phase.MANA, {"hand": ["Baraq", "Tsunami"]})
+    table.match.play_mana(ME, table.mine("Tsunami", "hand"))
+
+    with pytest.raises(IllegalMove):
+        table.match.play_mana(ME, table.mine("Baraq", "hand"))
+
+
+def test_only_cards_in_hand_can_become_mana():
+    table = Table(Phase.MANA, {"battle": ["Baraq"]}, {"hand": ["Flux"]})
+
+    for uid in (table.mine("Baraq"), table.theirs("Flux"), 99999):
+        with pytest.raises(IllegalMove):
+            table.match.play_mana(ME, uid)
+
+
+# phases
+
+
+def test_phases_follow_each_other_and_never_go_back():
+    match = new_match(first_player=ME)
+
+    with pytest.raises(IllegalMove):
+        match.end_turn(ME)
+    match.next_phase(ME)
+    assert match.phase is Phase.SUMMON
+    with pytest.raises(IllegalMove):
+        match.end_turn(ME)
+    match.next_phase(ME)
+    assert match.phase is Phase.ATTACK
+    with pytest.raises(IllegalMove):
+        match.next_phase(ME)
+
+
+def test_cards_cannot_be_played_outside_the_summon_phase():
+    for phase in (Phase.MANA, Phase.ATTACK):
+        table = Table(phase, {"hand": ["Jollish"]})
+        with pytest.raises(IllegalMove):
+            table.play("Jollish")
+
+
+def test_creatures_cannot_attack_outside_the_attack_phase():
+    for phase in (Phase.MANA, Phase.SUMMON):
+        table = Table(phase, {"battle": ["Flux"]})
+        with pytest.raises(IllegalMove):
+            table.attack_safeguards("Flux", 1)
+
+
+def test_the_other_player_cannot_act():
+    table = Table(Phase.MANA, theirs={"hand": ["Flux"]})
+
+    with pytest.raises(IllegalMove):
+        table.match.play_mana(OPPONENT, table.theirs("Flux"))
+    with pytest.raises(IllegalMove):
+        table.match.next_phase(OPPONENT)
+
+
+# start of turn
+
+
+def test_start_of_turn_readies_only_the_new_active_players_cards():
+    table = Table(
+        Phase.ATTACK,
+        {"battle": [engaged("Flux"), sick("Zrul")], "mana": [engaged("Volta")]},
+        {"battle": [engaged("Baraq"), sick("June")], "mana": [engaged("Tsunami")]},
+    )
+
+    table.match.end_turn(ME)
+
+    assert not table.find(OPPONENT, "Baraq").engaged
+    assert not table.find(OPPONENT, "June").summoning_sick
+    assert not table.find(OPPONENT, "Tsunami").engaged
+    assert table.find(ME, "Flux").engaged
+    assert table.find(ME, "Zrul").summoning_sick
+    assert table.find(ME, "Volta").engaged
+
+
+def test_spells_of_both_players_leave_the_battle_zone_when_the_turn_ends():
+    table = Table(
+        Phase.ATTACK, {"battle": ["Tsunami", "Flux", "Cataclysm"]}, {"battle": ["Decadence of Life", "Baraq"]}
+    )
+
+    table.match.end_turn(ME)
+
+    assert table.names(ME, "battle") == ["Flux"]
+    assert table.names(ME, "graveyard") == ["Tsunami", "Cataclysm"]
+    assert table.names(OPPONENT, "battle") == ["Baraq"]
+    assert table.names(OPPONENT, "graveyard") == ["Decadence of Life"]
+
+
+def test_empty_deck_skips_the_draw_and_the_match_goes_on():
+    table = Table(Phase.ATTACK, theirs={"deck": [], "hand": ["Flux"]})
+
+    table.match.end_turn(ME)
+
+    assert table.names(OPPONENT, "hand") == ["Flux"]
+    assert table.match.result is None
+    table.match.play_mana(OPPONENT, table.theirs("Flux"))
+
+
+# paying for cards
+
+
+def test_playing_a_creature_engages_the_chosen_mana():
+    table = Table(mine={"hand": ["Orkallion"], "mana": ["June", "Zrul", "Volta", "Volta", "Zrul"]})
+    mana = [card.uid for card in table.match.zones[ME][Zone.MANA]]
+
+    table.match.play_card(ME, table.mine("Orkallion"), [mana[0], mana[1], mana[2], mana[4]])
+
+    assert table.names(ME, "battle") == ["Orkallion"]
+    assert table.find(ME, "Orkallion").summoning_sick
+    assert [card.engaged for card in table.match.zones[ME][Zone.MANA]] == [True, True, True, False, True]
+
+
+@pytest.mark.parametrize(
+    ("mana", "chosen"),
+    [
+        (["June", "June", "June"], [0, 1, 2]),
+        (["June", "Zrul", "Zrul", "Zrul", "Zrul"], [0, 1, 2, 3, 4]),
+        (["Zrul", "Zrul", "Zrul", "Zrul", "June"], [0, 1, 2, 3]),
+        (["June", "Zrul", "Zrul", "Zrul"], [0, 1, 2, 2]),
+        ([engaged("June"), "Zrul", "Zrul", "Zrul"], [0, 1, 2, 3]),
+        (["June", "Zrul", "Zrul", "Zrul"], []),
+    ],
+    ids=["too little", "too much", "wrong element", "same card twice", "already engaged", "nothing"],
+)
+def test_wrong_payment_is_rejected(mana, chosen):
+    # Orkallion is a Water card of cost 4
+    table = Table(mine={"hand": ["Orkallion"], "mana": mana})
+    uids = [table.match.zones[ME][Zone.MANA][index].uid for index in chosen]
+
+    with pytest.raises(IllegalMove):
+        table.match.play_card(ME, table.mine("Orkallion"), uids)
+
+    assert table.names(ME, "hand") == ["Orkallion"]
+
+
+def test_opponents_mana_cannot_pay():
+    table = Table(mine={"hand": ["Jollish"]}, theirs={"mana": ["June"]})
+
+    with pytest.raises(IllegalMove):
+        table.match.play_card(ME, table.mine("Jollish"), [table.theirs("June")])
+
+
+def test_several_cards_can_be_played_in_one_turn():
+    table = Table(mine={"hand": ["Orkallion", "Hulor"]})
+
+    table.play("Orkallion")
+    table.play("Hulor")
+
+    assert table.names(ME, "battle") == ["Orkallion", "Hulor"]
+    assert sum(card.engaged for card in table.match.zones[ME][Zone.MANA]) == 6
+
+
+# what a player can do
+
+
+def test_actions_list_exactly_the_affordable_cards():
+    table = Table(mine={"hand": ["Orkallion", "Hulor", "Jollish", "Baraq"], "mana": ["June", "Volta", engaged("Zrul")]})
+
+    actions = table.match.actions(ME)
+
+    # Hulor needs ready Fire mana, Orkallion and Baraq need more mana
+    assert actions.play == (table.mine("Jollish"),)
+    assert actions.ready_mana == (table.mine("June"), table.mine("Volta"))
+    assert (actions.play_as_mana, actions.attacks) == ((), ())
+    assert (actions.next_phase, actions.end_turn) == (True, False)
+
+
+def test_actions_list_exactly_the_possible_attacks():
+    table = Table(
+        Phase.ATTACK,
+        {"battle": ["Flux", "Rockoz", "Jugguro, The Protector", "Hulor", sick("Baraq"), engaged("June"), "Tsunami"]},
+        {"battle": [engaged("Zrul"), "Volta"], "safeguards": ["Hulor"]},
+    )
+    target = (table.theirs("Zrul"),)
+
+    attacks = {a.attacker: (a.creatures, a.safeguards, a.player) for a in table.match.actions(ME).attacks}
+
+    assert attacks == {
+        table.mine("Flux"): (target, 1, False),
+        table.mine("Rockoz"): (target, 1, False),
+        table.mine("Jugguro, The Protector"): (target, 0, False),
+    }
+    assert table.match.actions(ME).end_turn
+
+
+def test_player_without_the_turn_has_no_actions():
+    actions = new_match(first_player=ME).actions(OPPONENT)
+
+    assert not any((actions.play_as_mana, actions.play, actions.attacks, actions.next_phase, actions.end_turn))
+
+
+# surrender
+
+
+@pytest.mark.parametrize("loser", [ME, OPPONENT])
+def test_either_player_can_surrender_at_any_time(loser):
+    match = new_match(first_player=ME)
+
+    match.surrender(loser)
+
+    assert match.result.winner == 1 - loser
+    assert match.result.reason == "surrender"
+
+
+def test_surrendering_during_a_choice_ends_the_match():
+    table = Table(mine={"hand": ["Black Plague"]}, theirs={"battle": ["Flux"]})
+    table.play("Black Plague")
+
+    table.match.surrender(OPPONENT)
+
+    assert table.match.result.winner == ME
+    assert table.match.decision is None
+
+
+def test_player_who_does_not_return_loses():
+    match = new_match(first_player=ME)
+
+    match.forfeit(ME)
+
+    assert (match.result.winner, match.result.reason) == (OPPONENT, "disconnect")
+
+
+def test_nothing_can_be_done_after_the_match_ended():
+    match = new_match(first_player=ME)
+    match.surrender(ME)
+
+    for command in (match.next_phase, match.surrender, match.forfeit):
+        with pytest.raises(IllegalMove):
+            command(ME)
+    with pytest.raises(IllegalMove):
+        match.answer(ME, [])
+    assert not match.actions(ME).next_phase
+    assert match.result.winner == OPPONENT
+
+
+# draw
+
+
+def last_cards(mine=None, theirs=None, phase=Phase.MANA):
+    """Both decks are empty."""
+    return Table(phase, {"deck": []} | (mine or {}), {"deck": []} | (theirs or {}))
+
+
+def test_match_that_nobody_can_win_any_more_is_a_draw():
+    table = last_cards(
+        {"hand": ["Tsunami"], "battle": ["Hulor"]}, {"hand": ["Hulor"], "battle": ["Jugguro, The Protector"]}
+    )
+
+    table.match.next_phase(ME)
+
+    assert (table.match.result.winner, table.match.result.reason) == (None, "draw")
+
+
+def test_draw_as_soon_as_the_last_attacker_is_gone():
+    table = last_cards({"battle": ["Zrul"]}, {"battle": [engaged("Jugguro, The Protector")]}, Phase.ATTACK)
+
+    table.attack_creature("Zrul", "Jugguro, The Protector")
+
+    assert table.match.result.reason == "draw"
+
+
+@pytest.mark.parametrize(
+    "remaining",
+    [
+        {"battle": ["Ejzif"]},
+        {"battle": [sick("Ejzif")]},
+        {"hand": ["Ejzif"]},
+        {"hand": ["Cataclysm"]},  # can return a creature from the mana zone to its owner's hand
+        {"deck": ["Hulor"]},
+    ],
+    ids=["attacker", "attacker with summoning sickness", "attacker in hand", "Cataclysm", "card in deck"],
+)
+@pytest.mark.parametrize("owner", [ME, OPPONENT])
+def test_match_goes_on_while_someone_could_still_win(remaining, owner):
+    table = last_cards(*((remaining, None) if owner == ME else (None, remaining)))
+
+    table.match.next_phase(ME)
+
+    assert table.match.result is None
+
+
+def test_winning_attack_is_not_a_draw():
+    table = last_cards({"battle": ["Flux"]}, {"safeguards": []}, Phase.ATTACK)
+
+    table.attack_player("Flux")
+
+    assert table.match.result.winner == ME

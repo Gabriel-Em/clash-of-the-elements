@@ -1,0 +1,477 @@
+import pygame
+import pytest
+from table import ANY_DECK, BY_NAME, CARDS, ME, OPPONENT, Table, engaged, sick
+from window import Window
+
+from clash.cards import Zone
+from clash.client.board import OPPONENT_ZONES, OWN_ZONES, Board, spread
+from clash.client.screens.match import MatchScreen
+from clash.protocol import messages as m
+from clash.rules import Phase, view_for
+
+PROFILE = m.Profile("alice", "Alice", "alice@example.com", 0, 0)
+AREA = pygame.Rect(100, 50, 400, 100)
+
+
+class MatchWindow(Window):
+    def __init__(self, table, player=ME):
+        super().__init__()
+        self.table, self.player = table, player
+        self.connect()
+        self.receive(m.LoggedIn(PROFILE, (m.DeckInfo(1, "Deck", ANY_DECK),), None))
+        self.receive(m.MatchState("Bobby", view_for(table.match, player), (), None))
+        assert isinstance(self.app.screen, MatchScreen)
+
+    @property
+    def screen(self):
+        return self.app.screen
+
+    def click_card(self, *uids, button=pygame.BUTTON_LEFT):
+        for uid in uids:
+            self.click_at(self.card_position(uid), button)
+
+    def match_changed(self):
+        self.receive(m.MatchUpdate((), view_for(self.table.match, self.player)))
+
+    def hover(self, position):
+        pygame.mouse.set_pos(position)
+        self.frames()
+
+
+def selected(window):
+    return window.screen.controls.selected
+
+
+# where the cards lie
+
+
+def test_few_cards_lie_next_to_each_other():
+    rects = spread(AREA, [(80, 100)] * 3, 10, centered=False)
+
+    assert [rect.left for rect in rects] == [100, 190, 280]
+    assert all(rect.centery == AREA.centery for rect in rects)
+
+
+def test_cards_can_be_centered():
+    rects = spread(AREA, [(80, 100)] * 3, 10, centered=True)
+
+    assert rects[0].left - AREA.left == AREA.right - rects[-1].right
+
+
+@pytest.mark.parametrize("count", [1, 2, 5, 12, 40])
+@pytest.mark.parametrize("centered", [False, True])
+def test_all_cards_stay_inside_and_every_one_can_be_reached(count, centered):
+    sizes = [(80, 100) if index % 3 else (100, 80) for index in range(count)]
+
+    rects = spread(AREA, sizes, 10, centered)
+
+    assert len(rects) == count
+    assert all(AREA.left <= rect.left and rect.right <= AREA.right for rect in rects)
+    assert all(left.left < right.left for left, right in zip(rects, rects[1:]))
+    assert [rect.size for rect in rects] == sizes
+
+
+def test_nothing_to_spread():
+    assert spread(AREA, [], 10, centered=True) == []
+
+
+def test_zones_do_not_overlap_and_lie_in_the_right_order():
+    zones = list(OPPONENT_ZONES.values()) + list(OWN_ZONES.values())
+
+    assert all(not a.colliderect(b) for i, a in enumerate(zones) for b in zones[i + 1 :])
+    middle_to_edge = [Zone.BATTLE, Zone.SAFEGUARDS, Zone.MANA]
+    assert [zone for zone in sorted(middle_to_edge, key=lambda z: OWN_ZONES[z].top)] == middle_to_edge
+    assert [zone for zone in sorted(middle_to_edge, key=lambda z: -OPPONENT_ZONES[z].top)] == middle_to_edge
+    assert OWN_ZONES[Zone.HAND].top > OWN_ZONES[Zone.MANA].top
+
+
+def test_every_card_lies_in_its_zone():
+    table = Table(
+        mine={"hand": ["Flux"] * 12, "battle": [engaged("Zrul"), "Baraq"] * 8, "mana": [engaged("June"), "June"] * 12},
+        theirs={"hand": ["Flux"] * 3, "battle": ["Hulor"], "mana": ["June"], "graveyard": ["Volta", "Ejzif"]},
+    )
+    board = Board(view_for(table.match, ME))
+
+    for player, zones in ((ME, OWN_ZONES), (OPPONENT, OPPONENT_ZONES)):
+        for zone in (Zone.BATTLE, Zone.MANA, Zone.SAFEGUARDS, Zone.HAND):
+            uids = {card.uid for card in table.match.zones[player][zone]}
+            placed = [card for card in board.cards if card.view.uid in uids]
+            # the opponent's hand is only a number
+            assert len(placed) == (0 if (player, zone) == (OPPONENT, Zone.HAND) else len(uids))
+            assert all(zones[zone].contains(card.rect) for card in placed), (player, zone)
+
+
+def test_engaged_cards_lie_sideways():
+    table = Table(mine={"battle": ["Zrul", engaged("Baraq")], "mana": [engaged("June")]})
+    rects = {placed.view.uid: placed.rect for placed in Board(view_for(table.match, ME)).cards}
+
+    assert rects[table.mine("Zrul")].height > rects[table.mine("Zrul")].width
+    for name in ("Baraq", "June"):
+        assert rects[table.mine(name)].width > rects[table.mine(name)].height
+
+
+def test_safeguards_keep_their_places():
+    table = Table(theirs={"safeguards": ["Flux", "June", "Baraq"]})
+    uid = table.safeguards(3)[0]
+
+    def position():
+        return next(p.rect for p in Board(view_for(table.match, ME)).cards if p.view.uid == uid)
+
+    before = position()
+    del table.match.zones[OPPONENT][Zone.SAFEGUARDS][0]
+
+    assert position() == before
+
+
+def test_top_card_is_found_where_cards_overlap():
+    table = Table(mine={"hand": ["Flux"] * 20})
+    board = Board(view_for(table.match, ME))
+    hand = [card.uid for card in table.match.zones[ME][Zone.HAND]]
+    rects = {placed.view.uid: placed.rect for placed in board.cards}
+
+    for uid in hand:
+        assert board.card_at((rects[uid].left + 3, rects[uid].centery)).view.uid == uid
+    assert board.card_at((rects[hand[0]].right - 3, rects[hand[0]].centery)).view.uid != hand[0]
+
+
+# playing with the mouse
+
+
+def test_playing_mana():
+    window = MatchWindow(Table(Phase.MANA, {"hand": ["Baraq", "Flux"]}))
+    window.click_card(window.table.mine("Flux"))
+    window.click("Play as mana")
+
+    assert window.sent == [m.PlayMana(window.table.mine("Flux"))]
+
+
+def test_playing_and_paying_for_a_card():
+    table = Table(mine={"hand": ["Orkallion"]})
+    window = MatchWindow(table)
+    window.click_card(table.mine("Orkallion"))
+    window.click("Play card")
+    assert window.shows("Choose 4 mana to pay for Orkallion.")
+    mana = [card.uid for card in table.match.zones[ME][Zone.MANA]]
+    # the first three and the first Water mana are selected; exchange the second for the sixth
+    assert selected(window) == [mana[0], mana[1], mana[2], mana[8]]
+    window.click_card(mana[1], mana[5])
+    window.click("Pay")
+
+    assert window.sent == [m.PlayCard(table.mine("Orkallion"), (mana[0], mana[2], mana[8], mana[5]))]
+
+
+def test_attacking_safeguards():
+    table = Table(Phase.ATTACK, {"battle": ["Rockoz", "Zrul"]})
+    window = MatchWindow(table)
+    window.click_card(table.mine("Rockoz"))
+    window.click("Attack safeguards")
+    window.click_card(*table.safeguards(2, 5))
+    window.click("Attack")
+
+    assert window.sent == [m.AttackSafeguards(table.mine("Rockoz"), tuple(table.safeguards(2, 5)))]
+
+
+def test_attacking_a_creature():
+    table = Table(Phase.ATTACK, {"battle": ["Rockoz", "Zrul"]}, {"battle": ["Flux", engaged("Ejzif")]})
+    window = MatchWindow(table)
+    window.click_card(table.mine("Zrul", "battle"))
+    window.click("Attack a creature")
+    window.click_card(table.theirs("Flux"))
+    # the only creature that can be attacked is already selected
+    assert selected(window) == [table.theirs("Ejzif")]
+    window.click("Attack")
+
+    assert window.sent == [m.AttackCreature(table.mine("Zrul", "battle"), table.theirs("Ejzif"))]
+
+
+def test_buttons_disappear_until_the_server_has_answered():
+    window = MatchWindow(Table(Phase.ATTACK))
+    window.click("End turn")
+    assert not any(window.shows(text) for text in ("End turn", "Attack safeguards"))
+    window.table.match.end_turn(ME)
+
+    window.match_changed()
+
+    assert window.shows("It is your opponent's turn.")
+    assert not window.shows("End turn")
+
+
+def test_refused_move_can_be_tried_again():
+    window = MatchWindow(Table(Phase.ATTACK))
+    window.click("End turn")
+    window.receive(m.Rejected("EndTurn", "That is not possible."))
+    assert window.shows("That is not possible.")
+    window.press(pygame.K_RETURN)
+
+    window.click("End turn")
+
+    assert window.sent == [m.EndTurn(), m.EndTurn()]
+
+
+def test_cards_of_the_opponent_can_not_be_selected():
+    table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"battle": ["Flux"]})
+    window = MatchWindow(table)
+
+    window.click_card(table.theirs("Flux"))
+
+    assert selected(window) == []
+
+
+def test_choosing_for_an_effect_on_the_board():
+    table = Table(mine={"hand": ["Black Plague"]}, theirs={"battle": ["Flux", "Baraq"]})
+    table.play("Black Plague")
+    window = MatchWindow(table)
+    assert not window.app.dialog
+
+    window.click_card(table.theirs("Baraq"))
+    window.click("Confirm")
+
+    assert window.sent == [m.Answer((table.theirs("Baraq"),))]
+
+
+def test_blocking():
+    table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"battle": ["Hulor", "Rockoz"]})
+    table.attack_safeguards("Zrul", 3)
+    window = MatchWindow(table, OPPONENT)
+    assert window.shows("Your opponent attacks your safeguard 3 with Zrul.")
+
+    window.click_card(table.theirs("Hulor"), table.theirs("Rockoz"))
+    window.click("Block")
+
+    assert window.sent == [m.Answer((table.theirs("Rockoz"),))]
+
+
+def test_revealed_safeguard_is_shown_and_other_cards_can_still_be_looked_at():
+    table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"safeguards": ["Decadence of Life", "Flux"]})
+    pygame.mouse.set_pos(OWN_ZONES[Zone.MANA].center)
+    window = MatchWindow(table, OPPONENT)
+    table.attack_safeguards("Zrul", 1)
+    # the mouse happens to lie on a card
+    pygame.mouse.set_pos(window.card_position(table.mine("Zrul", "battle")))
+    window.frames()
+    assert window.shows("This creature can attack during the same turn it was summoned.")
+
+    window.match_changed()
+    assert window.shows("Your safeguard 1 was Decadence of Life.")
+    assert window.screen._preview.card.name == "Decadence of Life"
+    x, y = window.card_position(table.mine("Zrul", "battle"))
+    window.hover((x + 1, y))
+    assert window.screen._preview.card.name == "Zrul"
+    window.hover(window.card_position(table.safeguards(1)[0]))
+    assert window.screen._preview.card.name == "Decadence of Life"
+
+    window.click("Play it for free")
+
+    assert window.sent == [m.Answer(tuple(table.safeguards(1)))]
+
+
+# looking at cards
+
+
+def test_card_under_the_mouse_is_explained_with_its_state():
+    table = Table(
+        mine={"battle": [sick("June")]}, theirs={"battle": [engaged("Baraq")], "hand": ["Flux"], "mana": ["Volta"]}
+    )
+    table.find(OPPONENT, "Baraq").mana_on_destroy = True
+    window = MatchWindow(table)
+
+    window.hover(window.card_position(table.theirs("Baraq")))
+    assert window.shows("Cost: 7   Power: 3500")
+    assert window.shows("Engaged until its owner's next turn.")
+    assert window.shows("mana zone when it is destroyed")
+    window.hover(window.card_position(table.mine("June", "battle")))
+    assert window.shows("it can't attack this turn")
+    window.hover(window.card_position(table.theirs("Volta")))
+    assert window.shows("destroy all other creatures of power 2000 or less")
+
+
+def test_face_down_cards_reveal_nothing():
+    table = Table(mine={"hand": ["Flux"], "safeguards": ["Baraq"]}, theirs={"safeguards": ["June"]})
+    window = MatchWindow(table)
+    assert window.screen._preview.card.name == "Flux"
+
+    for uid in (*table.safeguards(1), *table.safeguards(1, player=ME)):
+        window.hover(window.card_position(uid))
+        assert window.screen._preview.card.name == "Flux"
+
+
+def test_card_is_enlarged_while_the_right_button_is_held_down():
+    table = Table(mine={"hand": ["Flux"]})
+    window = MatchWindow(table)
+    position = window.card_position(table.mine("Flux"))
+    pygame.mouse.set_pos(position)
+
+    pygame.event.post(pygame.Event(pygame.MOUSEBUTTONDOWN, button=3, pos=position))
+    window.frames()
+    assert window.screen._enlarged == BY_NAME["Flux"].id
+    assert selected(window) == []
+    pygame.event.post(pygame.Event(pygame.MOUSEBUTTONUP, button=3, pos=(5, 5)))
+    window.frames()
+
+    assert window.screen._enlarged is None
+
+
+# graveyards
+
+
+def graveyard_window(player=ME):
+    table = Table(mine={"graveyard": ["Baraq", "June"]}, theirs={"graveyard": ["Flux"]})
+    return MatchWindow(table, player)
+
+
+@pytest.mark.parametrize("player", [ME, OPPONENT])
+@pytest.mark.parametrize("zones", [OWN_ZONES, OPPONENT_ZONES])
+def test_both_graveyards_can_be_opened_at_any_time(player, zones):
+    window = graveyard_window(player)
+    assert not window.shows("Close")
+
+    window.click_at(zones[Zone.GRAVEYARD].center)
+
+    assert {placed.view.card for placed in window.screen._graveyards.cards} == {
+        BY_NAME[name].id for name in ("Baraq", "June", "Flux")
+    }
+    window.hover(window.card_position(window.table.mine("Baraq")))
+    assert window.screen._preview.card.name == "Baraq"
+
+
+def test_graveyards_can_be_opened_while_the_match_is_paused():
+    window = graveyard_window()
+    window.receive(m.OpponentDisconnected(100))
+
+    window.click_at(OWN_ZONES[Zone.GRAVEYARD].center)
+
+    assert window.screen._graveyards
+
+
+@pytest.mark.parametrize(
+    "close",
+    [
+        lambda window: window.click("Close"),
+        lambda window: window.press(pygame.K_ESCAPE),
+        lambda window: window.click_at(OWN_ZONES[Zone.HAND].midbottom),
+    ],
+    ids=["button", "escape", "click outside"],
+)
+def test_closing_the_graveyards(close):
+    window = graveyard_window()
+    window.click_at(OWN_ZONES[Zone.GRAVEYARD].center)
+
+    close(window)
+
+    assert window.screen._graveyards is None
+    assert not window.shows("Close")
+
+
+def test_open_graveyards_stay_open_and_up_to_date():
+    window = graveyard_window()
+    window.click_at(OWN_ZONES[Zone.GRAVEYARD].center)
+    table = window.table
+    table.match._move(table.find(ME, "Zrul", "mana"), Zone.GRAVEYARD)
+
+    window.match_changed()
+
+    assert len(window.screen._graveyards.cards) == 4
+
+
+def test_cards_behind_the_open_graveyards_can_not_be_clicked():
+    table = Table(Phase.MANA, {"hand": ["Flux"] * 9, "graveyard": ["Baraq"]})
+    window = MatchWindow(table)
+    position = window.card_position(table.match.zones[ME][Zone.HAND][4].uid)
+    window.click_at(OWN_ZONES[Zone.GRAVEYARD].center)
+
+    window.click_at((position[0], 760))
+
+    assert selected(window) == []
+
+
+def test_choosing_from_the_graveyard_opens_it_and_closes_it_again():
+    table = Table(mine={"hand": ["Lydia Von Stein"], "graveyard": ["Flux", "Tsunami", "June"]})
+    table.play("Lydia Von Stein")
+    window = MatchWindow(table)
+    assert window.screen._graveyards
+    flux, june = table.mine("Flux"), table.mine("June", "graveyard")
+
+    # it can be closed to look at the board, and opened again
+    window.click("Close")
+    window.click_at(OWN_ZONES[Zone.GRAVEYARD].center)
+    window.click_card(flux, table.mine("Tsunami"), june)
+    window.click("Confirm")
+    assert window.sent == [m.Answer((flux, june))]
+
+
+def test_graveyards_opened_for_a_choice_close_after_it():
+    table = Table(mine={"hand": ["Ejzif"], "graveyard": ["Flux"]})
+    table.play("Ejzif")
+    window = MatchWindow(table)
+    assert window.screen._graveyards
+    table.choose(table.mine("Flux"))
+
+    window.match_changed()
+
+    assert window.screen._graveyards is None
+
+
+def test_effects_of_creatures_that_come_back_are_chosen_one_after_the_other():
+    table = Table(
+        mine={
+            "hand": ["Ejzif"],
+            "graveyard": ["Ejzif", "Murriephan, The Puny"],
+            "mana": ["Ejzif", "Terrane", "June"],
+        }
+    )
+    table.play("Ejzif")
+    window = MatchWindow(table)
+
+    for zone, name, prompt in (
+        ("graveyard", "Ejzif", "Choose a creature in your graveyard to move to your battle zone."),
+        ("graveyard", "Murriephan, The Puny", "Choose a creature in your graveyard to move to your battle zone."),
+        ("mana", "June", "Choose a card in your mana zone to return to your hand."),
+    ):
+        assert window.shows(prompt)
+        assert bool(window.screen._graveyards) == (zone == "graveyard")
+        window.click_card(table.mine(name, zone))
+        window.click("Confirm")
+        assert window.sent.pop() == m.Answer((table.mine(name, zone),))
+        table.choose(table.mine(name, zone))
+        window.match_changed()
+
+    assert window.screen._graveyards is None
+    assert table.names(ME, "battle") == ["Ejzif", "Ejzif", "Murriephan, The Puny"]
+    assert table.names(ME, "hand") == ["June"]
+
+
+def test_forty_cards_fit_into_a_graveyard():
+    table = Table(mine={"graveyard": ["Flux"] * 40, "mana": []})
+    window = MatchWindow(table)
+    window.click_at(OWN_ZONES[Zone.GRAVEYARD].center)
+
+    for card in table.match.zones[ME][Zone.GRAVEYARD]:
+        assert window.card_position(card.uid)
+
+
+# interruptions
+
+
+def test_paused_match_has_no_buttons_but_chat_and_surrender():
+    window = MatchWindow(Table(Phase.MANA, {"hand": ["Flux"]}))
+    window.receive(m.OpponentDisconnected(100))
+    window.click_card(window.table.mine("Flux"))
+    assert selected(window) == []
+    assert not window.shows("Next phase")
+    window.click_at(window.screen.chat.field.rect.center)
+    window.type("hello?")
+    window.press(pygame.K_RETURN)
+    assert window.sent == [m.SendChat("hello?")]
+
+    window.receive(m.OpponentReconnected())
+
+    assert window.shows("Next phase")
+    assert window.shows("Surrender")
+
+
+def test_every_card_can_be_shown_on_the_board():
+    names = [card.name for card in CARDS.values()]
+    table = Table(mine={"hand": names, "battle": names, "mana": names, "graveyard": names})
+    window = MatchWindow(table)
+    window.frames()
+    window.click_at(OWN_ZONES[Zone.GRAVEYARD].center)

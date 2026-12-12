@@ -1,0 +1,164 @@
+"""What happens in a match, reported to the players.
+
+Players are numbered 0 and 1. Cards in a match are identified by their uid; `card` is the id in the card collection.
+"""
+
+from dataclasses import dataclass, replace
+from enum import StrEnum
+from typing import Self
+
+from clash.cards import Effect, Zone
+
+# zones whose cards lie face up
+PUBLIC_ZONES = frozenset({Zone.MANA, Zone.BATTLE, Zone.GRAVEYARD})
+
+
+class Phase(StrEnum):
+    MANA = "mana"
+    SUMMON = "summon"
+    ATTACK = "attack"
+
+
+class AttackTarget(StrEnum):
+    CREATURE = "creature"
+    SAFEGUARDS = "safeguards"
+    PLAYER = "player"
+
+
+class EndReason(StrEnum):
+    ATTACK = "attack"
+    SURRENDER = "surrender"
+    # a player disconnected and did not come back in time
+    DISCONNECT = "disconnect"
+    # nobody could win any more
+    DRAW = "draw"
+
+
+class DecisionKind(StrEnum):
+    # choose cards for an effect of `source`
+    CHOOSE_CARDS = "choose_cards"
+    # choose a creature to block `source` with, or none
+    BLOCK = "block"
+    # put all the options in the order in which they are revealed
+    ORDER_SAFEGUARDS = "order_safeguards"
+    # look at the broken safeguard `source`: choose it to play it for free, or nothing to take it to hand
+    REVEAL_SAFEGUARD = "reveal_safeguard"
+
+
+@dataclass(frozen=True)
+class Decision:
+    """A choice that a player has to make before the match can go on."""
+
+    player: int
+    kind: DecisionKind
+    options: tuple[int, ...]
+    minimum: int
+    maximum: int
+    source: int | None = None
+    effect: Effect | None = None
+    revealed_card: int | None = None
+    # what `source` attacks, while blocking is decided: the kind of target, and the attacked creature or safeguards
+    attack_target: AttackTarget | None = None
+    attacked: tuple[int, ...] = ()
+
+    def seen_by(self, player: int) -> Self:
+        if player == self.player:
+            return self
+        # the number of options would tell whether a revealed safeguard can be played
+        return replace(self, options=(), minimum=0, maximum=0, revealed_card=None)
+
+
+@dataclass(frozen=True)
+class Result:
+    # None for a draw
+    winner: int | None
+    reason: EndReason
+
+
+@dataclass(frozen=True)
+class Event:
+    def seen_by(self, player: int) -> Self:
+        """The event without anything that the player must not know."""
+        return self
+
+
+@dataclass(frozen=True)
+class TurnStarted(Event):
+    player: int
+    turn: int
+
+
+@dataclass(frozen=True)
+class PhaseChanged(Event):
+    phase: Phase
+
+
+@dataclass(frozen=True)
+class CardMoved(Event):
+    """The card is now the last one in its new zone, ready, without granted abilities and without a safeguard number."""
+
+    uid: int
+    owner: int
+    source: Zone
+    destination: Zone
+    # None when the player cannot see which card it is
+    card: int | None
+    summoning_sick: bool = False
+
+    def seen_by(self, player: int) -> Self:
+        zones = {self.source, self.destination}
+        if zones & PUBLIC_ZONES or (player == self.owner and Zone.HAND in zones):
+            return self
+        return replace(self, card=None)
+
+
+@dataclass(frozen=True)
+class CardsEngaged(Event):
+    uids: tuple[int, ...]
+
+
+@dataclass(frozen=True)
+class CardsReadied(Event):
+    """At the start of a turn. The player's creatures also lose summoning sickness."""
+
+    uids: tuple[int, ...]
+
+
+@dataclass(frozen=True)
+class AttackDeclared(Event):
+    attacker: int
+    target: AttackTarget
+    # the attacked creature or safeguards
+    uids: tuple[int, ...]
+
+
+@dataclass(frozen=True)
+class Blocked(Event):
+    attacker: int
+    blocker: int
+
+
+@dataclass(frozen=True)
+class BattleFought(Event):
+    attacker: int
+    defender: int
+    attacker_power: int
+    defender_power: int
+
+
+@dataclass(frozen=True)
+class ManaOnDestroyGranted(Event):
+    uids: tuple[int, ...]
+
+
+@dataclass(frozen=True)
+class DecisionNeeded(Event):
+    decision: Decision
+
+    def seen_by(self, player: int) -> Self:
+        return replace(self, decision=self.decision.seen_by(player))
+
+
+@dataclass(frozen=True)
+class GameOver(Event):
+    result: Result

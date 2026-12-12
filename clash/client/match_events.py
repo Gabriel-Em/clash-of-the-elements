@@ -1,0 +1,129 @@
+"""Follows a match event by event, to show every step between two states, and puts the events into words."""
+
+from collections.abc import Callable, Mapping
+from dataclasses import replace
+
+from clash.cards import Card, Zone
+from clash.client.match_texts import list_safeguards
+from clash.rules import (
+    AttackDeclared,
+    AttackTarget,
+    Blocked,
+    CardMoved,
+    CardsEngaged,
+    CardsReadied,
+    CardView,
+    Event,
+    ManaOnDestroyGranted,
+    MatchView,
+    PhaseChanged,
+    SideView,
+    TurnStarted,
+)
+from clash.rules.events import PUBLIC_ZONES
+
+SHOWN_ZONES = (Zone.HAND, Zone.MANA, Zone.BATTLE, Zone.SAFEGUARDS, Zone.GRAVEYARD)
+
+
+def apply_event(view: MatchView, event: Event) -> MatchView:
+    """The view after the event. The actions, the decision and the result stay as they were."""
+    match event:
+        case TurnStarted(player=player, turn=turn):
+            return replace(view, active_player=player, turn=turn)
+        case PhaseChanged(phase=phase):
+            return replace(view, phase=phase)
+        case CardMoved():
+            side = "own" if event.owner == view.player else "opponent"
+            return replace(view, **{side: _move_card(getattr(view, side), event, is_own=side == "own")})
+        case CardsEngaged(uids=uids):
+            return _change_cards(view, uids, engaged=True)
+        case ManaOnDestroyGranted(uids=uids):
+            return _change_cards(view, uids, mana_on_destroy=True)
+        case CardsReadied(uids=uids):
+            view = _change_cards(view, uids, engaged=False)
+            side = view.own if view.active_player == view.player else view.opponent
+            return _change_cards(view, [card.uid for card in side.battle], summoning_sick=False)
+        case _:
+            return view
+
+
+def _move_card(side: SideView, event: CardMoved, is_own: bool) -> SideView:
+    is_visible = event.destination in PUBLIC_ZONES or (is_own and event.destination is Zone.HAND)
+    card = CardView(
+        uid=event.uid,
+        card=event.card if is_visible else None,
+        engaged=False,
+        summoning_sick=event.summoning_sick,
+        mana_on_destroy=False,
+        safeguard_number=None,
+    )
+    if event.source is Zone.DECK:
+        side = replace(side, deck_count=side.deck_count - 1)
+    else:
+        remaining = tuple(other for other in getattr(side, event.source) if other.uid != event.uid)
+        side = replace(side, **{event.source: remaining})
+    return replace(side, **{event.destination: (*getattr(side, event.destination), card)})
+
+
+def _change_cards(view: MatchView, uids, **changes) -> MatchView:
+    uids = set(uids)
+
+    def change(side: SideView) -> SideView:
+        return replace(
+            side,
+            **{
+                zone: tuple(replace(card, **changes) if card.uid in uids else card for card in getattr(side, zone))
+                for zone in (Zone.MANA, Zone.BATTLE)
+            },
+        )
+
+    return replace(view, own=change(view.own), opponent=change(view.opponent))
+
+
+def describe_event(event: Event, view: MatchView, cards: Mapping[int, Card]) -> str | None:
+    """One sentence about the event, for the player that the view belongs to. The view is the one before the event."""
+    visible = {
+        card.uid: card for side in (view.own, view.opponent) for zone in SHOWN_ZONES for card in getattr(side, zone)
+    }
+
+    def name(uid: int) -> str:
+        return cards[visible[uid].card].name
+
+    match event:
+        case TurnStarted(player=player):
+            return "Your turn begins." if player == view.player else "Your opponent's turn begins."
+        case CardMoved():
+            return _describe_move(event, event.owner == view.player, cards)
+        case AttackDeclared(attacker=attacker, target=target, uids=uids):
+            own = view.active_player == view.player
+            whose = "your opponent's" if own else "your"
+            if target is AttackTarget.PLAYER:
+                what = "your opponent directly" if own else "you directly"
+            elif target is AttackTarget.CREATURE:
+                what = f"{whose} {name(uids[0])}"
+            else:
+                what = f"{whose} {list_safeguards([visible[uid].safeguard_number for uid in uids])}"
+            return f"{'You attack' if own else 'Your opponent attacks'} {what} with {name(attacker)}."
+        case Blocked(attacker=attacker, blocker=blocker):
+            return f"{name(blocker)} blocks {name(attacker)}."
+        case _:
+            return None
+
+
+def _describe_move(event: CardMoved, own: bool, cards: Mapping[int, Card]) -> str | None:
+    who, has, whose = ("You", "", "your") if own else ("Your opponent", "s", "their")
+    card = cards[event.card].name if event.card else "a card"
+    subject = cards[event.card].name if event.card else "The card"
+    descriptions: Mapping[tuple[Zone, Zone], Callable[[], str]] = {
+        (Zone.DECK, Zone.HAND): lambda: f"{who} draw{has} a card.",
+        (Zone.HAND, Zone.MANA): lambda: f"{who} play{has} {card} as mana.",
+        (Zone.HAND, Zone.BATTLE): lambda: f"{who} play{has} {card}.",
+        (Zone.SAFEGUARDS, Zone.HAND): lambda: f"{who} take{has} the broken safeguard to {whose} hand.",
+        (Zone.SAFEGUARDS, Zone.BATTLE): lambda: f"{who} play{has} {card} from a broken safeguard.",
+        (Zone.SAFEGUARDS, Zone.GRAVEYARD): lambda: f"{subject} is crushed.",
+        (Zone.BATTLE, Zone.GRAVEYARD): lambda: f"{subject} goes to the graveyard.",
+    }
+    if describe := descriptions.get((event.source, event.destination)):
+        return describe()
+    owner = "your" if own else "your opponent's"
+    return f"{subject} goes to {owner} {'hand' if event.destination is Zone.HAND else event.destination + ' zone'}."
