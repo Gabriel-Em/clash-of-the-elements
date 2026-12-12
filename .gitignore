@@ -16,3 +16,6 @@ remembered_login.json
 
 .vscode/
 .idea/
+
+# full-resolution originals and Photoshop working files behind assets/
+/asset_sources/
