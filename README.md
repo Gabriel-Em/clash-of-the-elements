@@ -285,7 +285,7 @@ This creates `dist/clash-of-the-elements-windows.zip`, for 64-bit Windows, on an
 ```
 uv run python -m tools.package_windows_client --server wss://203.0.113.5:8765 --certificate server.crt
 ```
-Players unpack it and start `Clash of the Elements.bat`. They don't have to install anything, and the address and the certificate are already set. If something goes wrong, `client.log` in the same folder says why.
+It includes the images and fonts. Players unpack it and start `Clash of the Elements.bat`. They don't have to install anything, and the address and the certificate are already set. If something goes wrong, `client.log` in the same folder says why.
 
 ## Development
 

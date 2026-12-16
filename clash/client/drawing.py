@@ -7,8 +7,11 @@ import pygame
 import pygame_gui
 
 from clash.cards import CARD_BACK_IMAGE, load_cards
+from clash.client.assets import ImageCache
 
 FONTS_DIR = Path(pygame_gui.__file__).parent / "data"
+# cards are scaled to many sizes while they move
+_scaled_cards = ImageCache(max_bytes=128 * 1024 * 1024)
 
 
 @functools.cache
@@ -23,10 +26,9 @@ def _full_card_image(card_id: int | None) -> pygame.Surface:
     return pygame.image.load(path).convert_alpha()
 
 
-@functools.cache
 def card_image(card_id: int | None, size: tuple[int, int]) -> pygame.Surface:
     """Without an id, the back of a card."""
-    return pygame.transform.smoothscale(_full_card_image(card_id), size)
+    return _scaled_cards.get((card_id, size), lambda: pygame.transform.smoothscale(_full_card_image(card_id), size))
 
 
 def draw_text(

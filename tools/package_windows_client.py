@@ -1,6 +1,6 @@
 """Packages the client for Windows as a zip file that runs without installing anything. Needs uv, and works on any system.
 
-The package contains the official embeddable Python, the dependencies and the client, but not the server.
+The package contains the official embeddable Python, the dependencies, the client and its assets, but not the server.
 """
 
 import argparse
@@ -19,6 +19,9 @@ PYTHON_SHA256 = "52b9775fe08eb7344068fb2ea161482cd78fdccbbe921603271cd60aaaec596
 ROOT = Path(__file__).parent.parent
 NAME = "Clash of the Elements"
 PACKAGE = ROOT / "dist" / "clash-of-the-elements-windows.zip"
+CLIENT_PARTS = ("cards", "client", "protocol", "rules")
+# listed, so that working files don't slip into the package; the client plays no audio
+ASSET_FOLDERS = ("avatars", "backgrounds", "card_art", "fonts", "frames", "icons", "ui", "vfx")
 
 # where the packaged Python looks for modules, relative to its own folder
 MODULE_PATHS = "python314.zip\n.\nlib\n"
@@ -55,10 +58,7 @@ def main():
         write_settings(folder, arguments.server, arguments.certificate)
         add_python(program, Path(temporary) / "python.zip")
         add_dependencies(program / "lib")
-        for part in ("cards", "client", "protocol", "rules"):
-            ignored = shutil.ignore_patterns("__pycache__")
-            shutil.copytree(ROOT / "clash" / part, program / "clash" / part, ignore=ignored)
-        shutil.copy(ROOT / "clash" / "__init__.py", program / "clash")
+        add_program(program)
         (program / "start.py").write_text(START_SCRIPT, encoding="utf-8")
         (folder / f"{NAME}.bat").write_text(LAUNCHER, encoding="ascii", newline="\r\n")
 
@@ -79,6 +79,16 @@ def write_settings(folder: Path, server: str, certificate: Path | None) -> None:
     path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\r\n")
     # finds mistakes before the package is handed out
     load_settings(path)
+
+
+def add_program(program: Path) -> None:
+    # the last pattern is for the marks that Windows puts on downloaded files
+    ignored = shutil.ignore_patterns("__pycache__", ".gitkeep", "*:Zone.Identifier")
+    for part in CLIENT_PARTS:
+        shutil.copytree(ROOT / "clash" / part, program / "clash" / part, ignore=ignored)
+    shutil.copy(ROOT / "clash" / "__init__.py", program / "clash")
+    for folder in ASSET_FOLDERS:
+        shutil.copytree(ROOT / "assets" / folder, program / "assets" / folder, ignore=ignored)
 
 
 def add_python(program: Path, archive: Path) -> None:

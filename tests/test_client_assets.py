@@ -1,0 +1,171 @@
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+import pygame
+import pytest
+
+from clash.client import assets, drawing
+from tools.package_windows_client import add_program
+
+ROOT = Path(__file__).parent.parent
+CARD_LIST = (ROOT / "docs" / "cards.md").read_text(encoding="utf-8")
+CARD_IDS = re.findall(r"^\| `([a-z0-9_]+)` \|", CARD_LIST, re.MULTILINE)
+SHIPPED = {"avatars", "backgrounds", "card_art", "fonts", "frames", "icons", "ui", "vfx"}
+
+
+def square(side):
+    return pygame.Surface((side, side), depth=32)
+
+
+# finding files
+
+
+def test_every_card_of_the_list_has_its_art_and_nothing_else_does():
+    found = {assets.card_art(card_id) for card_id in CARD_IDS}
+
+    assert len(found) == 100
+    assert found == set((ROOT / "assets" / "card_art").glob("*/*.jpg"))
+
+
+def test_art_lies_in_the_folder_of_its_element():
+    assert assets.card_art("fire_hulor") == ROOT / "assets" / "card_art" / "fire" / "fire_hulor.jpg"
+
+
+@pytest.mark.parametrize("name", ["backgrounds/none.jpg", "frames", "", "../pyproject.toml", "/etc/hostname"])
+def test_missing_asset_is_an_error_that_names_it(name):
+    with pytest.raises(assets.MissingAsset, match=re.escape(repr(name))):
+        assets.path(name)
+
+
+def test_unknown_card_is_an_error():
+    with pytest.raises(assets.MissingAsset, match="fire_nobody"):
+        assets.card_art("fire_nobody")
+
+
+def test_image_keeps_its_transparency():
+    frame = assets.load_image("frames/creature_fire.png")
+
+    assert frame.get_size() == (750, 1050)
+    # the window for the art, and the box for the text
+    assert (frame.get_at((375, 525)).a, frame.get_at((375, 800)).a) == (0, 255)
+
+
+def test_assets_folder_can_be_a_link(tmp_path):
+    add_program(tmp_path / "program")
+    (tmp_path / "program" / "assets").rename(tmp_path / "elsewhere")
+    try:
+        (tmp_path / "program" / "assets").symlink_to(tmp_path / "elsewhere", target_is_directory=True)
+    except OSError:
+        pytest.skip("this system doesn't allow links")
+    code = (
+        f"import sys; sys.path.insert(0, {str(tmp_path / 'program')!r}); import clash.client.assets as assets; "
+        "print(assets.card_art('fire_hulor'))"
+    )
+
+    run = subprocess.run([sys.executable, "-B", "-c", code], cwd=tmp_path, capture_output=True, text=True)
+
+    assert run.stdout.splitlines()[-1:] == [str(tmp_path / "elsewhere" / "card_art" / "fire" / "fire_hulor.jpg")]
+
+
+# keeping images
+
+
+def test_image_is_made_once():
+    cache, made = assets.ImageCache(max_bytes=10_000), []
+
+    def make():
+        made.append(square(10))
+        return made[-1]
+
+    assert cache.get("a", make) is cache.get("a", make)
+    assert len(made) == 1
+    assert cache.bytes_used == 400
+
+
+def test_least_recently_used_image_goes_first():
+    cache = assets.ImageCache(max_bytes=1200)
+    first = cache.get("a", lambda: square(10))
+    cache.get("b", lambda: square(10))
+    cache.get("c", lambda: square(10))
+    assert cache.get("a", lambda: square(1)) is first
+
+    cache.get("d", lambda: square(10))
+
+    assert (cache.bytes_used, set(cache.keys())) == (1200, {"a", "c", "d"})
+
+
+def test_cache_that_is_exactly_full_keeps_everything():
+    cache = assets.ImageCache(max_bytes=800)
+
+    for key in "ab":
+        cache.get(key, lambda: square(10))
+
+    assert set(cache.keys()) == {"a", "b"}
+
+
+def test_image_that_is_larger_than_the_cache_is_returned_but_not_kept():
+    cache = assets.ImageCache(max_bytes=1000)
+    kept = cache.get("small", lambda: square(10))
+
+    assert cache.get("large", lambda: square(100)).get_size() == (100, 100)
+
+    assert (cache.bytes_used, set(cache.keys())) == (400, {"small"})
+    assert cache.get("small", lambda: square(1)) is kept
+
+
+def test_failed_image_is_not_remembered():
+    cache = assets.ImageCache(max_bytes=1000)
+
+    with pytest.raises(assets.MissingAsset):
+        cache.get("a", lambda: assets.load_image("missing.png"))
+
+    assert cache.get("a", lambda: square(10)).get_width() == 10
+
+
+@pytest.mark.parametrize("size", [0, -1])
+def test_cache_needs_room(size):
+    with pytest.raises(ValueError):
+        assets.ImageCache(max_bytes=size)
+
+
+def test_card_images_in_many_sizes_do_not_fill_the_memory(monkeypatch):
+    cache = assets.ImageCache(max_bytes=200_000)
+    monkeypatch.setattr(drawing, "_scaled_cards", cache)
+
+    for width in range(40, 160):
+        assert drawing.card_image(1, (width, width * 7 // 5)).get_width() == width
+
+    assert 0 < cache.bytes_used <= 200_000
+
+
+# the package for Windows
+
+
+def test_package_contains_the_client_and_its_assets_but_neither_server_nor_audio(tmp_path):
+    add_program(tmp_path)
+
+    assert {folder.name for folder in (tmp_path / "assets").iterdir()} == SHIPPED
+    assert not (tmp_path / "clash" / "server").exists()
+    copied = [path for path in tmp_path.rglob("*") if path.is_file()]
+    assert not [path for path in copied if path.name == ".gitkeep" or path.suffix in (".pyc", ".mp3", ".ogg")]
+    for folder in SHIPPED:
+        original = {path.name for path in (ROOT / "assets" / folder).rglob("*.*") if path.name != ".gitkeep"}
+        packaged = {path.name for path in (tmp_path / "assets" / folder).rglob("*.*")}
+        assert packaged == {name for name in original if ":" not in name}, folder
+    # the licenses have to come along with the fonts
+    assert len(list((tmp_path / "assets" / "fonts").glob("*-OFL.txt"))) == 2
+
+
+def test_packaged_client_finds_its_own_assets(tmp_path):
+    add_program(tmp_path)
+    code = (
+        f"import sys; sys.path.insert(0, {str(tmp_path)!r}); import clash.client.app, clash.client.assets as assets; "
+        "print(assets.card_art('water_june'))"
+    )
+
+    run = subprocess.run([sys.executable, "-B", "-c", code], cwd=tmp_path, capture_output=True, text=True, check=True)
+
+    expected = tmp_path / "assets" / "card_art" / "water" / "water_june.jpg"
+    assert run.stdout.splitlines()[-1] == str(expected)
