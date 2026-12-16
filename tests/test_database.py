@@ -4,9 +4,80 @@ from dataclasses import replace
 import pytest
 
 from clash.cards import load_cards
-from clash.server.database import open_database
+from clash.server import database
+from clash.server.database import DatabaseTooNew, open_database
 
 CARDS = load_cards()
+
+# the first schema, from before databases had a version
+UNVERSIONED_SCHEMA = """
+CREATE TABLE users (
+    id INTEGER PRIMARY KEY,
+    username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    nickname TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    password_hash TEXT NOT NULL,
+    games_won INTEGER NOT NULL DEFAULT 0,
+    games_lost INTEGER NOT NULL DEFAULT 0
+) STRICT;
+
+CREATE TABLE remembered_logins (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    token_hash TEXT NOT NULL UNIQUE
+) STRICT;
+
+CREATE INDEX remembered_logins_by_user ON remembered_logins (user_id);
+
+CREATE TABLE cards (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    type TEXT NOT NULL,
+    element TEXT NOT NULL,
+    cost INTEGER NOT NULL,
+    power INTEGER,
+    race TEXT,
+    text TEXT NOT NULL,
+    attack_bonus INTEGER NOT NULL,
+    safeguards_broken INTEGER NOT NULL
+) STRICT;
+
+CREATE TABLE card_abilities (
+    card_id INTEGER NOT NULL REFERENCES cards (id) ON DELETE CASCADE,
+    ability TEXT NOT NULL,
+    PRIMARY KEY (card_id, ability)
+) STRICT;
+
+CREATE TABLE card_effects (
+    card_id INTEGER NOT NULL REFERENCES cards (id) ON DELETE CASCADE,
+    position INTEGER NOT NULL,
+    trigger_event TEXT NOT NULL,
+    action TEXT NOT NULL,
+    count INTEGER, -- NULL: every valid card
+    side TEXT,
+    zone TEXT,
+    destination TEXT,
+    creatures_only INTEGER NOT NULL,
+    max_power INTEGER,
+    others_only INTEGER NOT NULL,
+    PRIMARY KEY (card_id, position)
+) STRICT;
+
+CREATE TABLE decks (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    name TEXT NOT NULL
+) STRICT;
+
+CREATE INDEX decks_by_user ON decks (user_id);
+
+CREATE TABLE deck_cards (
+    deck_id INTEGER NOT NULL REFERENCES decks (id) ON DELETE CASCADE,
+    card_id INTEGER NOT NULL REFERENCES cards (id),
+    copies INTEGER NOT NULL CHECK (copies BETWEEN 1 AND 4),
+    PRIMARY KEY (deck_id, card_id)
+) STRICT;
+"""
 
 
 @pytest.fixture
@@ -38,12 +109,8 @@ def count(db, table):
 def test_every_card_is_stored(db):
     assert count(db, "cards") == 26
 
-    creature = db.execute("SELECT * FROM cards WHERE name = 'Baraq'").fetchone()
-    assert (creature["id"], creature["type"], creature["element"]) == (1, "creature", "Air")
-    assert (creature["cost"], creature["power"], creature["race"]) == (7, 3500, "Elemental")
-
-    spell = db.execute("SELECT * FROM cards WHERE name = 'Tsunami'").fetchone()
-    assert (spell["type"], spell["power"], spell["race"]) == ("spell", None, None)
+    stored = [tuple(row) for row in db.execute("SELECT * FROM cards WHERE id IN (1, 26) ORDER BY id")]
+    assert stored == [(1, "Baraq"), (26, "Tsunami")]
 
 
 def test_cards_are_saved_to_the_file(tmp_path):
@@ -53,20 +120,6 @@ def test_cards_are_saved_to_the_file(tmp_path):
     reader = sqlite3.connect(path)
     assert count(reader, "cards") == 26
     reader.close()
-
-
-def test_abilities_and_effects_are_stored_with_the_card(db):
-    abilities = db.execute(
-        "SELECT ability FROM card_abilities WHERE card_id = 19 ORDER BY ability"
-    ).fetchall()
-    assert [row["ability"] for row in abilities] == ["cannot_attack", "defender"]
-
-    effects = db.execute("SELECT * FROM card_effects WHERE card_id = 2 ORDER BY position").fetchall()
-    assert [(e["action"], e["zone"], e["destination"], e["max_power"]) for e in effects] == [
-        ("move", "battle", "hand", None),
-        ("move", "mana", "hand", None),
-        ("destroy", "battle", None, 3000),
-    ]
 
 
 def test_reopening_keeps_users_and_decks(tmp_path):
@@ -82,17 +135,16 @@ def test_reopening_keeps_users_and_decks(tmp_path):
     db.close()
 
 
-def test_changed_card_data_is_updated_when_reopening(tmp_path):
+def test_renamed_card_is_updated_when_reopening(tmp_path):
     path = tmp_path / "game.sqlite3"
     db = open_database(path, CARDS)
     with db:
         add_deck_card(db, add_deck(db, add_user(db)), 1, 4)
     db.close()
 
-    db = open_database(path, {**CARDS, 1: replace(CARDS[1], power=4000, effects=())})
+    db = open_database(path, {**CARDS, 1: replace(CARDS[1], name="Baraq, the Storm")})
 
-    assert db.execute("SELECT power FROM cards WHERE id = 1").fetchone()[0] == 4000
-    assert db.execute("SELECT count(*) FROM card_effects WHERE card_id = 1").fetchone()[0] == 0
+    assert db.execute("SELECT name FROM cards WHERE id = 1").fetchone()[0] == "Baraq, the Storm"
     assert count(db, "deck_cards") == 1
     db.close()
 
@@ -154,3 +206,129 @@ def test_deleting_a_deck_removes_only_its_own_cards(db):
 
     assert [tuple(row) for row in db.execute("SELECT deck_id, card_id, copies FROM deck_cards")] == [(kept, 2, 3)]
     assert count(db, "cards") == 26
+
+
+# migrations
+
+
+def schema_of(db):
+    """Tables with their columns, their references and their indexes."""
+    names = [row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")]
+    return {
+        name: [
+            sorted(str(tuple(row)) for row in db.execute(f"PRAGMA {part}({name})"))
+            for part in ("table_info", "foreign_key_list", "index_list")
+        ]
+        for name in names
+    }
+
+
+def version_of(db):
+    return db.execute("PRAGMA user_version").fetchone()[0]
+
+
+@pytest.fixture
+def unversioned(tmp_path):
+    path = tmp_path / "old.sqlite3"
+    old = sqlite3.connect(path)
+    old.executescript(UNVERSIONED_SCHEMA)
+    old.executescript(
+        """
+        INSERT INTO users VALUES (7, 'old_user', 'OldNick', 'old@example.com', 'salt$hash', 12, 5);
+        INSERT INTO remembered_logins VALUES (3, 7, 'token-hash');
+        INSERT INTO cards VALUES (9, 'Old name', 'creature', 'Earth', 7, 5500, 'Ancient Dragon', 'text', 0, 2);
+        INSERT INTO card_abilities VALUES (9, 'defender');
+        INSERT INTO card_effects VALUES (9, 0, 'play', 'draw', 1, NULL, NULL, NULL, 0, NULL, 0);
+        INSERT INTO decks VALUES (4, 7, 'My deck');
+        INSERT INTO deck_cards VALUES (4, 9, 3);
+        """
+    )
+    old.close()
+    return path
+
+
+def test_unversioned_database_keeps_accounts_logins_and_decks(unversioned):
+    db = open_database(unversioned, CARDS)
+
+    def rows(table):
+        return [tuple(row) for row in db.execute(f"SELECT * FROM {table}")]
+
+    assert rows("users") == [(7, "old_user", "OldNick", "old@example.com", "salt$hash", 12, 5)]
+    assert rows("remembered_logins") == [(3, 7, "token-hash")]
+    assert rows("decks") == [(4, 7, "My deck")]
+    assert rows("deck_cards") == [(4, 9, 3)]
+    assert (9, "Siorvys, Protector of the Forest") in rows("cards")
+    assert db.execute("PRAGMA foreign_key_check").fetchall() == []
+    db.close()
+
+
+def test_migrated_database_has_the_schema_of_a_new_one(unversioned, db):
+    migrated = open_database(unversioned, CARDS)
+
+    assert schema_of(migrated) == schema_of(db)
+    assert set(schema_of(db)) == {"users", "remembered_logins", "cards", "decks", "deck_cards"}
+    assert version_of(migrated) == version_of(db) == len(database.MIGRATIONS)
+    migrated.close()
+
+
+def test_empty_file_becomes_a_new_database(tmp_path, db):
+    path = tmp_path / "empty.sqlite3"
+    path.touch()
+
+    created = open_database(path, CARDS)
+
+    assert schema_of(created) == schema_of(db)
+    created.close()
+
+
+def test_migrations_run_only_once(tmp_path, monkeypatch):
+    path = tmp_path / "game.sqlite3"
+    open_database(path, CARDS).close()
+    monkeypatch.setattr(database, "MIGRATIONS", (*database.MIGRATIONS, ("CREATE TABLE extra (id INTEGER)",)))
+
+    open_database(path, CARDS).close()
+    db = open_database(path, CARDS)
+
+    assert count(db, "extra") == 0
+    assert version_of(db) == len(database.MIGRATIONS)
+    db.close()
+
+
+def test_new_column_reaches_an_existing_database(unversioned, monkeypatch):
+    open_database(unversioned, CARDS).close()
+    column = "ALTER TABLE users ADD COLUMN rating INTEGER NOT NULL DEFAULT 1000"
+    monkeypatch.setattr(database, "MIGRATIONS", (*database.MIGRATIONS, (column,)))
+
+    db = open_database(unversioned, CARDS)
+
+    assert db.execute("SELECT rating FROM users").fetchone()[0] == 1000
+    db.close()
+
+
+def test_failed_migration_changes_nothing(unversioned, monkeypatch):
+    before = sqlite3.connect(unversioned)
+    schema, version = schema_of(before), version_of(before)
+    before.close()
+    monkeypatch.setattr(database, "MIGRATIONS", (*database.MIGRATIONS, ("CREATE TABLE half (id INTEGER)", "NOT SQL")))
+
+    with pytest.raises(sqlite3.OperationalError):
+        open_database(unversioned, CARDS)
+
+    after = sqlite3.connect(unversioned)
+    assert (schema_of(after), version_of(after)) == (schema, version)
+    assert count(after, "card_effects") == 1
+    after.close()
+
+
+def test_database_of_a_newer_game_is_refused_and_left_alone(tmp_path):
+    path = tmp_path / "game.sqlite3"
+    open_database(path, CARDS).close()
+    newer = sqlite3.connect(path)
+    newer.execute(f"PRAGMA user_version = {len(database.MIGRATIONS) + 1}")
+    newer.close()
+    content = path.read_bytes()
+
+    with pytest.raises(DatabaseTooNew, match="newer version of the game"):
+        open_database(path, CARDS)
+
+    assert path.read_bytes() == content

@@ -7,7 +7,7 @@ from pathlib import Path
 
 from clash.protocol import DEFAULT_PORT
 from clash.server.app import load_server_certificate, run_server
-from clash.server.database import DEFAULT_DATABASE
+from clash.server.database import DEFAULT_DATABASE, DatabaseTooNew
 
 
 async def run(host: str, port: int, database: Path, tls: ssl.SSLContext | None) -> None:
@@ -36,8 +36,11 @@ def main():
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     if not tls and arguments.host not in ("127.0.0.1", "::1", "localhost"):
         logging.warning("Without --certificate and --key, passwords cross the network unencrypted.")
-    with contextlib.suppress(KeyboardInterrupt):
-        asyncio.run(run(arguments.host, arguments.port, arguments.database, tls))
+    try:
+        with contextlib.suppress(KeyboardInterrupt):
+            asyncio.run(run(arguments.host, arguments.port, arguments.database, tls))
+    except DatabaseTooNew as error:
+        parser.error(f"can't use {arguments.database}: {error}")
 
 
 if __name__ == "__main__":
