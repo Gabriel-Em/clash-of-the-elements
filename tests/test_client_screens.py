@@ -4,6 +4,7 @@ from table import ANY_DECK, CARDS, ME, Table
 from window import Window
 
 from clash.client.connection import Disconnected
+from clash.client import countdown
 from clash.client.countdown import Countdown
 from clash.client.screens.lobby import LobbyScreen
 from clash.client.screens.login import SHOWN_CARDS, LoginScreen
@@ -418,6 +419,52 @@ def test_pause_is_shown_until_the_opponent_is_back(match):
     assert not match.shows("to come back")
 
 
+def test_match_goes_on_when_the_pause_is_over(match):
+    match.receive(m.OpponentDisconnected(5))
+    assert match.app.screen.controls.paused
+
+    match.receive(m.OpponentDisconnected(0))
+
+    assert not match.app.screen.controls.paused
+    assert match.shows("Bobby was disconnected. Their turns are short until they are back.")
+    assert match.shows("Next phase")
+    match.receive(m.OpponentReconnected())
+    assert not match.shows("was disconnected")
+
+
+def test_rejoining_a_match_that_goes_on_says_so():
+    window = Window()
+    window.connect()
+
+    window.receive(m.LoggedIn(PROFILE, DECKS, m.MatchToRejoin("Bobby", 0)))
+
+    assert window.shows("The match goes on without you, with short turns for you.")
+
+
+def test_time_waits_for_the_animations():
+    assert str(Countdown(75, starts_in=3)) == "1:15"
+    assert str(Countdown(75, running=False)) == "1:15"
+
+
+def test_time_is_counted_down_from_when_it_starts(monkeypatch):
+    now = [500.0]
+    monkeypatch.setattr(countdown.time, "monotonic", lambda: now[0])
+    waiting, running, stopped = Countdown(75, starts_in=3), Countdown(75), Countdown(75, running=False)
+
+    now[0] += 10
+
+    assert [str(waiting), str(running), str(stopped)] == ["1:08", "1:05", "1:15"]
+
+
+def test_clock_shows_whose_time_runs(match):
+    match.receive(m.ClockChanged(ME, 65_000, 0, True))
+    assert match.app.screen.clock_text == "Your time 1:05"
+
+    match.receive(m.ClockChanged(1 - ME, 9_000, 0, False))
+
+    assert match.app.screen.clock_text == "Their time 0:09"
+
+
 def test_countdown_never_goes_below_zero():
     assert str(Countdown(180)) == "3:00"
     assert str(Countdown(61)) == "1:01"
@@ -429,10 +476,8 @@ def test_countdown_never_goes_below_zero():
     [
         (m.Outcome.VICTORY, EndReason.ATTACK, "VICTORY", "Your attack got through"),
         (m.Outcome.VICTORY, EndReason.SURRENDER, "VICTORY", "Your opponent surrendered"),
-        (m.Outcome.VICTORY, EndReason.DISCONNECT, "VICTORY", "Your opponent did not come back"),
         (m.Outcome.DEFEAT, EndReason.ATTACK, "DEFEAT", "Your opponent's attack got through"),
         (m.Outcome.DEFEAT, EndReason.SURRENDER, "DEFEAT", "You surrendered"),
-        (m.Outcome.DEFEAT, EndReason.DISCONNECT, "DEFEAT", "You did not come back"),
         (m.Outcome.DRAW, EndReason.DRAW, "DRAW", "10 turns passed without a battle"),
         (m.Outcome.ABANDONED, None, "MATCH ABANDONED", "Both players left"),
     ],
@@ -454,7 +499,7 @@ def test_rejoining_is_the_only_way_forward(window):
     window.receive(m.LoggedIn(PROFILE, DECKS, m.MatchToRejoin("Bobby", 125)))
     assert isinstance(window.app.screen, RejoinScreen)
     assert window.shows("You are playing against Bobby.")
-    assert window.shows("within 2:05")
+    assert window.shows("It goes on without you in 2:05")
     assert [text for text in window.texts() if text in ("Create room", "Back", "Quit")] == []
 
     window.click("Rejoin")
@@ -468,10 +513,10 @@ def test_rejoining_is_the_only_way_forward(window):
 def test_match_that_ends_before_rejoining(window):
     window.receive(m.LoggedIn(PROFILE, DECKS, m.MatchToRejoin("Bobby", 5)))
 
-    window.receive(m.MatchEnded(m.Outcome.DEFEAT, EndReason.DISCONNECT))
+    window.receive(m.MatchEnded(m.Outcome.DEFEAT, EndReason.ATTACK))
 
     assert isinstance(window.app.screen, ResultScreen)
-    assert window.shows("You did not come back in time.")
+    assert window.shows("Your opponent's attack got through to you.")
 
 
 # losing the connection

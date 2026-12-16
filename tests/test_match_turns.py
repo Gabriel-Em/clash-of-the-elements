@@ -291,19 +291,11 @@ def test_surrendering_during_a_choice_ends_the_match():
     assert table.match.decision is None
 
 
-def test_player_who_does_not_return_loses():
-    match = new_match(first_player=ME)
-
-    match.forfeit(ME)
-
-    assert (match.result.winner, match.result.reason) == (OPPONENT, "disconnect")
-
-
 def test_nothing_can_be_done_after_the_match_ended():
     match = new_match(first_player=ME)
     match.surrender(ME)
 
-    for command in (match.next_phase, match.surrender, match.forfeit):
+    for command in (match.next_phase, match.surrender, match.time_out):
         with pytest.raises(IllegalMove):
             command(ME)
     with pytest.raises(IllegalMove):
@@ -470,3 +462,115 @@ def test_winning_attack_is_not_a_draw():
     table.attack_player("Flux")
 
     assert table.match.result.winner == ME
+
+
+# when time runs out
+
+
+@pytest.mark.parametrize("phase", list(Phase))
+def test_turn_that_runs_out_ends_without_doing_anything(phase):
+    table = Table(phase, {"hand": ["Jollish"], "battle": ["Zrul"]}, {"deck": ["Flux"]})
+
+    table.match.time_out(ME)
+
+    assert (table.match.active_player, table.match.phase) == (OPPONENT, Phase.MANA)
+    assert (table.names(ME, "hand"), table.names(ME, "battle")) == (["Jollish"], ["Zrul"])
+    assert table.names(OPPONENT, "hand") == ["Flux"]
+    assert len(table.names(OPPONENT, "safeguards")) == 5
+
+
+def test_spells_still_leave_when_a_turn_runs_out():
+    table = Table(Phase.SUMMON, {"battle": ["Tsunami"]})
+
+    table.match.time_out(ME)
+
+    assert table.names(ME, "graveyard") == ["Tsunami"]
+
+
+def test_timeouts_count_towards_a_draw():
+    match = last_cards().match
+
+    for _ in range(10):
+        match.time_out(match.active_player)
+
+    assert match.result.reason == "draw"
+
+
+def test_block_that_runs_out_is_not_a_block_even_if_it_loses():
+    table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"battle": ["Hulor"], "safeguards": []})
+    table.attack_player("Zrul")
+
+    table.match.time_out(OPPONENT)
+
+    assert (table.match.result.winner, table.match.result.reason) == (ME, "attack")
+
+
+def test_revealed_safeguard_goes_to_the_hand_when_time_runs_out():
+    table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"safeguards": ["Decadence of Life"]})
+    table.attack_safeguards("Zrul", 1)
+
+    table.match.time_out(OPPONENT)
+
+    assert table.names(OPPONENT, "hand") == ["Decadence of Life"]
+
+
+def test_broken_safeguards_are_ordered_by_their_numbers_when_time_runs_out():
+    table = Table(Phase.ATTACK, {"battle": ["Rockoz"]})
+    table.attack_safeguards("Rockoz", 4, 2)
+    # chosen in the other order
+    table.match.decision = replace(table.match.decision, options=tuple(table.safeguards(4) + table.safeguards(2)))
+
+    table.match.time_out(OPPONENT)
+
+    assert table.match.decision.source == table.safeguards(2)[0]
+
+
+def test_target_is_random_and_valid_when_time_runs_out():
+    chosen = set()
+    for seed in range(40):
+        table = Table(mine={"hand": ["Baraq"]}, theirs={"battle": ["Zrul", "Volta", "June", "Flux"]})
+        table.match._rng.seed(seed)
+        table.play("Baraq")
+
+        table.match.time_out(ME)
+
+        [destroyed] = table.names(OPPONENT, "graveyard")
+        chosen.add(destroyed)
+        # the turn still has to be ended
+        assert (table.match.active_player, table.match.decision) == (ME, None)
+    # Flux is too strong to be chosen
+    assert chosen == {"Zrul", "Volta", "June"}
+
+
+def test_as_many_targets_as_needed_are_chosen_when_time_runs_out():
+    table = Table(mine={"hand": ["Lydia Von Stein"], "graveyard": ["Flux", "Tsunami", "June", "Zrul"]})
+    table.play("Lydia Von Stein")
+
+    table.match.time_out(ME)
+
+    returned = table.names(ME, "hand")
+    assert len(set(returned)) == 2
+    assert set(returned) <= {"Flux", "June", "Zrul"}
+
+
+def test_only_the_player_who_is_to_act_can_run_out_of_time():
+    table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"battle": ["Hulor"]})
+    with pytest.raises(IllegalMove):
+        table.match.time_out(OPPONENT)
+
+    table.attack_safeguards("Zrul", 1)
+
+    with pytest.raises(IllegalMove):
+        table.match.time_out(ME)
+
+
+def test_decisions_are_numbered():
+    table = Table(Phase.ATTACK, {"battle": ["Rockoz"]})
+    table.attack_safeguards("Rockoz", 1, 2)
+    numbers = [table.match.decision.number]
+
+    for _ in range(2):
+        table.match.time_out(OPPONENT)
+        numbers.append(table.match.decision.number)
+
+    assert numbers == [1, 2, 3]

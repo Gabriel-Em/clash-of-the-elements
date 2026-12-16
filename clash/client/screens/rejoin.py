@@ -14,7 +14,7 @@ class RejoinScreen(Screen):
         super().__init__(app)
         self._countdown = Countdown(match.seconds_left)
         panel = UIPanel(pygame.Rect(460, 280, 680, 330), manager=self.ui)
-        add_label(self.ui, (40, 26, 600, 56), "Your match is waiting", "title", panel)
+        add_label(self.ui, (40, 26, 600, 56), "Your match is in progress", "title", panel)
         opponent = add_label(self.ui, (40, 100, 600, 40), "", container=panel)
         set_fitting_text(opponent, f"You are playing against {match.opponent}.")
         self.time_left = add_label(self.ui, (40, 140, 600, 40), "", "muted", panel)
@@ -26,4 +26,8 @@ class RejoinScreen(Screen):
         self.app.send(m.Rejoin())
 
     def update(self, seconds: float) -> None:
-        self.time_left.set_text(f"You lose if you don't rejoin within {self._countdown}.")
+        if self._countdown.seconds_left:
+            text = f"It goes on without you in {self._countdown}."
+        else:
+            text = "The match goes on without you, with short turns for you."
+        self.time_left.set_text(text)

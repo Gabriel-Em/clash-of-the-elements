@@ -33,8 +33,6 @@ class AttackTarget(StrEnum):
 class EndReason(StrEnum):
     ATTACK = "attack"
     SURRENDER = "surrender"
-    # a player disconnected and did not come back in time
-    DISCONNECT = "disconnect"
     # both decks were empty and too many turns passed without a battle or a safeguard leaving
     DRAW = "draw"
 
@@ -65,6 +63,8 @@ class Decision:
     # what `source` attacks, while blocking is decided: the kind of target, and the attacked creature or safeguards
     attack_target: AttackTarget | None = None
     attacked: tuple[int, ...] = ()
+    # counts the decisions of the match, so that an answer can't be taken for the answer to another one
+    number: int = 0
 
     def seen_by(self, player: int) -> Self:
         if player == self.player:

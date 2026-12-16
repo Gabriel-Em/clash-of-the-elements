@@ -28,6 +28,17 @@ from clash.client.board import (
 from clash.client.drawing import card_image, draw_glow, draw_text
 from clash.client.look import GOLD, LOGICAL_SIZE, RED, TEXT
 from clash.client.match_events import apply_event, describe_event
+from clash.protocol.pacing import (
+    ATTACK_TIME,
+    BANNER_TIME,
+    BATTLE_TIME,
+    DEAL_TIME,
+    MOVE_TIME,
+    PAY_TIME,
+    ROTATE_TIME,
+    SHINE_TIME,
+    together,
+)
 from clash.rules import (
     AttackDeclared,
     AttackTarget,
@@ -43,17 +54,7 @@ from clash.rules import (
     TurnStarted,
 )
 
-# in seconds
-MOVE_TIME = 0.5
-ROTATE_TIME = 0.25
-# for each card, one after the other
-PAY_TIME = 0.16
-ATTACK_TIME = 1.0
-BATTLE_TIME = 1.2
-SHINE_TIME = 0.8
-BANNER_TIME = 1.1
-DEAL_TIME = 0.14
-# when more than this is waiting, everything is played faster
+# in seconds; when more than this is waiting, everything is played faster
 MAX_WAITING_TIME = 6.0
 
 GRANTED = Highlight("#4fd67a", frame=4, reach=26)
@@ -276,7 +277,7 @@ class Banner(Step):
 def steps_for(view: MatchView, events: Iterable[Event], cards: Mapping[int, Card]) -> list[Step]:
     """The steps for everything that happened after the view."""
     steps = []
-    for _, group in groupby(events, key=_together):
+    for _, group in groupby(events, key=together):
         group = list(group)
         if isinstance(group[0], CardsEngaged) and len(group[0].uids) > 1:
             payment = _payment_steps(view, group[0].uids)
@@ -301,11 +302,6 @@ def _payment_steps(view: MatchView, uids: Sequence[int]) -> list[Step]:
             view = apply_event(view, CardsEngaged((card.uid,)))
             steps.append(Glide(view, PAY_TIME))
     return steps
-
-
-def _together(event: Event) -> object:
-    """Cards that make the same way one after the other, such as all the creatures that Tsunami returns, move at once."""
-    return (event.source, event.destination) if isinstance(event, CardMoved) else id(event)
 
 
 def _join(texts: Sequence[str | None]) -> str | None:

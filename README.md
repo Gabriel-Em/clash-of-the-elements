@@ -17,7 +17,7 @@ The 26 cards, their artwork, the turn structure and the layout of the board come
 - **The server runs the rules.** In the original, each client worked out the results itself. Here the server checks every move and sends each player only what they are allowed to see.
 - **Cards do what they say.** Effects follow the card texts, so "creature" never includes spells. Effects that have a valid card must be used.
 - **Choices are made on the board**, by clicking highlighted cards, instead of in separate windows.
-- **Disconnecting doesn't break a match.** It pauses, and the player has 3 minutes to come back.
+- **Disconnecting doesn't break a match.** It pauses for up to a minute, then goes on, and the player can still come back.
 - **An empty deck no longer crashes the game**, and a match that gets stuck without cards to draw ends in a draw.
 - **Rooms** have their own screen with deck choice and chat, which continues during the match.
 - **New interface and animations**, drawn in code. Only the card images are reused.
@@ -174,9 +174,8 @@ Each card's text describes exactly what it does.
 
 You win when:
 
-- one of your creatures makes an **unblocked attack on an opponent who has no safeguards**,
-- your opponent **surrenders**, or
-- your opponent disconnects and doesn't come back within **3 minutes**.
+- one of your creatures makes an **unblocked attack on an opponent who has no safeguards**, or
+- your opponent **surrenders**.
 
 ![The opponent has no safeguards left, and an attack on them wins the match](docs/screenshots/win.gif)
 
@@ -184,9 +183,28 @@ Running out of cards in your deck doesn't make you lose. Anything that would mak
 
 The match is a **draw** when both decks are empty and **10 turns in a row** (5 for each player) pass without a battle or a safeguard leaving. Any battle and any safeguard that leaves starts the count again. A draw doesn't count as a win or a loss.
 
+### Time Limits
+
+Each turn lasts up to **75 seconds**. A choice during the other player's turn, such as blocking, has **20 seconds**, and the active player's time stops meanwhile. Animations don't use up time.
+
+When time runs out, the game does as little as possible:
+
+| Time runs out during | What happens |
+|---|---|
+| Your turn | It ends. A choice that was still open is made as below |
+| Blocking | You don't block, even if you lose by it |
+| Looking at a broken safeguard | It goes to your hand |
+| Ordering broken safeguards | They are revealed in the order of their numbers |
+| Choosing cards for an effect | Random valid cards are chosen |
+
+Running out of time never loses a match by itself, however often it happens.
+
 ### Disconnecting
 
-If a player disconnects, the match pauses and the opponent sees a 3-minute countdown. When the missing player logs in again, they are told about the match and rejoin it exactly where it stopped. If neither player is there when the time runs out, the match ends without a result.
+- Each player has **60 seconds for the whole match** during which the match pauses while they are disconnected. Coming back doesn't refill them.
+- When they are used up, the match goes on. Until the player is back, their turns last **10 seconds** and their choices **3 seconds**, with the same automatic actions, so the opponent can play to win.
+- A player who logs in again can rejoin for as long as the match lasts, and finds it as it is by then.
+- If both players are gone and have used up their pauses, the match ends without a result.
 
 # Controls
 

@@ -82,7 +82,7 @@ class ChatLine:
 @dataclass(frozen=True)
 class MatchToRejoin:
     opponent: str
-    # time left before the match is lost
+    # of the pause; at 0 the match goes on without the player
     seconds_left: int
 
 
@@ -219,6 +219,8 @@ class Answer:
     """Answers the pending decision of the match."""
 
     chosen: tuple[int, ...]
+    # the number of the decision
+    decision: int
 
 
 @dataclass(frozen=True)
@@ -323,7 +325,7 @@ class MatchState:
     opponent: str
     view: MatchView
     chat: tuple[ChatLine, ...]
-    # set while the opponent is disconnected
+    # set while the opponent is disconnected: what is left of their pause
     opponent_seconds_left: int | None
 
 
@@ -337,7 +339,10 @@ class MatchUpdate:
 
 @dataclass(frozen=True)
 class OpponentDisconnected:
-    """The match is paused. Only chat and surrender are possible."""
+    """Sent again when the pause is over.
+
+    While seconds are left, the match is paused: only chat and surrender are possible. At 0 it goes on.
+    """
 
     seconds_left: int
 
@@ -345,6 +350,19 @@ class OpponentDisconnected:
 @dataclass(frozen=True)
 class OpponentReconnected:
     pass
+
+
+@dataclass(frozen=True)
+class ClockChanged:
+    """Follows whatever changes whose time runs, or how."""
+
+    # whose time it is
+    player: int
+    milliseconds: int
+    # when that time begins to run, which is after the animations
+    starts_in: int
+    # not during a pause
+    running: bool
 
 
 @dataclass(frozen=True)
@@ -398,5 +416,6 @@ Update = (
     | MatchUpdate
     | OpponentDisconnected
     | OpponentReconnected
+    | ClockChanged
     | MatchEnded
 )

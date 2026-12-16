@@ -16,10 +16,8 @@ TITLES = {
 EXPLANATIONS = {
     (m.Outcome.VICTORY, EndReason.ATTACK): "Your attack got through to your opponent.",
     (m.Outcome.VICTORY, EndReason.SURRENDER): "Your opponent surrendered.",
-    (m.Outcome.VICTORY, EndReason.DISCONNECT): "Your opponent did not come back in time.",
     (m.Outcome.DEFEAT, EndReason.ATTACK): "Your opponent's attack got through to you.",
     (m.Outcome.DEFEAT, EndReason.SURRENDER): "You surrendered.",
-    (m.Outcome.DEFEAT, EndReason.DISCONNECT): "You did not come back in time.",
     (m.Outcome.DRAW, EndReason.DRAW): "The decks were empty and 10 turns passed without a battle or a lost safeguard.",
     (m.Outcome.ABANDONED, None): "Both players left.",
 }

@@ -1,3 +1,4 @@
+import asyncio
 import contextlib
 import random
 
@@ -8,6 +9,7 @@ from clash.cards import Zone
 from clash.protocol import messages as m
 from clash.rules import CardMoved, EndReason
 from clash.server import accounts, deck_storage
+from clash.server.clock import TimeLimits
 from clash.server.database import open_database
 from clash.server.game_server import GameServer, Session
 
@@ -180,55 +182,26 @@ async def test_player_cut_off_during_a_choice_rejoins_and_the_match_is_finished(
 
 
 @run_async
-async def test_waiting_player_wins_when_the_time_is_up(tmp_path):
-    async with server_with_users(tmp_path, "alice", "bobby", reconnect_seconds=0.05) as server:
+async def test_match_goes_on_when_the_pause_is_used_up(tmp_path):
+    limits = TimeLimits(pause=0.1, absent_turn=0.1)
+    async with server_with_users(tmp_path, "alice", "bobby", limits=limits) as server:
         async with server.client("alice") as alice, server.client("bobby") as bobby:
-            await start_match(alice, bobby)
+            first = await start_match(alice, bobby)
+            active = mover([state.view for state in first])
+            clients, names = [alice, bobby], ["alice", "bobby"]
+            stayed = clients[1 - active]
 
-            await bobby.connection.close()
+            await clients[active].connection.close()
 
-            assert await alice.expect(m.MatchEnded) == m.MatchEnded(m.Outcome.VICTORY, EndReason.DISCONNECT)
-            await alice.ask(m.CreateRoom(), m.RoomState)
-            async with server.client("bobby") as returned:
-                assert returned.login_reply.match is None
-                assert returned.login_reply.profile.games_lost == 1
-        assert server.results() == {"alice": (1, 0), "bobby": (0, 1)}
-
-
-@run_async
-async def test_logging_in_without_rejoining_does_not_stop_the_countdown(tmp_path):
-    async with server_with_users(tmp_path, "alice", "bobby", reconnect_seconds=2) as server:
-        async with server.client("alice") as alice, server.client("bobby") as bobby:
-            await start_match(alice, bobby)
-            await bobby.connection.close()
-            await alice.expect(m.OpponentDisconnected)
-
-            async with server.client("bobby") as returned:
-                assert returned.login_reply.match
-                assert (await returned.expect(m.MatchEnded)).outcome is m.Outcome.DEFEAT
-                await returned.refused(m.Rejoin())
-                await returned.ask(m.CreateRoom(), m.RoomState)
-
-
-@run_async
-async def test_countdown_stops_when_the_player_rejoins(tmp_path):
-    names = ("alice", "bobby", "carol", "david")
-    async with server_with_users(tmp_path, *names, reconnect_seconds=2) as server:
-        async with server.client("alice") as alice, server.client("bobby") as bobby:
-            async with server.client("carol") as carol, server.client("david") as david:
-                first = await start_match(alice, bobby)
-                await start_match(carol, david)
-                await bobby.connection.close()
-                await alice.expect(m.OpponentDisconnected)
-                async with server.client("bobby") as returned:
-                    await returned.ask(m.Rejoin(), m.MatchState)
-
-                    # this countdown starts later, so the first one would be over before it
-                    await david.connection.close()
-                    assert (await carol.expect(m.MatchEnded)).reason is EndReason.DISCONNECT
-
-                    active = [alice, returned][mover([state.view for state in first])]
-                    assert (await active.ask(m.NextPhase(), m.MatchUpdate)).view.result is None
+            await stayed.expect(m.OpponentDisconnected, lambda update: update.seconds_left == 0)
+            # the absent player's turn has ended by itself
+            assert (await stayed.expect(m.MatchUpdate)).view.turn == 2
+            await stayed.ask(m.NextPhase(), m.MatchUpdate)
+            async with server.client(names[active]) as returned:
+                assert returned.login_reply.match.seconds_left == 0
+                assert (await returned.ask(m.Rejoin(), m.MatchState)).view.turn == 2
+                await stayed.expect(m.OpponentReconnected)
+        assert server.results() == {"alice": (0, 0), "bobby": (0, 0)}
 
 
 @run_async
@@ -250,7 +223,7 @@ async def test_waiting_player_can_surrender(tmp_path):
 @run_async
 async def test_match_left_by_both_players_ends_without_a_result(tmp_path):
     names = ("alice", "bobby", "carol")
-    async with server_with_users(tmp_path, *names, reconnect_seconds=0.3) as server:
+    async with server_with_users(tmp_path, *names, limits=TimeLimits(pause=0.3)) as server:
         async with server.client("carol") as carol:
             async with server.client("alice") as alice, server.client("bobby") as bobby:
                 await start_match(alice, bobby)
@@ -311,7 +284,7 @@ async def test_player_can_disconnect_repeatedly(tmp_path):
 async def test_draw_is_reported_and_not_recorded():
     # a draw needs a long match, so this one is changed from the inside: both decks are empty from the start
     with contextlib.closing(open_database(":memory:", CARDS)) as db:
-        game = GameServer(db, CARDS, random.Random(1), reconnect_seconds=60)
+        game = GameServer(db, CARDS, random.Random(1), asyncio.get_running_loop())
         inboxes, sessions = ([], []), []
         for name, inbox in zip(("alice", "bobby"), inboxes):
             user = accounts.create_user(db, name, name, f"{name}@example.com", "hash")

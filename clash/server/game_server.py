@@ -1,7 +1,7 @@
 """Sessions, lobby, rooms and matches, independent of how messages are transported.
 
 Everything runs in one thread. Only checking and hashing passwords leaves it, so no other request can interfere while a
-request is being handled, except during those two.
+request is being handled, except during those two. Timers run in that thread too, so they can't either.
 """
 
 import asyncio
@@ -15,9 +15,11 @@ from dataclasses import dataclass, field
 from clash.cards import Card
 from clash.cards.decks import InvalidDeck
 from clash.protocol import messages as m
-from clash.rules import EndReason, Event, IllegalMove, Match, view_for
+from clash.protocol import pacing
+from clash.rules import DecisionNeeded, EndReason, Event, IllegalMove, Match, TurnStarted, view_for
 from clash.server import accounts, deck_storage
 from clash.server.accounts import InvalidRegistration, User
+from clash.server.clock import MatchClock, TimeLimits
 
 MAX_CHAT_LENGTH = 150
 # lines that a player gets to see again after rejoining
@@ -68,9 +70,6 @@ class Player:
     user: User
     # None while disconnected, and until a player who logged in again has rejoined
     session: Session | None
-    # while disconnected: when the match is lost, in the time of the event loop
-    deadline: float | None = None
-    timer: asyncio.TimerHandle | None = None
 
 
 @dataclass(eq=False)
@@ -78,26 +77,43 @@ class OngoingMatch:
     room: Room
     match: Match
     players: tuple[Player, Player]
+    clock: MatchClock
+    # whether the players were last told that the match is paused
+    paused: bool = False
+    timer: asyncio.TimerHandle | None = None
+    ended: bool = False
 
     def number_of(self, user: User) -> int:
         return 0 if self.players[0].user.id == user.id else 1
 
-    def is_paused(self) -> bool:
-        return any(player.session is None for player in self.players)
-
 
 class GameServer:
     def __init__(
-        self, db: sqlite3.Connection, cards: Mapping[int, Card], rng: random.Random, reconnect_seconds: float
+        self,
+        db: sqlite3.Connection,
+        cards: Mapping[int, Card],
+        rng: random.Random,
+        loop: asyncio.AbstractEventLoop,
+        limits: TimeLimits = TimeLimits(),
     ):
+        """The loop tells the time and calls back when some has passed."""
         self.db = db
         self.cards = cards
         self.rng = rng
-        self.reconnect_seconds = reconnect_seconds
+        self.loop = loop
+        self.limits = limits
+        self._closed = False
         self.sessions: dict[int, Session] = {}
         self.rooms: dict[int, Room] = {}
         self.matches: dict[int, OngoingMatch] = {}
         self._last_room_id = 0
+
+    def close(self) -> None:
+        """Nothing happens by itself any more."""
+        self._closed = True
+        for ongoing in set(self.matches.values()):
+            if ongoing.timer:
+                ongoing.timer.cancel()
 
     # requests
 
@@ -225,7 +241,9 @@ class GameServer:
             return None
         number = ongoing.number_of(user)
         opponent = ongoing.players[1 - number].user.nickname
-        return m.MatchToRejoin(opponent, self._seconds_left(ongoing.players[number]))
+        # only counting: whatever is due must not happen before the player has been welcomed
+        ongoing.clock.advance(self.loop.time())
+        return m.MatchToRejoin(opponent, _pause_seconds(ongoing, number))
 
     # lobby and chat
 
@@ -364,10 +382,12 @@ class GameServer:
 
     def _start_match(self, room: Room) -> None:
         seats = room.owner, room.guest
+        match = Match([seat.deck for seat in seats], self.cards, self.rng)
         ongoing = OngoingMatch(
             room,
-            Match([seat.deck for seat in seats], self.cards, self.rng),
+            match,
             tuple(Player(seat.session.user, seat.session) for seat in seats),
+            MatchClock(self.limits, self.loop.time(), match.active_player, held=pacing.deal_seconds()),
         )
         room.match = ongoing
         for player in ongoing.players:
@@ -376,6 +396,8 @@ class GameServer:
             player.session.match = ongoing
         for number in (0, 1):
             self._send_match_state(ongoing, number)
+        self._send_clock(ongoing)
+        self._schedule(ongoing)
         self._broadcast_lobby()
 
     def _send_match_state(self, ongoing: OngoingMatch, number: int) -> None:
@@ -385,7 +407,7 @@ class GameServer:
                 opponent.user.nickname,
                 view_for(ongoing.match, number),
                 tuple(ongoing.room.chat),
-                None if opponent.session else self._seconds_left(opponent),
+                None if opponent.session else _pause_seconds(ongoing, 1 - number),
             )
         )
 
@@ -393,10 +415,16 @@ class GameServer:
         ongoing = session.match
         if not ongoing:
             raise RequestRefused("You are not in a match.")
-        if ongoing.is_paused() and not isinstance(request, m.Surrender):
-            raise RequestRefused("The match is paused until your opponent comes back.")
-
         number = ongoing.number_of(session.user)
+        timed_out = self._catch_up(ongoing)
+        if ongoing.ended:
+            raise RequestRefused("The match is over.")
+        if not isinstance(request, m.Surrender):
+            if ongoing.clock.is_paused:
+                raise RequestRefused("The match is paused until your opponent comes back.")
+            if number in timed_out:
+                raise RequestRefused("Your time ran out.")
+
         match = ongoing.match
         match request:
             case m.PlayMana(uid=uid):
@@ -413,13 +441,19 @@ class GameServer:
                 events = match.attack_safeguards(number, attacker, safeguards)
             case m.AttackPlayer(attacker=attacker):
                 events = match.attack_player(number, attacker)
-            case m.Answer(chosen=chosen):
+            case m.Answer(chosen=chosen, decision=decision):
+                if match.decision and match.decision.player == number and match.decision.number != decision:
+                    raise RequestRefused("That choice is over.")
                 events = match.answer(number, chosen)
             case m.Surrender():
                 events = match.surrender(number)
             case _:
                 raise TypeError(f"no handler for {request!r}")
         self._match_changed(ongoing, events)
+        if not ongoing.ended:
+            # the turn can have run out while the other player had to decide
+            self._catch_up(ongoing)
+            self._schedule(ongoing)
 
     def _match_changed(self, ongoing: OngoingMatch, events: list[Event]) -> None:
         for number, player in enumerate(ongoing.players):
@@ -428,6 +462,17 @@ class GameServer:
                 player.session.send(m.MatchUpdate(visible, view_for(ongoing.match, number)))
         if ongoing.match.result:
             self._end_match(ongoing)
+            return
+
+        for event in events:
+            if isinstance(event, TurnStarted):
+                ongoing.clock.start_turn(event.player)
+            elif isinstance(event, DecisionNeeded):
+                ongoing.clock.ask(event.decision.player)
+        if not ongoing.match.decision:
+            ongoing.clock.ask(None)
+        ongoing.clock.hold(pacing.animation_seconds(events))
+        self._send_clock(ongoing)
 
     def _end_match(self, ongoing: OngoingMatch) -> None:
         """Without a result, the match was abandoned by both players."""
@@ -436,10 +481,11 @@ class GameServer:
             winner, loser = ongoing.players[result.winner], ongoing.players[1 - result.winner]
             accounts.record_result(self.db, winner.user.id, loser.user.id)
 
+        ongoing.ended = True
+        if ongoing.timer:
+            ongoing.timer.cancel()
         del self.rooms[ongoing.room.id]
         for number, player in enumerate(ongoing.players):
-            if player.timer:
-                player.timer.cancel()
             del self.matches[player.user.id]
             # also reaches a player who logged in again but has not rejoined
             session = self.sessions.get(player.user.id)
@@ -449,43 +495,94 @@ class GameServer:
                 session.send(m.ProfileChanged(accounts.load_profile(self.db, player.user.id)))
         self._broadcast_lobby()
 
+    # time
+
+    def _catch_up(self, ongoing: OngoingMatch) -> set[int]:
+        """Does everything that was due by now. Returns whose time ran out."""
+        clock = ongoing.clock
+        clock.advance(self.loop.time())
+        if clock.everyone_is_gone:
+            self._end_match(ongoing)
+            return set()
+        if ongoing.paused and not clock.is_paused:
+            ongoing.paused = False
+            for number, player in enumerate(ongoing.players):
+                if player.session and not ongoing.players[1 - number].session:
+                    player.session.send(m.OpponentDisconnected(0))
+            self._send_clock(ongoing)
+
+        timed_out = set()
+        while not ongoing.ended and clock.is_out_of_time:
+            timed_out.add(clock.acting)
+            self._match_changed(ongoing, ongoing.match.time_out(clock.acting))
+        return timed_out
+
+    def _time_has_come(self, ongoing: OngoingMatch) -> None:
+        ongoing.timer = None
+        self._catch_up(ongoing)
+        self._schedule(ongoing)
+
+    def _schedule(self, ongoing: OngoingMatch) -> None:
+        if ongoing.timer:
+            ongoing.timer.cancel()
+            ongoing.timer = None
+        if not ongoing.ended and not self._closed:
+            ongoing.timer = self.loop.call_at(ongoing.clock.next_change, self._time_has_come, ongoing)
+
+    def _send_clock(self, ongoing: OngoingMatch) -> None:
+        clock = ongoing.clock
+        changed = m.ClockChanged(
+            clock.acting, math.ceil(clock.time_left * 1000), math.ceil(clock.starts_in * 1000), not clock.is_paused
+        )
+        for player in ongoing.players:
+            if player.session:
+                player.session.send(changed)
+
     # disconnecting from a match and coming back
 
     def _player_left_match(self, session: Session) -> None:
         ongoing = session.match
-        number = ongoing.number_of(session.user)
-        player, opponent = ongoing.players[number], ongoing.players[1 - number]
+        self._catch_up(ongoing)
+        if ongoing.ended:
+            return
 
-        loop = asyncio.get_running_loop()
-        player.session = None
-        player.deadline = loop.time() + self.reconnect_seconds
-        player.timer = loop.call_at(player.deadline, self._time_is_up, ongoing, number)
+        number = ongoing.number_of(session.user)
+        ongoing.players[number].session = None
+        ongoing.clock.set_present(number, False)
+        ongoing.paused = ongoing.clock.is_paused
+        opponent = ongoing.players[1 - number]
         if opponent.session:
-            opponent.session.send(m.OpponentDisconnected(self._seconds_left(player)))
+            opponent.session.send(m.OpponentDisconnected(_pause_seconds(ongoing, number)))
+        self._send_clock(ongoing)
+        self._catch_up(ongoing)
+        self._schedule(ongoing)
 
     def _rejoin(self, session: Session) -> None:
         ongoing = self.matches.get(session.user.id)
         if not ongoing or session.match:
             raise RequestRefused("There is no match to rejoin.")
+        self._catch_up(ongoing)
+        if ongoing.ended:
+            raise RequestRefused("There is no match to rejoin.")
 
         number = ongoing.number_of(session.user)
-        player, opponent = ongoing.players[number], ongoing.players[1 - number]
-        player.timer.cancel()
-        player.session, player.deadline, player.timer = session, None, None
+        ongoing.players[number].session = session
         session.match = ongoing
+        ongoing.clock.set_present(number, True)
+        ongoing.paused = ongoing.clock.is_paused
         self._send_match_state(ongoing, number)
+        opponent = ongoing.players[1 - number]
         if opponent.session:
             opponent.session.send(m.OpponentReconnected())
+        self._send_clock(ongoing)
+        self._schedule(ongoing)
         self._broadcast_lobby()
 
-    def _time_is_up(self, ongoing: OngoingMatch, number: int) -> None:
-        if ongoing.players[1 - number].session:
-            self._match_changed(ongoing, ongoing.match.forfeit(number))
-        else:
-            self._end_match(ongoing)
 
-    def _seconds_left(self, player: Player) -> int:
-        return max(0, math.ceil(player.deadline - asyncio.get_running_loop().time()))
+def _pause_seconds(ongoing: OngoingMatch, number: int) -> int:
+    left = ongoing.clock.pause_left(number)
+    # rounded first, so that 60 that became 60.0000001 isn't shown as 61
+    return math.ceil(round(left, 3))
 
 
 def _status(session: Session) -> m.UserStatus:

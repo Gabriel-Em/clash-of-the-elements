@@ -257,7 +257,7 @@ def test_choosing_for_an_effect_on_the_board():
     window.click_card(table.theirs("Baraq"))
     window.click("Confirm")
 
-    assert window.sent == [m.Answer((table.theirs("Baraq"),))]
+    assert window.sent == [m.Answer((table.theirs("Baraq"),), 1)]
 
 
 def test_blocking():
@@ -269,7 +269,7 @@ def test_blocking():
     window.click_card(table.theirs("Hulor"), table.theirs("Rockoz"))
     window.click("Block")
 
-    assert window.sent == [m.Answer((table.theirs("Rockoz"),))]
+    assert window.sent == [m.Answer((table.theirs("Rockoz"),), 1)]
 
 
 def test_revealed_safeguard_is_shown_and_other_cards_can_still_be_looked_at():
@@ -293,7 +293,7 @@ def test_revealed_safeguard_is_shown_and_other_cards_can_still_be_looked_at():
 
     window.click("Play it for free")
 
-    assert window.sent == [m.Answer(tuple(table.safeguards(1)))]
+    assert window.sent == [m.Answer(tuple(table.safeguards(1)), 1)]
 
 
 # looking at cards
@@ -427,7 +427,7 @@ def test_choosing_from_the_graveyard_opens_it_and_closes_it_again():
     window.click_at(OWN_ZONES[Zone.GRAVEYARD].center)
     window.click_card(flux, table.mine("Tsunami"), june)
     window.click("Confirm")
-    assert window.sent == [m.Answer((flux, june))]
+    assert window.sent == [m.Answer((flux, june), 1)]
 
 
 def test_graveyards_opened_for_a_choice_close_after_it():
@@ -453,16 +453,17 @@ def test_effects_of_creatures_that_come_back_are_chosen_one_after_the_other():
     table.play("Ejzif")
     window = MatchWindow(table)
 
-    for zone, name, prompt in (
+    steps = (
         ("graveyard", "Ejzif", "Choose a creature in your graveyard to move to your battle zone."),
         ("graveyard", "Murriephan, The Puny", "Choose a creature in your graveyard to move to your battle zone."),
         ("mana", "June", "Choose a card in your mana zone to return to your hand."),
-    ):
+    )
+    for number, (zone, name, prompt) in enumerate(steps, start=1):
         assert window.shows(prompt)
         assert bool(window.screen._graveyards) == (zone == "graveyard")
         window.click_card(table.mine(name, zone))
         window.click("Confirm")
-        assert window.sent.pop() == m.Answer((table.mine(name, zone),))
+        assert window.sent.pop() == m.Answer((table.mine(name, zone),), number)
         table.choose(table.mine(name, zone))
         window.match_changed()
 

@@ -9,7 +9,7 @@ from clash.client.animation import Stage, Step, deal_steps, is_untouched, steps_
 from clash.client.board import GRAVEYARD_VIEW, LEFT, WIDTH, Board, GraveyardView, PlacedCard
 from clash.client.countdown import Countdown
 from clash.client.drawing import card_image, draw_panel, draw_text
-from clash.client.look import GOLD, LOGICAL_SIZE, MUTED_TEXT, TEXT
+from clash.client.look import GOLD, LOGICAL_SIZE, MUTED_TEXT, RED, TEXT
 from clash.client.match_controls import Button, MatchControls
 from clash.client.screens.base import Screen
 from clash.client.widgets import CardPreview, ChatPanel, add_button, style
@@ -25,6 +25,8 @@ MAX_BUTTONS = 3
 LARGE_CARD = 434, 600
 # how long the last position stays visible before the result is shown
 FINAL_PAUSE = 0.8
+# seconds from which the time is shown in red
+LITTLE_TIME = 10
 
 
 class MatchScreen(Screen):
@@ -33,6 +35,10 @@ class MatchScreen(Screen):
         self._cards = load_cards()
         self._opponent = state.opponent
         self._countdown: Countdown | None = None
+        # the opponent is disconnected and has no pause left
+        self._plays_on = False
+        self._time: Countdown | None = None
+        self._time_of: int | None = None
         # shown in front of the board while it is open
         self._graveyards: GraveyardView | None = None
         # opened to choose a card, not by the player
@@ -127,6 +133,8 @@ class MatchScreen(Screen):
     def _show_controls(self) -> None:
         """Updates the texts and buttons that have changed, because building them takes time."""
         prompt = self._pause_text() if self._countdown else self._stage.text or self.controls.prompt
+        if self._plays_on:
+            prompt = f"{self._opponent} was disconnected. Their turns are short until they are back. {prompt}"
         if prompt != self._shown_prompt:
             self._shown_prompt = prompt
             self._prompt.clear()
@@ -144,8 +152,17 @@ class MatchScreen(Screen):
         self._show_controls()
 
     def _pause(self, seconds_left: int) -> None:
-        self._countdown = Countdown(seconds_left)
-        self.controls.paused = True
+        """The opponent is disconnected. Without seconds left, the match goes on."""
+        self._countdown = Countdown(seconds_left) if seconds_left else None
+        self._plays_on = not seconds_left
+        self.controls.paused = bool(seconds_left)
+
+    @property
+    def clock_text(self) -> str:
+        if not self._time:
+            return ""
+        whose = "Your" if self._time_of == self.controls.view.player else "Their"
+        return f"{whose} time {self._time}"
 
     def _pause_text(self) -> str:
         return f"{self._opponent} was disconnected and has {self._countdown} to come back. The match is paused."
@@ -176,12 +193,18 @@ class MatchScreen(Screen):
     def handle_update(self, update: m.Update) -> None:
         match update:
             case m.MatchUpdate(events=events, view=view):
+                if view.result:
+                    self._time = None
                 self._play(steps_for(self._stage.final_view, events, self._cards), view)
             case m.OpponentDisconnected(seconds_left=seconds_left):
                 self._pause(seconds_left)
             case m.OpponentReconnected():
                 self._countdown = None
+                self._plays_on = False
                 self.controls.paused = False
+            case m.ClockChanged():
+                self._time_of = update.player
+                self._time = Countdown(update.milliseconds / 1000, update.starts_in / 1000, update.running)
             case m.RoomChat(line=line):
                 self.chat.add(line)
             case m.Rejected():
@@ -266,12 +289,16 @@ class MatchScreen(Screen):
         view = self._stage.view
         draw_panel(surface, TURN_PANEL)
         title, color = ("Your turn", GOLD) if view.active_player == view.player else ("Opponent's turn", TEXT)
-        draw_text(surface, title, (TURN_PANEL.left + 12, TURN_PANEL.top + 26), 22, color, bold=True)
+        draw_text(surface, title, (TURN_PANEL.left + 12, TURN_PANEL.top + 20), 22, color, bold=True)
         draw_text(
-            surface, f"Turn {view.turn}", (TURN_PANEL.right - 12, TURN_PANEL.top + 26), 14, MUTED_TEXT, anchor="midright"
+            surface, f"Turn {view.turn}", (TURN_PANEL.right - 12, TURN_PANEL.top + 20), 14, MUTED_TEXT, anchor="midright"
         )
+        if self._time:
+            urgent = self._time.seconds_left <= LITTLE_TIME
+            position = TURN_PANEL.left + 12, TURN_PANEL.top + 43
+            draw_text(surface, self.clock_text, position, 15, RED if urgent else TEXT, bold=True)
         for index, phase in enumerate(Phase):
-            pill = pygame.Rect(TURN_PANEL.left + 10 + index * 82, TURN_PANEL.top + 50, 78, 30)
+            pill = pygame.Rect(TURN_PANEL.left + 10 + index * 82, TURN_PANEL.top + 58, 78, 28)
             current = phase is view.phase
             pygame.draw.rect(surface, "#b8862f" if current else "#0c1220", pill, border_radius=6)
             draw_text(

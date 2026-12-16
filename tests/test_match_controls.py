@@ -245,7 +245,7 @@ def test_choosing_a_card_for_an_effect_can_not_be_avoided():
     player.click(table.theirs("Zrul"), table.theirs("Volta"))
     player.press("Confirm")
 
-    assert player.sent == [m.Answer((table.theirs("Volta"),))]
+    assert player.sent == [m.Answer((table.theirs("Volta"),), 1)]
     player.deliver()
     assert table.names(OPPONENT, "graveyard") == ["Volta"]
 
@@ -283,7 +283,7 @@ def test_blocking(attack, text):
     player.click(table.theirs("Hulor"))
     player.press("Block")
 
-    assert player.sent == [m.Answer((table.theirs("Hulor"),))]
+    assert player.sent == [m.Answer((table.theirs("Hulor"),), 1)]
     player.deliver()
     assert table.names(OPPONENT, "graveyard") == ["Hulor"]
 
@@ -296,7 +296,7 @@ def test_not_blocking_ignores_a_selected_creature():
     player.click(table.theirs("Hulor"))
     player.press("Don't block")
 
-    assert player.sent == [m.Answer(())]
+    assert player.sent == [m.Answer((), 1)]
 
 
 def test_order_of_broken_safeguards_is_the_order_of_the_clicks():
@@ -311,7 +311,7 @@ def test_order_of_broken_safeguards_is_the_order_of_the_clicks():
     player.click(first)
     player.press("Confirm")
 
-    assert player.sent == [m.Answer((third, first))]
+    assert player.sent == [m.Answer((third, first), 1)]
 
 
 def test_revealed_safeguard_without_an_effect_is_only_taken():

@@ -274,7 +274,7 @@ class MatchControls:
             decision.minimum,
             decision.maximum,
             confirm,
-            m.Answer,
+            lambda chosen: m.Answer(chosen, decision.number),
             decision.source,
             decline,
             ordered=ordered,

@@ -16,10 +16,9 @@ from websockets.http11 import Request, Response
 
 from clash.cards import load_cards
 from clash.protocol import PROTOCOL_VERSION, VERSION_HEADER, ProtocolError, decode_request, encode, messages
+from clash.server.clock import TimeLimits
 from clash.server.database import open_database
 from clash.server.game_server import GameServer, Session
-
-RECONNECT_SECONDS = 180
 
 # in seconds; a connection that stops answering is noticed after at most the sum of these
 PING_INTERVAL = 10
@@ -45,13 +44,13 @@ async def run_server(
     port: int,
     database: Path | str,
     rng: random.Random | None = None,
-    reconnect_seconds: float = RECONNECT_SECONDS,
+    limits: TimeLimits = TimeLimits(),
     tls: ssl.SSLContext | None = None,
 ) -> AsyncIterator[Server]:
     """Accepts connections for as long as the context is active. They are only encrypted with `tls`."""
     cards = load_cards()
     with contextlib.closing(open_database(database, cards)) as db:
-        game = GameServer(db, cards, rng or secrets.SystemRandom(), reconnect_seconds)
+        game = GameServer(db, cards, rng or secrets.SystemRandom(), asyncio.get_running_loop(), limits)
 
         async with serve(
             lambda connection: _serve_client(game, connection),
@@ -66,6 +65,8 @@ async def run_server(
             close_timeout=CLOSE_TIMEOUT,
         ) as server:
             yield server
+        # when all connections are gone, and before the database closes
+        game.close()
 
 
 def _check_version(connection: ServerConnection, request: Request) -> Response | None:

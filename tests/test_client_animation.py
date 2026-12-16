@@ -14,6 +14,7 @@ from clash.client.match_controls import MatchControls
 from clash.client.match_events import describe_event
 from clash.client.screens.result import ResultScreen
 from clash.protocol import messages as m
+from clash.protocol import pacing
 from clash.rules import EndReason, Match, Phase, view_for
 
 
@@ -154,6 +155,25 @@ def test_cards_without_numbers_each_have_their_own_animation():
     assert [start.card for start, _ in travels] == [21, 4, 24]
     assert [end.card for _, end in travels] == [None, None, None]
     assert len({tuple(start.center) for start, _ in travels}) == 3
+
+
+@pytest.mark.parametrize("player", [ME, OPPONENT])
+def test_server_allows_exactly_as_much_time_as_the_animations_take(player):
+    def watch(match, events):
+        before = stage[0]
+        steps = steps_for(before, seen(events, player), CARDS)
+        assert pacing.animation_seconds(events) == pytest.approx(sum(step.duration for step in steps))
+        stage[0] = view_for(match, player)
+
+    for seed in range(40):
+        stage = [None]
+        play_random_match(seed, started=lambda match: stage.__setitem__(0, view_for(match, player)), watch=watch)
+
+
+def test_server_allows_exactly_as_much_time_as_dealing_takes():
+    _, steps = deal_steps(view_for(fresh_match(), ME))
+
+    assert pacing.deal_seconds() == pytest.approx(sum(step.duration for step in steps))
 
 
 # the stage

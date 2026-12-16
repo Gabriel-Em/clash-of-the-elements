@@ -13,6 +13,7 @@ from clash.protocol import PROTOCOL_VERSION, VERSION_HEADER, decode_update, enco
 from clash.protocol import messages as m
 from clash.server import accounts, deck_storage
 from clash.server.app import run_server
+from clash.server.clock import TimeLimits
 from clash.server.database import open_database
 
 PATIENCE = 10
@@ -93,7 +94,7 @@ class RunningServer:
 
 
 @contextlib.asynccontextmanager
-async def server_with_users(tmp_path, *nicknames, seed=1, reconnect_seconds=60):
+async def server_with_users(tmp_path, *nicknames, seed=1, limits=TimeLimits()):
     """Every user has the password "password", and one playable deck with the same number as the user."""
     database = tmp_path / "test.sqlite3"
     with contextlib.closing(open_database(database, CARDS)) as db:
@@ -102,7 +103,7 @@ async def server_with_users(tmp_path, *nicknames, seed=1, reconnect_seconds=60):
             deck_id = deck_storage.create_deck(db, user.id, "Deck")
             deck_storage.save_deck(db, user.id, deck_id, ANY_DECK, CARDS)
 
-    async with run_server("127.0.0.1", 0, database, random.Random(seed), reconnect_seconds) as server:
+    async with run_server("127.0.0.1", 0, database, random.Random(seed), limits) as server:
         yield RunningServer(server.sockets[0].getsockname()[1], database)
 
 
@@ -124,7 +125,7 @@ def choose_command(view, rng):
         if view.decision.player != view.player:
             return None
         amount = rng.randint(view.decision.minimum, view.decision.maximum)
-        return m.Answer(tuple(rng.sample(view.decision.options, amount)))
+        return m.Answer(tuple(rng.sample(view.decision.options, amount)), view.decision.number)
 
     actions = view.actions
     if actions.play_as_mana:

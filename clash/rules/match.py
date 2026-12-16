@@ -9,7 +9,7 @@ match keeps the paused generator until `answer` is called.
 
 import random
 from collections.abc import Generator, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from clash.cards import Ability, Action, Card, CardType, Effect, Side, Trigger, Zone
 from clash.rules.events import (
@@ -121,6 +121,7 @@ class Match:
 
         self._flow: Flow | None = None
         self._events: list[Event] = []
+        self._decisions_made = 0
         # a battle, or a safeguard leaving
         self._progress_this_turn = False
         # in a row, with both decks empty
@@ -207,7 +208,36 @@ class Match:
         self._check_turn(player)
         if self.phase is not Phase.ATTACK:
             raise IllegalMove("You can only end your turn in the attack phase.")
+        self._end_turn(player)
+        return self._complete()
 
+    def time_out(self, player: int) -> list[Event]:
+        """The player's time is up. This does the least that lets the match go on."""
+        if self.result:
+            raise IllegalMove("The match is over.")
+        acting = self.decision.player if self.decision else self.active_player
+        if player != acting:
+            raise IllegalMove("It is not this player's time that is running.")
+
+        if self.decision:
+            return self.answer(player, self._default_choice(self.decision))
+        self._end_turn(player)
+        return self._complete()
+
+    def _default_choice(self, decision: Decision) -> list[int]:
+        match decision.kind:
+            case DecisionKind.BLOCK | DecisionKind.REVEAL_SAFEGUARD:
+                return []
+            case DecisionKind.ORDER_SAFEGUARDS:
+                safeguards = self.zones[decision.player][Zone.SAFEGUARDS]
+                numbers = {card.uid: card.safeguard_number for card in safeguards}
+                return sorted(decision.options, key=numbers.__getitem__)
+            case DecisionKind.CHOOSE_CARDS:
+                return self._rng.sample(decision.options, decision.minimum)
+            case _:
+                raise TypeError(f"no default for {decision.kind!r}")
+
+    def _end_turn(self, player: int) -> None:
         for owner in (player, 1 - player):
             for instance in list(self.zones[owner][Zone.BATTLE]):
                 if not instance.is_creature:
@@ -223,7 +253,6 @@ class Match:
             self._finish(None, EndReason.DRAW)
         else:
             self._start_turn(1 - player)
-        return self._complete()
 
     def play_card(self, player: int, uid: int, mana: Sequence[int]) -> list[Event]:
         self._check_turn(player)
@@ -280,18 +309,11 @@ class Match:
         return self._complete()
 
     def surrender(self, player: int) -> list[Event]:
-        return self._give_up(player, EndReason.SURRENDER)
-
-    def forfeit(self, player: int) -> list[Event]:
-        """The player disconnected and did not come back in time."""
-        return self._give_up(player, EndReason.DISCONNECT)
-
-    def _give_up(self, player: int, reason: EndReason) -> list[Event]:
         if self.result:
             raise IllegalMove("The match is over.")
         self._flow = None
         self.decision = None
-        self._finish(1 - player, reason)
+        self._finish(1 - player, EndReason.SURRENDER)
         return self._complete()
 
     # checks
@@ -324,10 +346,12 @@ class Match:
     def _continue(self, chosen: list[CardInstance] | None) -> None:
         self.decision = None
         try:
-            self.decision = self._flow.send(chosen)
+            decision = self._flow.send(chosen)
         except StopIteration:
             self._flow = None
         else:
+            self._decisions_made += 1
+            self.decision = replace(decision, number=self._decisions_made)
             self._events.append(DecisionNeeded(self.decision))
 
     def _complete(self) -> list[Event]:
