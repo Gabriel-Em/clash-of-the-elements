@@ -4,7 +4,7 @@ import functools
 
 import pygame
 
-# everything is laid out at this size; pygame scales it to the real window
+# everything is laid out at this size; the display scales it to the real window
 LOGICAL_SIZE = (1600, 900)
 
 TEXT = "#e8e4d8"

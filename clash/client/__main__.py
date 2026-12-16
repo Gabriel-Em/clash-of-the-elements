@@ -6,6 +6,7 @@ import pygame
 
 from clash.client.app import TITLE, App
 from clash.client.connection import Connection
+from clash.client.display import Display, initialize
 from clash.client.look import LOGICAL_SIZE
 from clash.client.remembered_login import REMEMBERED_LOGIN_FILE, LoginStore
 from clash.client.settings import SETTINGS_FILE, InvalidSettings, Settings, load_settings
@@ -26,14 +27,13 @@ def main():
         pygame.display.message_box(TITLE, str(error), message_type="error")
         sys.exit(str(error))
 
-    pygame.init()
+    initialize()
     try:
-        pygame.display.set_caption(TITLE)
         # holding a key down repeats it, for editing text
         pygame.key.set_repeat(400, 35)
-        screen = pygame.display.set_mode(LOGICAL_SIZE, pygame.SCALED | pygame.RESIZABLE)
+        display = Display(TITLE, LOGICAL_SIZE)
         logins = LoginStore(REMEMBERED_LOGIN_FILE, settings.server)
-        app = App(screen, lambda: Connection(settings.server, settings.tls), logins)
+        app = App(display, lambda: Connection(settings.server, settings.tls), logins)
         app.run()
         app.connection.close()
         app.connection.wait_until_closed()

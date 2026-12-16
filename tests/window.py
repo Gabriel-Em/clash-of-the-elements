@@ -38,6 +38,24 @@ class NoLogins:
         return None
 
 
+class CanvasOnly:
+    """Takes the place of the window on the screen: a point of it is the same point of the canvas."""
+
+    def __init__(self):
+        # a surface of its own, so that a test can have more than one window
+        self.canvas = pygame.Surface(LOGICAL_SIZE)
+        self.title = ""
+
+    def set_title(self, title):
+        self.title = title
+
+    def pointer(self):
+        return pygame.mouse.get_pos()
+
+    def on_canvas(self, event):
+        return event
+
+
 class Window:
     watches_animations = False
 
@@ -48,8 +66,7 @@ class Window:
             self.connections.append(FakeConnection())
             return self.connections[-1]
 
-        # a surface of its own, so that a test can have more than one window
-        self.app = App(pygame.Surface(LOGICAL_SIZE), connect or connect_fake, logins or NoLogins())
+        self.app = App(CanvasOnly(), connect or connect_fake, logins or NoLogins())
 
     @property
     def sent(self):

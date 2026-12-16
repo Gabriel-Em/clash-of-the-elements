@@ -289,6 +289,19 @@ It includes the images and fonts. Players unpack it and start `Clash of the Elem
 
 ## Development
 
+#### Checking the graphics
+
+The client draws with the graphics card. This measures whether a busy match runs at 60 frames per second in three window sizes:
+```
+uv run python -m clash.client.render_check
+```
+In the folder `program` of the Windows package, the same is `python.exe -m clash.client.render_check`.
+
+WSL draws with the processor unless it is told otherwise, which is too slow for large windows. To use the graphics card there, start the client and the check with `GALLIUM_DRIVER=d3d12` in front:
+```
+GALLIUM_DRIVER=d3d12 uv run python -m clash.client
+```
+
 #### Running the tests
 ```
 uv run pytest

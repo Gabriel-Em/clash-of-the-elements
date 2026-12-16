@@ -10,6 +10,7 @@ import pygame_gui
 
 from clash.client import look
 from clash.client.connection import Connected, Connection, Disconnected, VersionMismatch
+from clash.client.display import Display
 from clash.client.remembered_login import LoginStore, RememberedLogin
 from clash.client.screens.base import Screen
 from clash.client.screens.lobby import LobbyScreen
@@ -31,10 +32,22 @@ UPDATE_SERVER = "This server needs to be updated."
 logger = logging.getLogger(__name__)
 
 
+class _Widgets(pygame_gui.UIManager):
+    """pygame_gui asks pygame for the mouse, which is in pixels of the window and not of the canvas."""
+
+    def __init__(self, pointer: Callable[[], tuple[int, int]]):
+        self._pointer = pointer
+        super().__init__(look.LOGICAL_SIZE, look.THEME)
+
+    def _update_mouse_position(self) -> None:
+        self.mouse_position = self._pointer()
+
+
 class App:
-    def __init__(self, screen: pygame.Surface, connect: Callable[[], Connection], logins: LoginStore):
-        self.surface = screen
-        self.ui = pygame_gui.UIManager(look.LOGICAL_SIZE, look.THEME)
+    def __init__(self, display: Display, connect: Callable[[], Connection], logins: LoginStore):
+        self.display = display
+        self.surface = display.canvas
+        self.ui = _Widgets(display.pointer)
         self.ui.preload_fonts(look.EXTRA_FONTS)
         self.background = look.create_background()
         self.running = True
@@ -65,13 +78,14 @@ class App:
         while self.running:
             self.step(clock.tick(FRAMES_PER_SECOND) / 1000)
             self.draw()
-            pygame.display.flip()
+            self.display.draw_canvas()
+            self.display.present()
 
     def step(self, seconds: float) -> None:
         for update in self.connection.poll():
             self._handle_update(update)
         for event in pygame.event.get():
-            self._handle_event(event)
+            self._handle_event(self.display.on_canvas(event))
         self.screen.update(seconds)
         self.ui.update(seconds)
 
@@ -169,7 +183,7 @@ class App:
                 self._farewell = "Your account was logged in from another place."
             case m.LoggedIn():
                 self.profile, self.decks = update.profile, update.decks
-                pygame.display.set_caption(f"{TITLE} - {self.profile.nickname}")
+                self.display.set_title(f"{TITLE} - {self.profile.nickname}")
                 if update.match:
                     self.show(RejoinScreen, update.match)
                 else:
@@ -218,7 +232,7 @@ class App:
         self.profile = None
         self.room = None
         self.lobby_chat.clear()
-        pygame.display.set_caption(TITLE)
+        self.display.set_title(TITLE)
         self.reconnect()
         self.show(LoginScreen)
         self.tell("Disconnected", farewell)

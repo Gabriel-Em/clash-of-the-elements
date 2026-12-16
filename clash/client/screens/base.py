@@ -49,7 +49,7 @@ class Screen:
         """None while a widget or a dialog is in front of what the screen draws."""
         if self.app.dialog or self.ui.get_hovering_any_element():
             return None
-        return pygame.mouse.get_pos()
+        return self.app.display.pointer()
 
     def draw(self, surface: pygame.Surface) -> None:
         """Draws what lies between the background and the widgets."""

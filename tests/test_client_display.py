@@ -1,0 +1,191 @@
+"""The window and what is drawn into it. SDL's dummy driver gives a real window and renderer, without a screen."""
+
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+import pygame
+import pytest
+from window import FakeConnection, NoLogins
+
+from clash.client import render_check
+from clash.client.app import App
+from clash.client.display import Display, fit, initial_window_size, to_canvas
+from clash.client.look import LOGICAL_SIZE
+from clash.client.screens.login import LoginScreen
+from clash.client.screens.register import RegisterScreen
+
+CLIENT = Path(__file__).parent.parent / "clash"
+CANVAS = (1600, 900)
+
+
+@pytest.fixture
+def shown():
+    shown = Display("Test", CANVAS, size=(1000, 700), hidden=True, vsync=False)
+    yield shown
+    shown.close()
+
+
+# geometry
+
+
+@pytest.mark.parametrize(
+    ("window", "expected"),
+    [
+        ((1600, 900), (0, 0, 1600, 900)),
+        ((1280, 720), (0, 0, 1280, 720)),
+        ((2560, 1440), (0, 0, 2560, 1440)),
+        ((1920, 1200), (0, 60, 1920, 1080)),
+        ((2560, 900), (480, 0, 1600, 900)),
+        ((800, 800), (0, 175, 800, 450)),
+        ((1, 1), (0, 0, 1, 1)),
+    ],
+)
+def test_picture_keeps_its_proportions(window, expected):
+    assert tuple(fit(CANVAS, window)) == expected
+
+
+@pytest.mark.parametrize(
+    ("window", "point", "expected"),
+    [
+        ((1600, 900), (123, 456), (123, 456)),
+        ((800, 450), (400, 225), (800, 450)),
+        ((1920, 1200), (0, 60), (0, 0)),
+        ((1920, 1200), (960, 600), (800, 450)),
+        ((2560, 900), (480, 10), (0, 10)),
+        ((2560, 900), (100, 10), (-380, 10)),
+        ((1920, 1200), (0, 0), (0, -50)),
+        ((3200, 1800), (3199, 1799), (1599, 899)),
+    ],
+)
+def test_points_of_the_window_are_found_on_the_canvas(window, point, expected):
+    assert to_canvas(point, CANVAS, window) == expected
+
+
+@pytest.mark.parametrize("window", [(0, 0), (0, 500), (500, 0)])
+def test_minimized_window_breaks_nothing(window):
+    assert fit(CANVAS, window).width >= 1
+    assert to_canvas((5, 5), CANVAS, window)
+
+
+@pytest.mark.parametrize(
+    ("screen", "window"),
+    [
+        ((1920, 1080), (1600, 900)),
+        ((2560, 1440), (2133, 1200)),
+        ((3840, 2160), (3200, 1800)),
+        ((1920, 1200), (1600, 900)),
+        ((3440, 1440), (2133, 1200)),
+        ((1280, 720), (1066, 600)),
+        ((800, 600), (960, 540)),
+    ],
+)
+def test_first_window_fits_the_screen(screen, window):
+    assert initial_window_size(screen) == window
+
+
+# the window
+
+
+def test_canvas_is_shown_between_black_bars(shown):
+    shown.canvas.fill((200, 30, 40))
+
+    shown.draw_canvas()
+
+    assert shown.pixel((500, 350))[:3] == pytest.approx((200, 30, 40), abs=2)
+    assert shown.pixel((500, 20))[:3] == (0, 0, 0)
+
+
+def test_texture_keeps_transparency_and_can_add_light(shown):
+    half = pygame.Surface((8, 8), pygame.SRCALPHA)
+    half.fill((255, 0, 0, 128))
+    light = pygame.Surface((8, 8))
+    light.fill((0, 100, 0))
+
+    shown.clear()
+    shown.draw(shown.texture(half), center=(500, 350), size=(100, 100))
+    assert shown.pixel((500, 350))[:3] == pytest.approx((128, 0, 0), abs=2)
+    shown.draw(shown.texture(light, additive=True), center=(500, 350), size=(100, 100))
+
+    assert shown.pixel((500, 350))[:3] == pytest.approx((128, 100, 0), abs=2)
+
+
+def test_events_are_moved_onto_the_canvas(shown):
+    moved = shown.on_canvas(pygame.Event(pygame.MOUSEBUTTONDOWN, pos=(500, 350), button=3))
+    key = pygame.Event(pygame.KEYDOWN, key=pygame.K_a)
+
+    assert (moved.type, moved.pos, moved.button) == (pygame.MOUSEBUTTONDOWN, (800, 450), 3)
+    assert shown.on_canvas(key) is key
+
+
+def test_title_can_be_changed(shown):
+    shown.set_title("Clash of the Elements - Alice")
+
+    assert shown.title == "Clash of the Elements - Alice"
+
+
+def test_client_is_used_with_the_mouse_in_a_window_of_another_shape(shown, monkeypatch):
+    app = App(shown, FakeConnection, NoLogins())
+    app.connected = True
+    app.screen = None
+    app.show(LoginScreen)
+
+    def in_window(rect):
+        area = fit(LOGICAL_SIZE, (1000, 700))
+        x, y = rect.center
+        return area.left + x * area.width // 1600, area.top + y * area.height // 900
+
+    def click(position):
+        monkeypatch.setattr(pygame.mouse, "get_pos", lambda: position)
+        for event_type in (pygame.MOUSEMOTION, pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP):
+            pygame.event.post(pygame.Event(event_type, pos=position, button=1, rel=(0, 0), buttons=(0, 0, 0)))
+            app.step(0.02)
+            app.step(0.02)
+            app.draw()
+            shown.draw_canvas()
+
+    pygame.event.clear()
+    click(in_window(app.screen.username.rect))
+    pygame.event.post(pygame.Event(pygame.TEXTINPUT, text="alice"))
+    app.step(0.02)
+    assert app.screen.username.get_text() == "alice"
+
+    click(in_window(app.screen.register_button.rect))
+
+    assert isinstance(app.screen, RegisterScreen)
+    assert app.running
+
+
+def test_only_one_module_uses_the_experimental_renderer():
+    users = [path.name for path in CLIENT.rglob("*.py") if re.search(r"_sdl2", path.read_text(encoding="utf-8"))]
+
+    assert users == ["display.py"]
+
+
+def test_rendering_check_draws_everything_and_reports():
+    report = render_check.measure(size=(640, 360), frames=5, hidden=True)
+
+    assert report.frames == 5
+    assert 0 < report.median_ms <= report.slow_ms
+
+
+def test_client_starts_without_a_display_from_set_mode():
+    # in a process of its own, because the tests' display already allows converting surfaces
+    code = (
+        "import os; os.environ['SDL_VIDEODRIVER'] = 'dummy'\n"
+        "from clash.client.display import Display, initialize\n"
+        "from clash.client import drawing, look\n"
+        "initialize()\n"
+        "display = Display('Test', look.LOGICAL_SIZE, hidden=True, vsync=False)\n"
+        "display.canvas.blit(drawing.card_image(1, (181, 250)), (0, 0))\n"
+        "display.draw_canvas()\n"
+        "display.present()\n"
+        "import pygame\n"
+        "assert not [e for e in pygame.event.get() if e.type == pygame.QUIT]\n"
+        "print('started')\n"
+    )
+
+    run = subprocess.run([sys.executable, "-B", "-c", code], cwd=CLIENT.parent, capture_output=True, text=True)
+
+    assert run.stdout.splitlines()[-1:] == ["started"], run.stderr
