@@ -7,13 +7,15 @@ import random
 import secrets
 import ssl
 from collections.abc import AsyncIterator
+from http import HTTPStatus
 from pathlib import Path
 
 from websockets.asyncio.server import Server, ServerConnection, serve
 from websockets.exceptions import ConnectionClosed
+from websockets.http11 import Request, Response
 
 from clash.cards import load_cards
-from clash.protocol import ProtocolError, decode_request, encode, messages
+from clash.protocol import PROTOCOL_VERSION, VERSION_HEADER, ProtocolError, decode_request, encode, messages
 from clash.server.database import open_database
 from clash.server.game_server import GameServer, Session
 
@@ -56,12 +58,25 @@ async def run_server(
             host,
             port,
             ssl=tls,
+            process_request=_check_version,
+            process_response=_tell_version,
             max_size=MAX_REQUEST_BYTES,
             ping_interval=PING_INTERVAL,
             ping_timeout=PING_TIMEOUT,
             close_timeout=CLOSE_TIMEOUT,
         ) as server:
             yield server
+
+
+def _check_version(connection: ServerConnection, request: Request) -> Response | None:
+    if request.headers.get_all(VERSION_HEADER) == [str(PROTOCOL_VERSION)]:
+        return None
+    return connection.respond(HTTPStatus.UPGRADE_REQUIRED, "The client and the server have different versions.\n")
+
+
+def _tell_version(connection: ServerConnection, request: Request, response: Response) -> None:
+    """Also called for responses that refuse the connection."""
+    response.headers[VERSION_HEADER] = str(PROTOCOL_VERSION)
 
 
 async def _serve_client(game: GameServer, connection: ServerConnection) -> None:

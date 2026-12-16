@@ -9,7 +9,7 @@ import pygame
 import pygame_gui
 
 from clash.client import look
-from clash.client.connection import Connected, Connection, Disconnected
+from clash.client.connection import Connected, Connection, Disconnected, VersionMismatch
 from clash.client.remembered_login import LoginStore, RememberedLogin
 from clash.client.screens.base import Screen
 from clash.client.screens.lobby import LobbyScreen
@@ -24,6 +24,9 @@ from clash.protocol import messages as m
 TITLE = "Clash of the Elements"
 FRAMES_PER_SECOND = 60
 CHAT_HISTORY = 100
+UNREACHABLE = "The server can't be reached."
+UPDATE_GAME = "Update your game to play on this server."
+UPDATE_SERVER = "This server needs to be updated."
 
 logger = logging.getLogger(__name__)
 
@@ -50,6 +53,8 @@ class App:
         self.connected = False
         # why the server is about to close the connection, if it said so
         self._farewell: str | None = None
+        # why the server can't be played on, if that is known
+        self._problem: str | None = None
 
         self.screen: Screen = LoginScreen(self)
 
@@ -150,10 +155,13 @@ class App:
 
     # updates from the server
 
-    def _handle_update(self, update: m.Update | Connected | Disconnected) -> None:
+    def _handle_update(self, update: m.Update | Connected | VersionMismatch | Disconnected) -> None:
         match update:
             case Connected():
                 self.connected = True
+            case VersionMismatch(client_is_older=client_is_older):
+                self._problem = UPDATE_GAME if client_is_older else UPDATE_SERVER
+                return
             case Disconnected():
                 self._connection_lost()
                 return
@@ -201,7 +209,8 @@ class App:
         was_connected = self.connected
         self.connected = False
         if isinstance(self.screen, LoginScreen) and not was_connected:
-            self.screen.show_unreachable()
+            self.screen.show_unreachable(self._problem or UNREACHABLE)
+            self._problem = None
             return
 
         farewell = self._farewell or "The connection to the server was lost."

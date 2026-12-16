@@ -9,7 +9,7 @@ from table import ANY_DECK, CARDS
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed
 
-from clash.protocol import decode_update, encode
+from clash.protocol import PROTOCOL_VERSION, VERSION_HEADER, decode_update, encode
 from clash.protocol import messages as m
 from clash.server import accounts, deck_storage
 from clash.server.app import run_server
@@ -80,7 +80,8 @@ class RunningServer:
     @contextlib.asynccontextmanager
     async def client(self, username=None):
         """Without a username, the client is not logged in."""
-        async with connect(f"ws://127.0.0.1:{self.port}") as connection:
+        headers = {VERSION_HEADER: str(PROTOCOL_VERSION)}
+        async with connect(f"ws://127.0.0.1:{self.port}", additional_headers=headers) as connection:
             client = Client(connection)
             if username:
                 client.login_reply = await client.login(username)

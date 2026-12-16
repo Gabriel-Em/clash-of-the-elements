@@ -9,9 +9,13 @@ from pathlib import Path
 import pygame
 import pytest
 from table import CARDS
+from websockets.asyncio.server import serve
+from websockets.sync.client import connect
+from websockets.exceptions import InvalidStatus
 from window import Window
 
-from clash.client.connection import Connected, Connection, Disconnected
+from clash.client import connection as client_connection
+from clash.client.connection import Connected, Connection, Disconnected, VersionMismatch
 from clash.client.remembered_login import LoginStore
 from clash.client.screens.lobby import LobbyScreen
 from clash.client.screens.login import LoginScreen
@@ -20,6 +24,7 @@ from clash.client.screens.rejoin import RejoinScreen
 from clash.client.screens.result import ResultScreen
 from clash.client.screens.room import RoomScreen
 from clash.client.settings import load_settings
+from clash.protocol import PROTOCOL_VERSION
 from clash.server import accounts, deck_storage
 from clash.server.app import load_server_certificate, run_server
 from clash.server.create_test_accounts import create_test_accounts
@@ -434,3 +439,54 @@ def test_closing_a_connection_says_goodbye(server):
     connection.wait_until_closed()
 
     assert connection.poll() == [Connected(), Disconnected()]
+
+
+@pytest.mark.parametrize(
+    ("difference", "client_is_older", "message"),
+    [(-1, True, "Update your game to play on this server."), (1, False, "This server needs to be updated.")],
+)
+def test_other_version_is_explained(server, monkeypatch, difference, client_is_older, message):
+    monkeypatch.setattr(client_connection, "PROTOCOL_VERSION", PROTOCOL_VERSION + difference)
+    address = f"ws://127.0.0.1:{server.port}"
+    connection = Connection(address)
+    connection.wait_until_closed()
+    assert connection.poll() == [VersionMismatch(client_is_older), Disconnected()]
+
+    window = Window(lambda: Connection(address))
+    window.wait_for(lambda: window.shows(message))
+
+    assert not window.app.connected
+    assert window.button("Try again")
+
+
+@pytest.mark.parametrize("headers", [{}, {"Clash-Protocol": "newest"}, {"Clash-Protocol": "999999999999999999999"}])
+def test_client_without_the_right_version_is_turned_away(server, headers):
+    with pytest.raises(InvalidStatus) as refusal:
+        connect(f"ws://127.0.0.1:{server.port}", additional_headers=headers)
+
+    assert refusal.value.response.status_code == 426
+    assert refusal.value.response.headers["Clash-Protocol"] == str(PROTOCOL_VERSION)
+
+
+def test_server_that_does_not_tell_its_version_is_explained():
+    started = threading.Event()
+    running = {}
+
+    async def run():
+        running.update(loop=asyncio.get_running_loop(), stop=asyncio.Event())
+        async with serve(lambda connection: connection.wait_closed(), "127.0.0.1", 0) as server:
+            running["port"] = server.sockets[0].getsockname()[1]
+            started.set()
+            await running["stop"].wait()
+
+    thread = threading.Thread(target=lambda: asyncio.run(run()))
+    thread.start()
+    try:
+        assert started.wait(10)
+        connection = Connection(f"ws://127.0.0.1:{running['port']}")
+        connection.wait_until_closed()
+
+        assert connection.poll() == [VersionMismatch(client_is_older=False), Disconnected()]
+    finally:
+        running["loop"].call_soon_threadsafe(running["stop"].set)
+        thread.join(10)

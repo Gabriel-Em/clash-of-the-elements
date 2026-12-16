@@ -4,6 +4,10 @@ from clash.protocol import messages
 from clash.protocol.codec import ProtocolError, decode, encode
 
 DEFAULT_PORT = 8765
+# Increased whenever a client and a server from before and after a change can't play together: other messages, cards or
+# rules. Both sides tell theirs while connecting, in a header, so that this works whatever the messages look like.
+PROTOCOL_VERSION = 1
+VERSION_HEADER = "Clash-Protocol"
 
 
 def decode_request(text: str) -> messages.Request:
@@ -16,4 +20,13 @@ def decode_update(text: str) -> messages.Update:
     return decode(text, messages.Update)
 
 
-__all__ = ["DEFAULT_PORT", "ProtocolError", "decode_request", "decode_update", "encode", "messages"]
+__all__ = [
+    "DEFAULT_PORT",
+    "PROTOCOL_VERSION",
+    "VERSION_HEADER",
+    "ProtocolError",
+    "decode_request",
+    "decode_update",
+    "encode",
+    "messages",
+]

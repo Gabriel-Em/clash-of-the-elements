@@ -245,7 +245,7 @@ With pip, activate the environment and leave out `uv run` in all these commands.
 
 ## Playing over the internet
 
-One computer runs the server, and everybody connects to it. The server and all clients must have the same version of the game.
+One computer runs the server, and everybody connects to it. The server and all clients must have the same version of the game, and the client says which of them needs an update if they differ.
 
 #### Hosting a server
 

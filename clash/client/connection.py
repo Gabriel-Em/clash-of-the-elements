@@ -9,9 +9,10 @@ import threading
 from dataclasses import dataclass
 
 from websockets.asyncio.client import ClientConnection, connect
-from websockets.exceptions import ConnectionClosed, InvalidHandshake, InvalidURI
+from websockets.exceptions import ConnectionClosed, InvalidHandshake, InvalidStatus, InvalidURI
+from websockets.http11 import Response
 
-from clash.protocol import ProtocolError, decode_update, encode
+from clash.protocol import PROTOCOL_VERSION, VERSION_HEADER, ProtocolError, decode_update, encode
 from clash.protocol.messages import Request, Update
 
 CONNECT_TIMEOUT = 5
@@ -29,6 +30,13 @@ class Connected:
 
 
 @dataclass(frozen=True)
+class VersionMismatch:
+    """The server can't be played on with this client. Disconnected follows."""
+
+    client_is_older: bool
+
+
+@dataclass(frozen=True)
 class Disconnected:
     """The last thing a connection reports, also when it could not be made at all."""
 
@@ -40,14 +48,14 @@ class Connection:
         """For wss addresses, `tls` says which certificates to trust. By default, those the operating system trusts."""
         self._address = address
         self._tls = tls
-        self._inbox: queue.SimpleQueue[Connected | Disconnected | Update] = queue.SimpleQueue()
+        self._inbox: queue.SimpleQueue[Connected | VersionMismatch | Disconnected | Update] = queue.SimpleQueue()
         self._loop = asyncio.new_event_loop()
         # text to send; None closes the connection
         self._outbox: asyncio.Queue[str | None] = asyncio.Queue()
         self._thread = threading.Thread(target=self._run, name="connection", daemon=True)
         self._thread.start()
 
-    def poll(self) -> list[Connected | Disconnected | Update]:
+    def poll(self) -> list[Connected | VersionMismatch | Disconnected | Update]:
         """What arrived since the last call."""
         arrived = []
         with contextlib.suppress(queue.Empty):
@@ -76,6 +84,8 @@ class Connection:
                 runner.run(self._communicate())
         except (OSError, InvalidHandshake, InvalidURI) as error:
             logger.warning("Could not connect to %s: %s", self._address, error)
+            if isinstance(error, InvalidStatus) and VERSION_HEADER in error.response.headers:
+                self._report_mismatch(error.response)
         except ConnectionClosed as error:
             logger.info("Connection closed: %s", error)
         except ProtocolError:
@@ -87,11 +97,15 @@ class Connection:
         async with connect(
             self._address,
             **({"ssl": self._tls} if self._tls else {}),
+            additional_headers={VERSION_HEADER: str(PROTOCOL_VERSION)},
             open_timeout=CONNECT_TIMEOUT,
             ping_interval=PING_INTERVAL,
             ping_timeout=PING_TIMEOUT,
             close_timeout=CLOSE_TIMEOUT,
         ) as connection:
+            if connection.response.headers.get_all(VERSION_HEADER) != [str(PROTOCOL_VERSION)]:
+                self._report_mismatch(connection.response)
+                return
             self._inbox.put(Connected())
             sender = asyncio.create_task(self._send_requests(connection))
             try:
@@ -99,6 +113,12 @@ class Connection:
                     self._inbox.put(decode_update(text))
             finally:
                 sender.cancel()
+
+    def _report_mismatch(self, response: Response) -> None:
+        versions = response.headers.get_all(VERSION_HEADER)
+        # a server that doesn't tell is from before versions were checked
+        client_is_older = len(versions) == 1 and versions[0].isdecimal() and int(versions[0]) > PROTOCOL_VERSION
+        self._inbox.put(VersionMismatch(client_is_older))
 
     async def _send_requests(self, connection: ClientConnection) -> None:
         with contextlib.suppress(ConnectionClosed):

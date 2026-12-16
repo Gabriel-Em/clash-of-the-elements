@@ -90,9 +90,9 @@ class LoginScreen(Screen):
         self._set_status()
         self.focus(self.password if self.username.get_text() else self.username)
 
-    def show_unreachable(self) -> None:
+    def show_unreachable(self, reason: str) -> None:
         self._waiting = False
-        self._set_status("The server can't be reached.", "bad")
+        self._set_status(reason, "bad")
         self.retry_button.show()
 
     def _set_status(self, text: str = "", look: str = "muted") -> None:

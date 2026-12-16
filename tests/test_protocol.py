@@ -1,10 +1,15 @@
+import enum
+import hashlib
 import json
 import random
+from dataclasses import fields, is_dataclass
+from typing import get_args, get_origin, get_type_hints
 
 import pytest
 from table import ANY_DECK, CARDS, ME, OPPONENT, Table
 
-from clash.protocol import ProtocolError, decode_request, decode_update, encode
+from clash.cards.model import CARDS_FILE
+from clash.protocol import PROTOCOL_VERSION, ProtocolError, decode_request, decode_update, encode
 from clash.protocol import messages as m
 from clash.rules import Match, Phase, view_for
 
@@ -114,3 +119,30 @@ def test_view_of_a_new_match_stays_small():
     match = Match((ANY_DECK, ANY_DECK), CARDS, random.Random(1))
 
     assert len(encode(m.MatchUpdate((), view_for(match, ME)))) < 10_000
+
+
+def describe(kind, done):
+    """A text that changes when anything about the type changes that matters for messages."""
+    if get_origin(kind):
+        return f"{get_origin(kind).__name__}[{','.join(describe(part, done) for part in get_args(kind))}]"
+    if kind is ...:
+        return "..."
+    if kind.__name__ not in done:
+        if is_dataclass(kind):
+            done[kind.__name__] = ""
+            hints = get_type_hints(kind)
+            done[kind.__name__] = ",".join(f"{f.name}:{describe(hints[f.name], done)}" for f in fields(kind))
+        elif issubclass(kind, enum.Enum):
+            done[kind.__name__] = ",".join(str(member.value) for member in kind)
+    return kind.__name__
+
+
+def test_version_changes_with_the_messages_and_the_cards():
+    done = {}
+    roots = [describe(m.Request, done), describe(m.Update, done)]
+    described = json.dumps([roots, done, json.loads(CARDS_FILE.read_text(encoding="utf-8"))], sort_keys=True)
+
+    current = PROTOCOL_VERSION, hashlib.sha256(described.encode()).hexdigest()[:16]
+
+    # if this fails, increase PROTOCOL_VERSION, then put both values here
+    assert current == (1, "b33fad37f7fab631")
