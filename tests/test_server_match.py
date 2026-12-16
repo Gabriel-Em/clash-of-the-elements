@@ -53,8 +53,9 @@ async def test_opponents_hidden_cards_are_never_sent(tmp_path):
         async with server.client("alice") as alice, server.client("bobby") as bobby:
             for state in await start_match(alice, bobby):
                 view = state.view
-                hidden = view.opponent.hand + view.opponent.safeguards + view.own.safeguards
-                assert [card.card for card in hidden] == [None] * 15
+                assert (view.opponent.hand, view.opponent.hand_count) == ((), 5)
+                hidden = view.opponent.safeguards + view.own.safeguards
+                assert [card.card for card in hidden] == [None] * 10
                 assert all(card.card for card in view.own.hand)
 
 

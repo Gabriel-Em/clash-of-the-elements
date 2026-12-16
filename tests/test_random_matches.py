@@ -2,7 +2,7 @@
 
 import random
 from collections import Counter
-from dataclasses import replace
+from dataclasses import fields, is_dataclass, replace
 
 import pytest
 from table import CARDS, ME, OPPONENT
@@ -26,6 +26,27 @@ from clash.rules import (
 
 TURN_LIMIT = 200
 SHOWN_ZONES = [Zone.HAND, Zone.MANA, Zone.BATTLE, Zone.SAFEGUARDS, Zone.GRAVEYARD]
+# every number that is not listed here counts as the number of a card, so that a new field can't hide a leak
+OTHER_NUMBERS = frozenset(
+    "player turn owner active_player winner card revealed_card safeguard_number deck_count hand_count minimum maximum"
+    " attacker_power defender_power count max_power".split()
+)
+
+
+def card_numbers(value, field=None):
+    """The numbers of cards anywhere in something that is sent to a player."""
+    if field in OTHER_NUMBERS:
+        return
+    if is_dataclass(value):
+        for part in fields(value):
+            # how many safeguards an attack takes, unlike the safeguards of a side
+            if part.name != "safeguards" or type(getattr(value, part.name)) is not int:
+                yield from card_numbers(getattr(value, part.name), part.name)
+    elif isinstance(value, tuple):
+        for item in value:
+            yield from card_numbers(item)
+    elif type(value) is int:
+        yield value
 
 
 class Spectator:
@@ -38,6 +59,7 @@ class Spectator:
         self.view = view
         self.cards = {}
         self.zones = {}
+        self.hand_counts = {player: view.own.hand_count, 1 - player: view.opponent.hand_count}
         for owner, side in ((player, view.own), (1 - player, view.opponent)):
             for zone in SHOWN_ZONES:
                 self.zones[owner, zone] = [card.uid for card in getattr(side, zone)]
@@ -54,13 +76,20 @@ class Spectator:
         for event in (event.seen_by(self.player) for event in events):
             self.view = apply_event(self.view, event)
             match event:
-                case CardMoved(uid=uid, owner=owner, source=source, destination=destination, card=card):
+                case CardMoved(
+                    uid=uid, new_uid=new_uid, owner=owner, source=source, destination=destination, card=card
+                ):
+                    if source is Zone.HAND:
+                        self.hand_counts[owner] -= 1
+                    if destination is Zone.HAND:
+                        self.hand_counts[owner] += 1
                     if source is Zone.DECK:
                         self.zones[owner, source] -= 1
-                    else:
+                    elif source is not Zone.HAND or owner == self.player:
                         self.zones[owner, source].remove(uid)
-                    self.zones[owner, destination].append(uid)
-                    self.cards[uid] = card
+                    if destination is not Zone.HAND or owner == self.player:
+                        self.zones[owner, destination].append(new_uid)
+                        self.cards[new_uid] = card
                     self.engaged.discard(uid)
                     self.granted.discard(uid)
                 case CardsEngaged(uids=uids):
@@ -85,20 +114,22 @@ class Spectator:
         assert (self.decision, self.result) == (view.decision, view.result)
         for owner, side in ((self.player, view.own), (1 - self.player, view.opponent)):
             assert self.zones[owner, Zone.DECK] == side.deck_count
+            assert self.hand_counts[owner] == side.hand_count == len(match.zones[owner][Zone.HAND])
+            # the opponent's hand is only a number, even cards that were seen on their way there
+            assert owner == self.player or side.hand == ()
             for zone in SHOWN_ZONES:
                 shown = getattr(side, zone)
                 assert self.zones[owner, zone] == [card.uid for card in shown]
                 for card in shown:
                     assert (card.uid in self.engaged, card.uid in self.granted) == (card.engaged, card.mana_on_destroy)
-                    # the opponent's hand is not shown, even cards that were seen on their way there
-                    if not (zone is Zone.HAND and owner != self.player):
-                        assert self.cards[card.uid] == card.card
+                    assert self.cards[card.uid] == card.card
 
 
 def check_rules(match, owned_cards):
     for player in (ME, OPPONENT):
         instances = [(zone, card) for zone, cards in match.zones[player].items() for card in cards]
-        assert Counter((card.uid, card.card.id) for _, card in instances) == owned_cards[player]
+        assert Counter((id(card), card.card.id) for _, card in instances) == owned_cards[player]
+        assert len({card.uid for _, card in instances}) == len(instances)
         assert len(match.zones[player][Zone.SAFEGUARDS]) <= 5
         for zone, card in instances:
             assert (card.zone, card.owner) == (zone, player)
@@ -161,16 +192,17 @@ def try_illegal_commands(match, rng):
     """Whatever the player who is not to act tries, it is rejected and changes nothing."""
     before = view_for(match, ME), view_for(match, OPPONENT)
     waiting = 1 - (match.decision.player if match.decision else match.active_player)
-    uids = [rng.randint(-1, 90) for _ in range(rng.randint(0, 3))]
+    real = [card.uid for zones in match.zones for zone in zones.values() for card in zone]
+    uids = [rng.choice([-1, *real]) for _ in range(rng.randint(0, 3))]
     for command, arguments in [
         (match.next_phase, (waiting,)),
         (match.end_turn, (waiting,)),
         (match.answer, (waiting, uids)),
-        (match.play_mana, (waiting, rng.randint(1, 80))),
-        (match.play_card, (waiting, rng.randint(1, 80), uids)),
-        (match.attack_safeguards, (waiting, rng.randint(1, 80), uids)),
-        (match.attack_creature, (waiting, rng.randint(1, 80), rng.randint(1, 80))),
-        (match.attack_player, (waiting, rng.randint(1, 80))),
+        (match.play_mana, (waiting, rng.choice(real))),
+        (match.play_card, (waiting, rng.choice(real), uids)),
+        (match.attack_safeguards, (waiting, rng.choice(real), uids)),
+        (match.attack_creature, (waiting, rng.choice(real), rng.choice(real))),
+        (match.attack_player, (waiting, rng.choice(real))),
     ]:
         with pytest.raises(IllegalMove):
             command(*arguments)
@@ -183,7 +215,7 @@ def play_random_match(seed, started=lambda match: None, watch=lambda match, even
     match = Match((random_deck(rng), random_deck(rng)), CARDS, rng)
     # in some matches nobody attacks much until a deck has run out
     patient = rng.random() < 0.3
-    owned = [Counter((c.uid, c.card.id) for zone in match.zones[p].values() for c in zone) for p in (ME, OPPONENT)]
+    owned = [Counter((id(c), c.card.id) for zone in match.zones[p].values() for c in zone) for p in (ME, OPPONENT)]
     assert [sum(cards.values()) for cards in owned] == [40, 40]
     spectators = [Spectator(match, player) for player in (ME, OPPONENT)]
     started(match)
@@ -209,6 +241,22 @@ def test_random_matches_keep_every_rule():
     assert set(reasons) == {"attack", "draw"}
     assert reasons["attack"] >= 90
     assert any(not zones[Zone.DECK] for match in matches for zones in match.zones)
+
+
+def test_no_hidden_card_has_a_number_that_the_player_was_ever_sent():
+    for seed in range(60):
+        sent = {ME: set(), OPPONENT: set()}
+
+        def watch(match, events=()):
+            for player in (ME, OPPONENT):
+                for value in (*(event.seen_by(player) for event in events), view_for(match, player)):
+                    sent[player].update(card_numbers(value))
+                unknown = [(1 - player, Zone.HAND), (player, Zone.DECK), (1 - player, Zone.DECK)]
+                for owner, zone in unknown:
+                    known = sent[player] & {card.uid for card in match.zones[owner][zone]}
+                    assert not known, f"seed {seed}: player {player} can follow cards in the {zone} of player {owner}"
+
+        play_random_match(seed, started=watch, watch=watch)
 
 
 def test_matches_go_on_with_empty_decks():

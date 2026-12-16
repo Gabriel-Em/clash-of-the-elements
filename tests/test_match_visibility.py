@@ -23,9 +23,9 @@ def test_player_sees_their_own_hand_but_not_the_opponents():
     mine, theirs = view_for(table.match, ME), view_for(table.match, OPPONENT)
 
     assert [card.card for card in mine.own.hand] == [1]
-    assert [card.card for card in mine.opponent.hand] == [None, None]
+    assert (mine.opponent.hand, mine.opponent.hand_count, mine.own.hand_count) == ((), 2, 1)
     assert [card.card for card in theirs.own.hand] == [4, 24]
-    assert [card.card for card in theirs.opponent.hand] == [None]
+    assert (theirs.opponent.hand, theirs.opponent.hand_count, theirs.own.hand_count) == ((), 1, 2)
 
 
 def test_nobody_sees_safeguards_and_decks():
@@ -121,6 +121,75 @@ def test_numbers_of_cards_do_not_reveal_the_shuffled_deck():
 
     card_ids = [card_id for _, card_id in by_uid]
     assert card_ids != sorted(card_ids)
+
+
+def test_numbers_of_cards_do_not_reveal_their_places_in_the_deck():
+    deck = {card_id: 4 for card_id in range(1, 11)}
+    match = Match((deck, deck), CARDS, random.Random(3))
+
+    for zones in match.zones:
+        uids = [card.uid for card in zones[Zone.DECK]]
+        assert uids != sorted(uids)
+
+
+def test_numbers_of_cards_differ_from_match_to_match():
+    deck = {card_id: 4 for card_id in range(1, 11)}
+    first, second = (
+        {card.uid for zone in Match((deck, deck), CARDS, random.Random(seed)).zones[ME].values() for card in zone}
+        for seed in (3, 4)
+    )
+
+    assert not first & second
+
+
+def test_broken_safeguard_cannot_be_recognized_when_it_is_played_later():
+    table = Table(Phase.ATTACK, {"battle": ["Orkallion"]}, {"safeguards": ["Flux"], "hand": []})
+    safeguard = table.safeguards(1)[0]
+    table.attack_safeguards("Orkallion", 1)
+
+    [broken] = [e.seen_by(ME) for e in table.choose() if isinstance(e, CardMoved)]
+    table.match.end_turn(ME)
+    events = table.match.play_mana(OPPONENT, table.theirs("Flux", "hand"))
+    [played] = [e.seen_by(ME) for e in events if isinstance(e, CardMoved)]
+
+    assert (broken.uid, broken.new_uid) == (safeguard, None)
+    assert (played.uid, played.card) == (None, 4)
+    assert played.new_uid not in (None, safeguard)
+
+
+def test_card_returned_to_hand_cannot_be_followed_into_it():
+    table = Table(mine={"hand": ["Tsunami"]}, theirs={"battle": ["Baraq"]})
+    before = table.theirs("Baraq")
+
+    returned = [e for e in table.play("Tsunami") if isinstance(e, CardMoved)][-1]
+
+    after = table.theirs("Baraq", "hand")
+    assert after != before
+    assert (returned.seen_by(ME).uid, returned.seen_by(ME).new_uid) == (before, None)
+    assert (returned.seen_by(OPPONENT).uid, returned.seen_by(OPPONENT).new_uid) == (before, after)
+
+
+def test_drawn_card_has_a_number_only_for_its_owner():
+    table = Table(Phase.ATTACK, theirs={"deck": ["Baraq"]})
+    in_deck = table.find(OPPONENT, "Baraq", "deck").uid
+
+    [drawn] = [e for e in table.match.end_turn(ME) if isinstance(e, CardMoved)]
+
+    in_hand = table.theirs("Baraq", "hand")
+    assert in_hand != in_deck
+    assert (drawn.seen_by(ME).uid, drawn.seen_by(ME).new_uid) == (None, None)
+    assert (drawn.seen_by(OPPONENT).uid, drawn.seen_by(OPPONENT).new_uid) == (None, in_hand)
+
+
+def test_card_keeps_its_number_between_public_zones():
+    table = Table(mine={"hand": ["Black Plague"]}, theirs={"battle": ["Baraq"]})
+    before = table.theirs("Baraq")
+    table.play("Black Plague")
+
+    [destroyed] = [e for e in table.choose(before) if isinstance(e, CardMoved)]
+
+    for player in (ME, OPPONENT):
+        assert (destroyed.seen_by(player).uid, destroyed.seen_by(player).new_uid) == (before, before)
 
 
 def test_views_and_events_can_be_written_as_json():

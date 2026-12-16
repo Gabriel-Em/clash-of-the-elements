@@ -100,7 +100,8 @@ class Glide(Step):
 
     def __init__(self, after: MatchView, duration: float, text: str | None = None, moves: Sequence[CardMoved] = ()):
         super().__init__(after, duration, text)
-        self._moves = {move.uid: move for move in moves}
+        # not by uid, because cards that the player can't follow have none
+        self._moves = tuple(moves)
 
     def start(self, before: Board, after: Board) -> None:
         super().start(before, after)
@@ -108,29 +109,29 @@ class Glide(Step):
         new = {placed.view.uid: placed for placed in after.cards}
         player = self.after.player
 
-        self._motions: dict[int, tuple[_Pose, _Pose]] = {}
-        for uid in old.keys() | new.keys() | self._moves.keys():
-            move = self._moves.get(uid)
-            if move:
-                own = move.owner == player
-                start = _pose(old[uid]) if uid in old else _spot(move.source, own, move.card)
-                end = _pose(new[uid]) if uid in new else _spot(move.destination, own, move.card)
-            elif uid not in new:
+        self._travels: list[tuple[_Pose, _Pose]] = []
+        for move in self._moves:
+            own = move.owner == player
+            start = _pose(old[move.uid]) if move.uid in old else _spot(move.source, own, move.card)
+            end = _pose(new[move.new_uid]) if move.new_uid in new else _spot(move.destination, own, move.card)
+            self._travels.append((start, end))
+
+        travelling = {uid for move in self._moves for uid in (move.uid, move.new_uid)}
+        self._shifts: dict[int, tuple[_Pose, _Pose]] = {}
+        for uid in old.keys() - travelling:
+            start = _pose(old[uid])
+            if uid not in new:
                 # covered by the card that arrives, for example in a graveyard
-                start = end = _pose(old[uid])
-            elif uid in old:
-                start, end = _pose(old[uid]), _pose(new[uid])
-                if start == end:
-                    continue
-            else:
-                continue
-            self._motions[uid] = start, end
+                self._shifts[uid] = start, start
+            elif start != (end := _pose(new[uid])):
+                self._shifts[uid] = start, end
+        self._hidden = frozenset(self._shifts.keys() | (new.keys() & travelling))
 
     def draw(self, surface: pygame.Surface, progress: float, draw_board: DrawBoard) -> None:
-        draw_board(self._after, frozenset(self._motions))
+        draw_board(self._after, self._hidden)
         progress = progress * progress * (3 - 2 * progress)
         # the cards that the step is about pass over the ones that only make room
-        for _, (start, end) in sorted(self._motions.items(), key=lambda motion: motion[0] in self._moves):
+        for start, end in (*self._shifts.values(), *self._travels):
             _draw_between(surface, start, end, progress)
 
 
@@ -352,8 +353,9 @@ def deal_steps(view: MatchView) -> tuple[MatchView, list[Step]]:
             **{
                 name: replace(
                     side,
-                    deck_count=side.deck_count + len(side.safeguards[safeguards:]) + len(side.hand[hand:]),
+                    deck_count=side.deck_count + len(side.safeguards[safeguards:]) + max(0, side.hand_count - hand),
                     safeguards=side.safeguards[:safeguards],
+                    hand_count=min(side.hand_count, hand),
                     hand=side.hand[:hand],
                 )
                 for name, side in sides.items()
@@ -361,15 +363,18 @@ def deal_steps(view: MatchView) -> tuple[MatchView, list[Step]]:
         )
 
     def deal(zone: Zone, index: int, after: MatchView) -> Step:
-        moves = [
-            CardMoved(card.uid, view.player if name == "own" else 1 - view.player, Zone.DECK, zone, card.card)
-            for name, side in sides.items()
-            for card in getattr(side, zone)[index : index + 1]
-        ]
+        moves = []
+        for name, side in sides.items():
+            owner = view.player if name == "own" else 1 - view.player
+            if index < (side.hand_count if zone is Zone.HAND else len(side.safeguards)):
+                # the opponent's hand has only a count
+                card = next(iter(getattr(side, zone)[index : index + 1]), None)
+                uid, card_id = (card.uid, card.card) if card else (None, None)
+                moves.append(CardMoved(None, uid, owner, Zone.DECK, zone, card_id))
         return Glide(after, DEAL_TIME, "The cards are dealt.", moves)
 
     safeguards = max(len(side.safeguards) for side in sides.values())
-    hand = max(len(side.hand) for side in sides.values())
+    hand = max(side.hand_count for side in sides.values())
     steps = [deal(Zone.SAFEGUARDS, index, dealt(index + 1, 0)) for index in range(safeguards)]
     steps += [deal(Zone.HAND, index, dealt(safeguards, index + 1)) for index in range(hand)]
     starts = view.active_player == view.player

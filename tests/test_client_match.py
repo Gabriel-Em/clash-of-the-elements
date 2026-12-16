@@ -123,6 +123,37 @@ def test_safeguards_keep_their_places():
     assert position() == before
 
 
+@pytest.mark.parametrize("count", [6, 7, 9, 12, 20, 35])
+@pytest.mark.parametrize("player", [ME, OPPONENT])
+def test_any_number_of_safeguards_fits_and_each_can_be_clicked(count, player):
+    table = Table(mine={"safeguards": ["Flux"] * count})
+    safeguards = table.match.zones[ME][Zone.SAFEGUARDS]
+    # one that filled a gap comes last in the zone, but still lies at its number
+    safeguards.append(safeguards.pop(1))
+    board = Board(view_for(table.match, player))
+    area = (OWN_ZONES if player == ME else OPPONENT_ZONES)[Zone.SAFEGUARDS]
+    uids = {card.uid for card in safeguards}
+
+    placed = sorted((p for p in board.cards if p.view.uid in uids), key=lambda p: p.view.safeguard_number)
+
+    assert len(placed) == count
+    assert all(area.contains(card.rect) for card in placed)
+    assert all(left.rect.left < right.rect.left for left, right in zip(placed, placed[1:]))
+    for card in placed:
+        assert board.card_at((card.rect.left + 3, card.rect.centery)).view.uid == card.view.uid
+
+
+def test_sixth_safeguard_can_be_attacked_with_the_mouse():
+    table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"safeguards": ["Flux"] * 6})
+    window = MatchWindow(table)
+    window.click_card(table.mine("Zrul", "battle"))
+    window.click("Attack safeguards")
+    window.click_card(*table.safeguards(6))
+    window.click("Attack")
+
+    assert window.sent == [m.AttackSafeguards(table.mine("Zrul", "battle"), tuple(table.safeguards(6)))]
+
+
 def test_top_card_is_found_where_cards_overlap():
     table = Table(mine={"hand": ["Flux"] * 20})
     board = Board(view_for(table.match, ME))

@@ -13,6 +13,11 @@ from clash.cards import Effect, Zone
 PUBLIC_ZONES = frozenset({Zone.MANA, Zone.BATTLE, Zone.GRAVEYARD})
 
 
+def can_follow(zone: Zone, owner: int, player: int) -> bool:
+    """Whether the player can tell the cards in this zone apart, which doesn't mean knowing what they are."""
+    return zone is not Zone.DECK and (zone is not Zone.HAND or player == owner)
+
+
 class Phase(StrEnum):
     MANA = "mana"
     SUMMON = "summon"
@@ -95,21 +100,33 @@ class PhaseChanged(Event):
 
 @dataclass(frozen=True)
 class CardMoved(Event):
-    """The card is now the last one in its new zone, ready, without granted abilities and without a safeguard number."""
+    """The card is now the last one in its new zone, ready and without granted abilities.
 
-    uid: int
+    Each uid is None when the player can't follow the card in that zone, so that the two can't be linked.
+    """
+
+    # before the move
+    uid: int | None
+    # after the move
+    new_uid: int | None
     owner: int
     source: Zone
     destination: Zone
     # None when the player cannot see which card it is
     card: int | None
     summoning_sick: bool = False
+    # its place, if it has become a safeguard
+    safeguard_number: int | None = None
 
     def seen_by(self, player: int) -> Self:
         zones = {self.source, self.destination}
-        if zones & PUBLIC_ZONES or (player == self.owner and Zone.HAND in zones):
-            return self
-        return replace(self, card=None)
+        sees_card = zones & PUBLIC_ZONES or (player == self.owner and Zone.HAND in zones)
+        return replace(
+            self,
+            uid=self.uid if can_follow(self.source, self.owner, player) else None,
+            new_uid=self.new_uid if can_follow(self.destination, self.owner, player) else None,
+            card=self.card if sees_card else None,
+        )
 
 
 @dataclass(frozen=True)

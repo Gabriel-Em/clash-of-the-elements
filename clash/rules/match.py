@@ -13,6 +13,7 @@ from dataclasses import dataclass
 
 from clash.cards import Ability, Action, Card, CardType, Effect, Side, Trigger, Zone
 from clash.rules.events import (
+    PUBLIC_ZONES,
     AttackDeclared,
     AttackTarget,
     BattleFought,
@@ -35,6 +36,8 @@ from clash.rules.events import (
 
 STARTING_SAFEGUARDS = 5
 STARTING_HAND = 5
+# small enough for every JSON reader, large enough that uids can't be guessed
+UID_BITS = 53
 
 
 class IllegalMove(Exception):
@@ -45,6 +48,7 @@ class IllegalMove(Exception):
 class CardInstance:
     """One physical card in a match."""
 
+    # changes whenever the card moves into a hidden zone, so that it can't be followed into or through it
     uid: int
     card: Card
     owner: int
@@ -53,7 +57,7 @@ class CardInstance:
     summoning_sick: bool = False
     # goes to its owner's mana zone instead of the graveyard when destroyed
     mana_on_destroy: bool = False
-    # its place among the five safeguards, which stays the same when others are broken
+    # its place among the safeguards, which stays the same when others are broken
     safeguard_number: int | None = None
 
     @property
@@ -104,7 +108,12 @@ class Match:
         rng: random.Random,
         first_player: int | None = None,
     ):
-        """The decks must be valid and complete. Without a first player, one is chosen at random."""
+        """The decks must be valid and complete. Without a first player, one is chosen at random.
+
+        For players who could cheat, the rng must be unpredictable: it shuffles and makes the uids.
+        """
+        self._rng = rng
+        self._used_uids: set[int] = set()
         self.turn = 1
         self.phase = Phase.MANA
         self.active_player = rng.randrange(2) if first_player is None else first_player
@@ -115,14 +124,13 @@ class Match:
         self._flow: Flow | None = None
         self._events: list[Event] = []
 
-        uid = 1
-        for player, deck in enumerate(decks):
-            shuffled = [cards[card_id] for card_id, copies in deck.items() for _ in range(copies)]
+        shuffled_decks = [[cards[card_id] for card_id, copies in deck.items() for _ in range(copies)] for deck in decks]
+        for shuffled in shuffled_decks:
             rng.shuffle(shuffled)
-            # numbered after shuffling, so that a uid says nothing about the card
+        # after all the shuffling, so that the deal of a seed doesn't depend on how uids are made
+        for player, shuffled in enumerate(shuffled_decks):
             for card in shuffled:
-                self.zones[player][Zone.DECK].append(CardInstance(uid, card, player, Zone.DECK))
-                uid += 1
+                self.zones[player][Zone.DECK].append(CardInstance(self._new_uid(), card, player, Zone.DECK))
             self._deal(player)
 
     def _deal(self, player: int) -> None:
@@ -332,21 +340,37 @@ class Match:
     # basic changes
 
     def _move(self, instance: CardInstance, destination: Zone) -> None:
-        source = instance.zone
+        source, old_uid = instance.zone, instance.uid
         self.zones[instance.owner][source].remove(instance)
+        number = self._free_safeguard_number(instance.owner) if destination is Zone.SAFEGUARDS else None
         self.zones[instance.owner][destination].append(instance)
         instance.zone = destination
+        if destination not in PUBLIC_ZONES:
+            instance.uid = self._new_uid()
         instance.engaged = False
         instance.summoning_sick = (
             destination is Zone.BATTLE and instance.is_creature and not instance.has(Ability.ATTACKS_WHEN_SUMMONED)
         )
         instance.mana_on_destroy = False
-        instance.safeguard_number = None
+        instance.safeguard_number = number
         self._events.append(
             CardMoved(
-                instance.uid, instance.owner, source, destination, instance.card.id, instance.summoning_sick
+                old_uid, instance.uid, instance.owner, source, destination, instance.card.id, instance.summoning_sick,
+                number,
             )
         )
+
+    def _free_safeguard_number(self, player: int) -> int:
+        """The lowest number that none of the player's safeguards has."""
+        taken = {card.safeguard_number for card in self.zones[player][Zone.SAFEGUARDS]}
+        return next(number for number in range(1, len(taken) + 2) if number not in taken)
+
+    def _new_uid(self) -> int:
+        """A random number that no card has had in this match."""
+        while (uid := self._rng.getrandbits(UID_BITS)) in self._used_uids:
+            pass
+        self._used_uids.add(uid)
+        return uid
 
     def _engage(self, instances: Iterable[CardInstance]) -> None:
         instances = list(instances)

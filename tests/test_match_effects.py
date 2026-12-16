@@ -1,8 +1,11 @@
-import pytest
-from table import ME, OPPONENT, Table, engaged
+from dataclasses import replace
 
-from clash.cards import Zone
-from clash.rules import DecisionKind, IllegalMove, Phase
+import pytest
+from table import BY_NAME, ME, OPPONENT, Table, engaged
+
+from clash.cards import Action, Effect, Side, Trigger, Zone
+from clash.client.match_events import apply_event, describe_event
+from clash.rules import CardMoved, DecisionKind, IllegalMove, Phase, view_for
 
 
 def board(hand, mine=(), theirs=(), **my_zones):
@@ -68,6 +71,81 @@ def test_creature_above_the_power_limit_is_not_valid():
 def test_answer_without_a_pending_choice_is_rejected():
     with pytest.raises(IllegalMove):
         Table().match.answer(ME, [])
+
+
+# adding safeguards
+
+
+def fortifier(safeguards, deck, broken=()):
+    """A table where the spell in hand turns the whole deck into safeguards."""
+    table = Table(mine={"hand": ["Tsunami"], "safeguards": ["Hulor"] * safeguards, "deck": ["Flux"] * deck})
+    effect = Effect(
+        Trigger.PLAY, Action.MOVE, count=None, side=Side.OWN, zone=Zone.DECK, destination=Zone.SAFEGUARDS
+    )
+    table.find(ME, "Tsunami", "hand").card = replace(BY_NAME["Tsunami"], effects=(effect,))
+    mine = table.match.zones[ME][Zone.SAFEGUARDS]
+    mine[:] = [card for card in mine if card.safeguard_number not in broken]
+    return table
+
+
+@pytest.mark.parametrize(
+    ("safeguards", "broken", "deck", "numbers"),
+    [
+        (5, (), 1, [1, 2, 3, 4, 5, 6]),
+        (5, (), 4, [1, 2, 3, 4, 5, 6, 7, 8, 9]),
+        (5, (), 30, list(range(1, 36))),
+        (0, (), 1, [1]),
+        (5, (2, 4), 1, [1, 3, 5, 2]),
+        (5, (2, 4), 3, [1, 3, 5, 2, 4, 6]),
+        (7, (6,), 1, [1, 2, 3, 4, 5, 7, 6]),
+    ],
+)
+def test_added_safeguards_take_the_lowest_free_numbers(safeguards, broken, deck, numbers):
+    table = fortifier(safeguards, deck, broken)
+
+    table.play("Tsunami")
+
+    assert [card.safeguard_number for card in table.match.zones[ME][Zone.SAFEGUARDS]] == numbers
+
+
+@pytest.mark.parametrize("player", [ME, OPPONENT])
+def test_added_safeguard_is_hidden_but_both_players_can_follow_its_place(player):
+    table = fortifier(5, 1)
+    before = view_for(table.match, player)
+    in_deck = table.find(ME, "Flux", "deck").uid
+
+    events = [event.seen_by(player) for event in table.play("Tsunami")]
+
+    [added] = [e for e in events if isinstance(e, CardMoved) and e.destination is Zone.SAFEGUARDS]
+    assert (added.uid, added.card, added.safeguard_number) == (None, None, 6)
+    assert added.new_uid not in (None, in_deck)
+    shown = before
+    for event in events:
+        shown = apply_event(shown, event)
+    after = view_for(table.match, player)
+    assert replace(shown, actions=after.actions) == after
+    expected = "You add a card to your safeguards." if player == ME else "Your opponent adds a card to their safeguards."
+    assert describe_event(added, before, {}) == expected
+
+
+def test_sixth_safeguard_has_to_be_broken_before_the_player_can_be_attacked():
+    table = fortifier(5, 1)
+    table.play("Tsunami")
+    table.match.next_phase(ME)
+    table.match.end_turn(ME)
+    attackers = [table._instance(OPPONENT, Zone.BATTLE, "Orkallion", None) for _ in range(7)]
+    table.match.zones[OPPONENT][Zone.BATTLE] += attackers
+    table.match.next_phase(OPPONENT)
+    table.match.next_phase(OPPONENT)
+
+    for number, attacker in zip((1, 2, 3, 4, 5, 6), attackers):
+        with pytest.raises(IllegalMove):
+            table.match.attack_player(OPPONENT, attacker.uid)
+        table.match.attack_safeguards(OPPONENT, attacker.uid, table.safeguards(number, player=ME))
+        table.choose()
+    table.match.attack_player(OPPONENT, attackers[6].uid)
+
+    assert table.match.result.winner == OPPONENT
 
 
 # single cards

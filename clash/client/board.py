@@ -11,6 +11,7 @@ from clash.client.drawing import card_image, draw_glow, draw_panel, draw_text
 from clash.client.look import GOLD, LOGICAL_SIZE, MUTED_TEXT, TEXT
 from clash.client.match_controls import MatchControls
 from clash.rules import CardView, MatchView, SideView
+from clash.rules.match import STARTING_SAFEGUARDS
 
 LEFT, WIDTH = 324, 992
 
@@ -105,8 +106,11 @@ def _place(cards: Iterable[CardView], area: pygame.Rect, size: tuple[int, int], 
 
 
 def _place_safeguards(cards: Iterable[CardView], area: pygame.Rect) -> list[PlacedCard]:
-    """Every safeguard keeps its place when others are broken."""
-    places = spread(area.inflate(-24, 0), [SMALL_CARD] * 5, 48, centered=True)
+    """Each lies at the place of its number. There are places for at least as many as a match starts with."""
+    # by number and not by age, so that none is completely covered where they overlap
+    cards = sorted(cards, key=lambda card: card.safeguard_number)
+    count = max([STARTING_SAFEGUARDS, *(card.safeguard_number for card in cards)])
+    places = spread(area.inflate(-24, 0), [SMALL_CARD] * count, 48, centered=True)
     return [PlacedCard(card, places[card.safeguard_number - 1], SMALL_CARD) for card in cards]
 
 

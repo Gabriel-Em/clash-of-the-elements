@@ -21,6 +21,8 @@ class CardView:
 @dataclass(frozen=True)
 class SideView:
     deck_count: int
+    hand_count: int
+    # empty for the opponent: numbered cards would show when each card that is played came into the hand
     hand: tuple[CardView, ...]
     mana: tuple[CardView, ...]
     battle: tuple[CardView, ...]
@@ -65,7 +67,8 @@ def _side(match: Match, owner: int, own: bool) -> SideView:
 
     return SideView(
         deck_count=len(zones[Zone.DECK]),
-        hand=show(Zone.HAND),
+        hand_count=len(zones[Zone.HAND]),
+        hand=show(Zone.HAND) if own else (),
         mana=show(Zone.MANA),
         battle=show(Zone.BATTLE),
         safeguards=show(Zone.SAFEGUARDS),

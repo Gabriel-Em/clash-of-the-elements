@@ -118,7 +118,7 @@ def test_hidden_cards_stay_hidden_while_they_move():
     while stage.is_busy:
         step = stage._steps[0]
         if isinstance(step, Glide):
-            poses += [pose for uid in step._moves for pose in step._motions[uid]]
+            poses += [pose for motion in step._travels for pose in motion]
         stage.advance(step.duration)
 
     assert len(poses) == 2
@@ -137,8 +137,23 @@ def test_card_turns_over_when_it_is_drawn_or_played_from_a_hidden_hand():
         stage.add(step for step in steps_for(view, seen(events, player), CARDS) if isinstance(step, Glide))
         while stage.is_busy and not getattr(stage._steps[0], "_moves", None):
             stage.advance(stage._steps[0].duration)
-        (start, end) = next(iter(stage._steps[0]._motions[uid] for uid in stage._steps[0]._moves))
+        start, end = stage._steps[0]._travels[0]
         assert (start.card, end.card) == (None, expected)
+
+
+def test_cards_without_numbers_each_have_their_own_animation():
+    table = Table(mine={"hand": ["Tsunami"]}, theirs={"battle": ["Zrul", "Flux", "June"]})
+    before = view_for(table.match, ME)
+    stage = Stage(before)
+    stage.add(steps_for(before, seen(table.play("Tsunami"), ME), CARDS))
+
+    while len(stage._steps) > 1:
+        stage.advance(stage._steps[0].duration)
+
+    travels = stage._steps[0]._travels
+    assert [start.card for start, _ in travels] == [21, 4, 24]
+    assert [end.card for _, end in travels] == [None, None, None]
+    assert len({tuple(start.center) for start, _ in travels}) == 3
 
 
 # the stage
@@ -193,9 +208,10 @@ def test_cards_are_dealt_until_the_match_looks_as_the_server_says(player):
 
     assert (start.own.deck_count, start.opponent.deck_count) == (40, 40)
     assert (start.own.hand, start.own.safeguards) == ((), ())
+    assert (start.own.hand_count, start.opponent.hand_count) == (0, 0)
     assert steps[-1].after == final
     assert all(
-        side.deck_count + len(side.hand) + len(side.safeguards) == 40
+        side.deck_count + side.hand_count + len(side.safeguards) == 40
         for step in steps
         for side in (step.after.own, step.after.opponent)
     )

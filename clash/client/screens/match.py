@@ -318,7 +318,7 @@ def _draw_info(surface: pygame.Surface, rect: pygame.Rect, nickname: str, side: 
     draw_panel(surface, rect)
     draw_text(surface, nickname, (rect.left + 12, rect.top + 20), 18, GOLD, bold=True)
     counts = {
-        Zone.HAND: len(side.hand),
+        Zone.HAND: side.hand_count,
         Zone.MANA: len(side.mana),
         Zone.GRAVEYARD: len(side.graveyard),
         Zone.DECK: side.deck_count,
