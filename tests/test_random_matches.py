@@ -263,12 +263,17 @@ def test_matches_go_on_with_empty_decks():
     decks = list(load_premade_decks(CARDS).values())
     match = Match((decks[0], decks[1]), CARDS, random.Random(5))
 
-    # nobody plays anything, so both decks run out after 30 draws each
-    for _ in range(70):
+    def pass_turn():
         match.next_phase(match.active_player)
         match.next_phase(match.active_player)
         match.end_turn(match.active_player)
 
+    # nobody plays anything, so both decks are empty from turn 61 on
+    for _ in range(69):
+        pass_turn()
+
     for player in (ME, OPPONENT):
         assert (len(match.zones[player][Zone.DECK]), len(match.zones[player][Zone.HAND])) == (0, 35)
     assert match.result is None
+    pass_turn()
+    assert match.result.reason == "draw"

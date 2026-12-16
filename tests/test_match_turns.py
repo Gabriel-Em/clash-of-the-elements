@@ -1,9 +1,10 @@
 import random
+from dataclasses import replace
 
 import pytest
-from table import ANY_DECK, CARDS, ME, OPPONENT, Table, engaged, sick
+from table import ANY_DECK, BY_NAME, CARDS, ME, OPPONENT, Table, engaged, sick
 
-from clash.cards import Zone
+from clash.cards import Action, Effect, Side, Trigger, Zone
 from clash.rules import IllegalMove, Match, Phase
 
 
@@ -319,42 +320,148 @@ def last_cards(mine=None, theirs=None, phase=Phase.MANA):
     return Table(phase, {"deck": []} | (mine or {}), {"deck": []} | (theirs or {}))
 
 
-def test_match_that_nobody_can_win_any_more_is_a_draw():
-    table = last_cards(
-        {"hand": ["Tsunami"], "battle": ["Hulor"]}, {"hand": ["Hulor"], "battle": ["Jugguro, The Protector"]}
-    )
+def pass_turns(match, turns):
+    """Nobody does anything. Returns what happened at the end of the last turn."""
+    events = []
+    for _ in range(turns):
+        assert match.result is None
+        while match.phase is not Phase.ATTACK:
+            match.next_phase(match.active_player)
+        events = match.end_turn(match.active_player)
+    return events
 
-    table.match.next_phase(ME)
 
-    assert (table.match.result.winner, table.match.result.reason) == (None, "draw")
+def assert_draw_after_exactly(match, turns):
+    pass_turns(match, turns - 1)
+    assert match.result is None
+    pass_turns(match, 1)
+    assert (match.result.winner, match.result.reason) == (None, "draw")
 
 
-def test_draw_as_soon_as_the_last_attacker_is_gone():
-    table = last_cards({"battle": ["Zrul"]}, {"battle": [engaged("Jugguro, The Protector")]}, Phase.ATTACK)
+def test_ten_turns_without_progress_and_without_decks_are_a_draw():
+    assert_draw_after_exactly(last_cards().match, 10)
 
-    table.attack_creature("Zrul", "Jugguro, The Protector")
 
-    assert table.match.result.reason == "draw"
+def test_no_turn_starts_after_a_draw():
+    match = last_cards().match
+
+    events = pass_turns(match, 10)
+
+    assert [type(event).__name__ for event in events] == ["GameOver"]
+    assert match.turn == 10
 
 
 @pytest.mark.parametrize(
-    "remaining",
+    "cards",
     [
+        {},
         {"battle": ["Ejzif"]},
         {"battle": [sick("Ejzif")]},
+        {"battle": ["Hulor"]},
         {"hand": ["Ejzif"]},
-        {"hand": ["Cataclysm"]},  # can return a creature from the mana zone to its owner's hand
-        {"deck": ["Hulor"]},
+        {"hand": ["Hulor"]},
+        {"hand": ["Cataclysm"]},
     ],
-    ids=["attacker", "attacker with summoning sickness", "attacker in hand", "Cataclysm", "card in deck"],
+    ids=["nothing", "attacker", "sick attacker", "no attacker", "attacker in hand", "Defender in hand", "Cataclysm"],
 )
 @pytest.mark.parametrize("owner", [ME, OPPONENT])
-def test_match_goes_on_while_someone_could_still_win(remaining, owner):
-    table = last_cards(*((remaining, None) if owner == ME else (None, remaining)))
+def test_draw_does_not_depend_on_who_could_still_attack(cards, owner):
+    table = last_cards(*((cards, None) if owner == ME else (None, cards)))
 
+    assert_draw_after_exactly(table.match, 10)
+
+
+# counted from the start of turn 1, which is ME's; the players draw at the start of their own turns
+@pytest.mark.parametrize(("mine", "theirs", "turns"), [(0, 1, 11), (0, 3, 15), (1, 0, 12), (2, 2, 14)])
+def test_turns_count_only_once_both_decks_are_empty(mine, theirs, turns):
+    table = Table(Phase.MANA, {"deck": ["Hulor"] * mine}, {"deck": ["Hulor"] * theirs})
+
+    assert_draw_after_exactly(table.match, turns)
+
+
+def test_battle_starts_the_count_again():
+    table = last_cards({"battle": ["Zrul"]}, {"battle": ["Hulor"]})
+    pass_turns(table.match, 8)
+    table.match.next_phase(ME)
+    table.match.next_phase(ME)
+    table.attack_safeguards("Zrul", 1)
+    table.choose(table.theirs("Hulor"))
+
+    table.match.end_turn(ME)
+
+    assert_draw_after_exactly(table.match, 10)
+
+
+@pytest.mark.parametrize(
+    ("attacker", "safeguard", "play"),
+    [("Zrul", "Flux", False), ("Eliondrox", "Flux", False), ("Zrul", "Decadence of Life", True)],
+    ids=["to hand", "crushed", "played for free"],
+)
+def test_safeguard_leaving_starts_the_count_again(attacker, safeguard, play):
+    table = last_cards({"battle": [attacker]}, {"safeguards": [safeguard]})
+    pass_turns(table.match, 8)
+    table.match.next_phase(ME)
+    table.match.next_phase(ME)
+    table.attack_safeguards(attacker, 1)
+    if table.match.decision:
+        table.choose(*(table.match.decision.options if play else ()))
+    if table.match.decision:
+        table.choose(table.mine(attacker, "battle"))
+
+    table.match.end_turn(ME)
+
+    assert_draw_after_exactly(table.match, 10)
+
+
+def test_safeguard_removed_by_an_effect_starts_the_count_again():
+    table = last_cards({"hand": ["Tsunami"]}, {"safeguards": ["Flux"]})
+    effect = Effect(
+        Trigger.PLAY, Action.MOVE, count=None, side=Side.OPPONENT, zone=Zone.SAFEGUARDS, destination=Zone.GRAVEYARD
+    )
+    table.find(ME, "Tsunami", "hand").card = replace(BY_NAME["Tsunami"], effects=(effect,))
+    pass_turns(table.match, 8)
+    table.match.next_phase(ME)
+    table.play("Tsunami")
     table.match.next_phase(ME)
 
-    assert table.match.result is None
+    table.match.end_turn(ME)
+
+    assert_draw_after_exactly(table.match, 10)
+
+
+def test_playing_cards_does_not_start_the_count_again():
+    table = last_cards({"hand": ["Zrul", "Flux"]})
+    pass_turns(table.match, 8)
+    table.match.play_mana(ME, table.mine("Flux", "hand"))
+    table.play("Zrul")
+    table.match.next_phase(ME)
+    table.match.end_turn(ME)
+
+    assert_draw_after_exactly(table.match, 1)
+
+
+def test_attack_without_a_battle_does_not_start_the_count_again():
+    table = last_cards({"battle": ["Baraq"]}, {"battle": ["Ejzif"]})
+    pass_turns(table.match, 8)
+    table.find(OPPONENT, "Ejzif", "battle").engaged = True
+    table.match.next_phase(ME)
+    table.match.next_phase(ME)
+    table.attack_creature("Baraq", "Ejzif")
+    table.choose(table.theirs("Ejzif", "battle"))
+    table.match.end_turn(ME)
+
+    assert_draw_after_exactly(table.match, 1)
+
+
+def test_match_can_still_be_won_in_the_tenth_turn():
+    table = last_cards(theirs={"battle": ["Flux"]}, mine={"safeguards": []})
+    pass_turns(table.match, 9)
+    table.match.next_phase(OPPONENT)
+    table.match.next_phase(OPPONENT)
+
+    table.match.attack_player(OPPONENT, table.theirs("Flux", "battle"))
+
+    assert (table.match.result.winner, table.match.result.reason) == (OPPONENT, "attack")
 
 
 def test_winning_attack_is_not_a_draw():

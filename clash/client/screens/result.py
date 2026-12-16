@@ -20,7 +20,7 @@ EXPLANATIONS = {
     (m.Outcome.DEFEAT, EndReason.ATTACK): "Your opponent's attack got through to you.",
     (m.Outcome.DEFEAT, EndReason.SURRENDER): "You surrendered.",
     (m.Outcome.DEFEAT, EndReason.DISCONNECT): "You did not come back in time.",
-    (m.Outcome.DRAW, EndReason.DRAW): "Neither player could win any more.",
+    (m.Outcome.DRAW, EndReason.DRAW): "The decks were empty and 10 turns passed without a battle or a lost safeguard.",
     (m.Outcome.ABANDONED, None): "Both players left.",
 }
 

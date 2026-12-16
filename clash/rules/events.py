@@ -35,7 +35,7 @@ class EndReason(StrEnum):
     SURRENDER = "surrender"
     # a player disconnected and did not come back in time
     DISCONNECT = "disconnect"
-    # nobody could win any more
+    # both decks were empty and too many turns passed without a battle or a safeguard leaving
     DRAW = "draw"
 
 

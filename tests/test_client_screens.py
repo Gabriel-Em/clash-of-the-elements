@@ -433,7 +433,7 @@ def test_countdown_never_goes_below_zero():
         (m.Outcome.DEFEAT, EndReason.ATTACK, "DEFEAT", "Your opponent's attack got through"),
         (m.Outcome.DEFEAT, EndReason.SURRENDER, "DEFEAT", "You surrendered"),
         (m.Outcome.DEFEAT, EndReason.DISCONNECT, "DEFEAT", "You did not come back"),
-        (m.Outcome.DRAW, EndReason.DRAW, "DRAW", "Neither player could win"),
+        (m.Outcome.DRAW, EndReason.DRAW, "DRAW", "10 turns passed without a battle"),
         (m.Outcome.ABANDONED, None, "MATCH ABANDONED", "Both players left"),
     ],
 )

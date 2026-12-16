@@ -18,7 +18,7 @@ The 26 cards, their artwork, the turn structure and the layout of the board come
 - **Cards do what they say.** Effects follow the card texts, so "creature" never includes spells. Effects that have a valid card must be used.
 - **Choices are made on the board**, by clicking highlighted cards, instead of in separate windows.
 - **Disconnecting doesn't break a match.** It pauses, and the player has 3 minutes to come back.
-- **An empty deck no longer crashes the game**, and a match that nobody can win ends in a draw.
+- **An empty deck no longer crashes the game**, and a match that gets stuck without cards to draw ends in a draw.
 - **Rooms** have their own screen with deck choice and chat, which continues during the match.
 - **New interface and animations**, drawn in code. Only the card images are reused.
 - **Safer accounts and connections**: salted password hashes, a "Remember me" that doesn't store the password, and optional encryption for playing over the internet.
@@ -182,7 +182,7 @@ You win when:
 
 Running out of cards in your deck doesn't make you lose. Anything that would make you draw is skipped, and the match goes on.
 
-The match is a **draw** when nobody can win any more: both decks are empty, and neither player has a creature left that could attack safeguards or the opponent. A draw doesn't count as a win or a loss.
+The match is a **draw** when both decks are empty and **10 turns in a row** (5 for each player) pass without a battle or a safeguard leaving. Any battle and any safeguard that leaves starts the count again. A draw doesn't count as a win or a loss.
 
 ### Disconnecting
 

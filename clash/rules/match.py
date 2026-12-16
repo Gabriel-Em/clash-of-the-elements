@@ -36,6 +36,9 @@ from clash.rules.events import (
 
 STARTING_SAFEGUARDS = 5
 STARTING_HAND = 5
+# with both decks empty, this many turns in a row without progress are a draw; only public facts count, because a rule
+# that looked at hands would tell each player about the other's
+TURNS_UNTIL_DRAW = 10
 # small enough for every JSON reader, large enough that uids can't be guessed
 UID_BITS = 53
 
@@ -66,11 +69,6 @@ class CardInstance:
 
     def has(self, ability: Ability) -> bool:
         return ability in self.card.abilities
-
-    @property
-    def can_attack_player(self) -> bool:
-        """Whether its card ever allows it to attack safeguards and players."""
-        return self.is_creature and not self.card.abilities & {Ability.CANNOT_ATTACK, Ability.ONLY_ATTACKS_CREATURES}
 
 
 @dataclass(frozen=True)
@@ -123,6 +121,10 @@ class Match:
 
         self._flow: Flow | None = None
         self._events: list[Event] = []
+        # a battle, or a safeguard leaving
+        self._progress_this_turn = False
+        # in a row, with both decks empty
+        self._turns_without_progress = 0
 
         shuffled_decks = [[cards[card_id] for card_id, copies in deck.items() for _ in range(copies)] for deck in decks]
         for shuffled in shuffled_decks:
@@ -210,7 +212,17 @@ class Match:
             for instance in list(self.zones[owner][Zone.BATTLE]):
                 if not instance.is_creature:
                     self._move(instance, Zone.GRAVEYARD)
-        self._start_turn(1 - player)
+
+        if self._progress_this_turn or any(zones[Zone.DECK] for zones in self.zones):
+            self._turns_without_progress = 0
+        else:
+            self._turns_without_progress += 1
+        self._progress_this_turn = False
+
+        if self._turns_without_progress >= TURNS_UNTIL_DRAW:
+            self._finish(None, EndReason.DRAW)
+        else:
+            self._start_turn(1 - player)
         return self._complete()
 
     def play_card(self, player: int, uid: int, mana: Sequence[int]) -> list[Event]:
@@ -319,28 +331,16 @@ class Match:
             self._events.append(DecisionNeeded(self.decision))
 
     def _complete(self) -> list[Event]:
-        """Ends a command: checks for a draw and returns what happened."""
-        if not self.result and not self.decision and not self._can_be_won():
-            self._finish(None, EndReason.DRAW)
+        """Ends a command: returns what happened."""
         events, self._events = self._events, []
         return events
-
-    def _can_be_won(self) -> bool:
-        """Whether a creature that can attack safeguards and players is left, or could still appear."""
-        for zones in self.zones:
-            if zones[Zone.DECK] or any(card.can_attack_player for card in zones[Zone.BATTLE] + zones[Zone.HAND]):
-                return True
-            # Cataclysm can bring a creature back from the mana zone
-            if any(
-                effect.zone in (Zone.MANA, Zone.GRAVEYARD) for card in zones[Zone.HAND] for effect in card.card.effects
-            ):
-                return True
-        return False
 
     # basic changes
 
     def _move(self, instance: CardInstance, destination: Zone) -> None:
         source, old_uid = instance.zone, instance.uid
+        if source is Zone.SAFEGUARDS:
+            self._progress_this_turn = True
         self.zones[instance.owner][source].remove(instance)
         number = self._free_safeguard_number(instance.owner) if destination is Zone.SAFEGUARDS else None
         self.zones[instance.owner][destination].append(instance)
@@ -514,6 +514,7 @@ class Match:
         attacker_power = attacker.card.power + attacker.card.attack_bonus
         defender_power = defender.card.power
         self._events.append(BattleFought(attacker.uid, defender.uid, attacker_power, defender_power))
+        self._progress_this_turn = True
 
         both = attacker.has(Ability.DESTROYS_BOTH_IN_BATTLE) or defender.has(Ability.DESTROYS_BOTH_IN_BATTLE)
         if both or attacker_power >= defender_power:

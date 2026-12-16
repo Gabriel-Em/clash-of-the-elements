@@ -309,7 +309,7 @@ async def test_player_can_disconnect_repeatedly(tmp_path):
 
 @run_async
 async def test_draw_is_reported_and_not_recorded():
-    # a draw needs a long match, so this one is changed from the inside: both players are left without any cards to use
+    # a draw needs a long match, so this one is changed from the inside: both decks are empty from the start
     with contextlib.closing(open_database(":memory:", CARDS)) as db:
         game = GameServer(db, CARDS, random.Random(1), reconnect_seconds=60)
         inboxes, sessions = ([], []), []
@@ -328,9 +328,12 @@ async def test_draw_is_reported_and_not_recorded():
         match = alice.match.match
         for zones in match.zones:
             zones[Zone.DECK].clear()
-            zones[Zone.HAND].clear()
 
-        await game.handle(sessions[match.active_player], m.NextPhase())
+        for _ in range(10):
+            assert not match.result
+            player = sessions[match.active_player]
+            for request in (m.NextPhase(), m.NextPhase(), m.EndTurn()):
+                await game.handle(player, request)
 
         for number, inbox in enumerate(inboxes):
             assert m.MatchEnded(m.Outcome.DRAW, EndReason.DRAW) in inbox
