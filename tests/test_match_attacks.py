@@ -1,7 +1,7 @@
 import pytest
-from table import ME, OPPONENT, Table, engaged, sick
+from table import ME, OPPONENT, Table, card, engaged, sick
 
-from clash.rules import AttackTarget, DecisionKind, IllegalMove, Phase
+from clash.rules import AttackTarget, BattleFought, DecisionKind, IllegalMove, Phase
 
 
 def attack_table(mine, theirs=(), **their_zones):
@@ -188,11 +188,9 @@ def test_safeguard_active_card_can_be_played_for_free():
 
     assert table.names(ME, "battle") == ["Orkallion"]
     assert "Flux" in table.names(ME, "mana")
-    assert table.names(OPPONENT, "battle") == ["Decadence of Life"]
-    assert table.match.actions(ME).end_turn
-
-    table.match.end_turn(ME)
+    assert table.names(OPPONENT, "battle") == []
     assert table.names(OPPONENT, "graveyard") == ["Decadence of Life"]
+    assert table.match.actions(ME).end_turn
 
 
 def test_safeguard_active_card_can_be_taken_to_hand():
@@ -423,3 +421,134 @@ def test_flux_does_not_return_after_blocking_or_being_attacked():
     table.attack_creature("Zrul", "Flux")
 
     assert table.names(OPPONENT, "battle") == ["Flux"]
+
+
+# winning battles
+
+DRAW_ON_WIN = [{"trigger": "wins_battle", "action": "draw", "count": 1}]
+
+
+def victor(name, power, **entry):
+    return card(name, power=power, effects=DRAW_ON_WIN, **entry)
+
+
+def hand_sizes(table):
+    return len(table.names(ME, "hand")), len(table.names(OPPONENT, "hand"))
+
+
+def test_attacker_that_destroys_the_creature_it_attacks_wins_the_battle():
+    table = attack_table([victor("Champion", 4000)], [engaged("Zrul")])
+
+    table.attack_creature("Champion", "Zrul")
+
+    assert hand_sizes(table) == (1, 0)
+
+
+def test_creature_that_survives_an_attack_on_it_wins_the_battle():
+    table = attack_table(["Qroax"], [engaged(victor("Rampart", 5000))])
+
+    table.attack_creature("Qroax", "Rampart")
+
+    assert hand_sizes(table) == (0, 1)
+
+
+def test_blocker_that_destroys_the_attacker_wins_the_battle():
+    table = attack_table(["Zrul"], [victor("Sentinel", 5000, abilities=["defender"])])
+    table.attack_safeguards("Zrul", 1)
+
+    table.choose(table.theirs("Sentinel"))
+
+    assert hand_sizes(table) == (0, 1)
+
+
+@pytest.mark.parametrize(
+    ("champion", "target"),
+    [
+        (victor("Champion", 3000), engaged("Zrul")),  # a tie destroys both
+        (victor("Champion", 9000), engaged("Araneidae")),  # Bane destroys both
+        (victor("Champion", 9000, abilities=["bane"]), engaged("Zrul")),
+    ],
+)
+def test_battle_without_a_survivor_has_no_winner(champion, target):
+    table = attack_table([champion], [target])
+
+    table.attack_creature("Champion", target[0])
+
+    assert hand_sizes(table) == (0, 0)
+
+
+def test_breaking_a_safeguard_is_not_winning_a_battle():
+    table = attack_table([victor("Champion", 4000)])
+
+    table.attack_safeguards("Champion", 1)
+    table.choose()
+
+    assert hand_sizes(table) == (0, 1)
+
+
+# interrupted attacks
+
+SELF_DESTRUCTING = card(
+    "Self-Destructing", power=1000,
+    effects=[{"trigger": "attack", "action": "destroy", "count": "all", "side": "both", "zone": "battle", "creatures_only": True, "max_power": 1000}],
+)
+
+
+def test_attack_ends_when_the_attacker_leaves_during_its_own_attack():
+    table = attack_table([SELF_DESTRUCTING], [engaged("Zrul")])
+
+    events = table.attack_creature("Self-Destructing", "Zrul")
+
+    assert not [event for event in events if isinstance(event, BattleFought)]
+    assert survivors(table) == ([], ["Zrul"])
+
+
+def test_attack_on_safeguards_ends_when_the_attacker_leaves_during_its_own_attack():
+    table = attack_table([SELF_DESTRUCTING])
+
+    table.attack_safeguards("Self-Destructing", 1)
+
+    assert table.match.decision is None
+    assert len(table.names(OPPONENT, "safeguards")) == 5
+
+
+def test_creature_that_leaves_and_comes_back_during_an_attack_on_it_is_no_longer_attacked():
+    # destroyed by the attacker's trigger, then brought back by its own
+    phoenix = card(
+        "Phoenix", power=1000,
+        effects=[{"trigger": "destroyed", "action": "move", "count": 1, "side": "own", "zone": "graveyard", "destination": "battle", "creatures_only": True}],
+    )
+    table = attack_table(["Baraq"], [engaged(phoenix)])
+    table.attack_creature("Baraq", "Phoenix")
+    table.choose(table.theirs("Phoenix"))
+
+    events = table.choose(table.theirs("Phoenix"))
+
+    assert not [event for event in events if isinstance(event, BattleFought)]
+    assert survivors(table) == (["Baraq"], ["Phoenix"])
+
+
+def test_one_of_two_attacked_safeguards_that_leaves_during_the_attack_leaves_the_other_to_break():
+    thief = card(
+        "Thief", power=5000, abilities=["double_breaker"],
+        effects=[{"trigger": "attack", "action": "move", "count": 1, "side": "opponent", "zone": "safeguards", "destination": "graveyard"}],
+    )
+    table = attack_table([thief])
+    first, second = table.safeguards(1, 2)
+    table.match.attack_safeguards(ME, table.mine("Thief"), [first, second])
+    table.choose(first)
+
+    assert table.match.decision.kind is DecisionKind.REVEAL_SAFEGUARD
+    assert table.match.decision.source == second
+    table.choose()
+    assert len(table.names(OPPONENT, "safeguards")) == 3
+
+
+def test_rebound_creature_that_left_and_came_back_during_its_attack_stays():
+    bouncer = card("Bouncer", power=4000, abilities=["rebound"])
+    table = attack_table([bouncer], [engaged("Zrul")])
+    bouncer_instance = table.find(ME, "Bouncer")
+
+    table.attack_creature("Bouncer", "Zrul")
+
+    assert bouncer_instance.zone == "hand"

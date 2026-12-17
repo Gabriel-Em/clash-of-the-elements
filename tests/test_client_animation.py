@@ -81,8 +81,8 @@ def test_creatures_that_return_together_move_together():
 
     steps = [step for step in steps_for(before, table.play("Tsunami"), CARDS) if isinstance(step, Glide)]
 
-    # paying with five mana, playing the card, and one step for all three creatures
-    assert len(steps) == 7
+    # paying with five mana, playing the card, one step for all three creatures, and the spell leaving
+    assert len(steps) == 8
     assert len(steps[6]._moves) == 3
 
 
@@ -150,7 +150,8 @@ def test_cards_without_numbers_each_have_their_own_animation():
     stage = Stage(before)
     stage.add(steps_for(before, seen(table.play("Tsunami"), ME), CARDS))
 
-    while len(stage._steps) > 1:
+    # up to the step of the creatures, which the spell leaving follows
+    while len(stage._steps) > 2:
         stage.advance(stage._steps[0].duration)
 
     travels = stage._steps[0]._travels
@@ -389,16 +390,18 @@ def test_open_graveyard_follows_the_animation():
     window.wait(10)
     window.frames()
 
-    assert len(window.screen._graveyards.cards) == 2
+    # the destroyed creature and the spell that destroyed it
+    assert len(window.screen._graveyards.cards) == 3
 
 
 def test_open_graveyard_changes_before_the_last_step():
-    table = Table(Phase.ATTACK, {"battle": ["Tsunami"], "graveyard": ["Flux"]})
+    table = Table(Phase.ATTACK, {"battle": ["Flux"], "graveyard": ["Hulor"]}, {"battle": [engaged("Zrul")]})
     window = AnimatedWindow(table)
     window.click_at(OWN_ZONES[Zone.GRAVEYARD].center)
 
-    window.happens(table.match.end_turn(ME))
-    window.wait(0.6)
+    # the destroyed creature reaches the graveyard while Flux is still on its way back to the hand
+    window.happens(table.attack_creature("Flux", "Zrul"))
+    window.wait(3.1)
 
     assert window.stage.is_busy
     assert len(window.screen._graveyards.cards) == 2

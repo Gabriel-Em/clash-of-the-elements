@@ -71,6 +71,10 @@ class Trigger(StrEnum):
     PLAY = "play"
     # the creature attacks; resolves before the opponent can block
     ATTACK = "attack"
+    # the creature is destroyed, also when it goes to the mana zone instead of the graveyard
+    DESTROYED = "destroyed"
+    # the creature survived a battle that destroyed the other creature
+    WINS_BATTLE = "wins_battle"
 
 
 class Action(StrEnum):

@@ -1,11 +1,11 @@
 from dataclasses import replace
 
 import pytest
-from table import BY_NAME, ME, OPPONENT, Table, engaged
+from table import BY_NAME, ME, OPPONENT, Table, card, engaged
 
 from clash.cards import Action, Effect, Side, Trigger, Zone
 from clash.client.match_events import apply_event, describe_event
-from clash.rules import CardMoved, DecisionKind, IllegalMove, Phase, view_for
+from clash.rules import CardMoved, DecisionKind, GameOver, IllegalMove, Phase, view_for
 
 
 def board(hand, mine=(), theirs=(), **my_zones):
@@ -55,7 +55,8 @@ def test_card_is_played_without_a_choice_when_there_is_no_valid_card(card):
     table.play(card)
 
     assert table.match.decision is None
-    assert table.names(ME, "battle") == [card]
+    # a spell leaves as soon as it has resolved
+    assert table.names(ME, "battle" if BY_NAME[card].power else "graveyard") == [card]
     assert table.match.actions(ME).next_phase
 
 
@@ -520,5 +521,78 @@ def test_tsunami_returns_every_opposing_creature_but_no_spells():
 
     assert table.names(OPPONENT, "hand") == ["Zrul", "Rockoz"]
     assert table.names(OPPONENT, "battle") == ["Decadence of Life"]
-    assert table.names(ME, "battle") == ["Flux", "Tsunami"]
+    assert table.names(ME, "battle") == ["Flux"]
+    assert table.names(ME, "graveyard") == ["Tsunami"]
     assert not any(card.engaged for card in table.match.zones[OPPONENT][Zone.HAND])
+
+
+# destroyed together, and what happens then
+
+DRAW_WHEN_DESTROYED = card("Grave Imp", power=1000, effects=[{"trigger": "destroyed", "action": "draw", "count": 1}])
+DESTROY_WHEN_DESTROYED = card(
+    "Spite Imp", power=1000,
+    effects=[{"trigger": "destroyed", "action": "destroy", "count": 1, "side": "opponent", "zone": "battle", "creatures_only": True}],
+)
+CIRCUIT_IMP = card("Circuit Imp", power=1000, abilities=["circuit"], effects=[{"trigger": "destroyed", "action": "draw", "count": 1}])
+
+
+def moves(events, source, destination):
+    return [event for event in events if isinstance(event, CardMoved) and (event.source, event.destination) == (source, destination)]
+
+
+def test_creatures_destroyed_together_all_leave_before_any_of_their_triggers():
+    table = board("June", mine=[DRAW_WHEN_DESTROYED, DRAW_WHEN_DESTROYED], theirs=[DRAW_WHEN_DESTROYED])
+
+    events = table.play("June")
+
+    left = [index for index, event in enumerate(events) if event in moves(events, "battle", "graveyard")]
+    drawn = [index for index, event in enumerate(events) if event in moves(events, "deck", "hand")]
+    assert len(left) == 3 and len(drawn) == 3
+    assert max(left) < min(drawn)
+
+
+def test_triggers_of_cards_destroyed_together_resolve_for_the_active_player_first_and_from_left_to_right():
+    table = board("June", mine=[DESTROY_WHEN_DESTROYED, DRAW_WHEN_DESTROYED], theirs=[DRAW_WHEN_DESTROYED, "Baraq"])
+
+    events = table.play("June")
+
+    # the left one's choice comes first, so neither draw has happened yet
+    assert table.match.decision.source == table.mine("Spite Imp", "graveyard")
+    assert moves(events, "deck", "hand") == []
+    events = table.choose(table.theirs("Baraq"))
+    assert [event.owner for event in moves(events, "deck", "hand")] == [ME, OPPONENT]
+
+
+def test_trigger_of_a_circuit_creature_checks_circuit_just_before_it_leaves():
+    together = board("June", mine=[CIRCUIT_IMP, CIRCUIT_IMP])
+    alone = board("June", mine=[CIRCUIT_IMP])
+
+    assert len(moves(together.play("June"), "deck", "hand")) == 2
+    assert moves(alone.play("June"), "deck", "hand") == []
+
+
+def test_creature_that_goes_to_mana_instead_of_the_graveyard_still_counts_as_destroyed():
+    table = board("Gulgurd", mine=[(DRAW_WHEN_DESTROYED, {"mana_on_destroy": True})])
+
+    events = table.play("Gulgurd")
+
+    assert "Grave Imp" in table.names(ME, "mana")
+    assert len(moves(events, "deck", "hand")) == 1
+
+
+def test_spell_goes_to_the_graveyard_as_soon_as_it_has_resolved():
+    table = board("Black Plague", theirs=["Zrul"])
+    table.play("Black Plague")
+
+    table.choose(table.theirs("Zrul"))
+
+    assert table.names(ME, "battle") == []
+    assert table.names(ME, "graveyard") == ["Black Plague"]
+
+
+def test_spell_without_a_target_still_goes_to_the_graveyard():
+    table = board("Tsunami")
+
+    table.play("Tsunami")
+
+    assert table.names(ME, "graveyard") == ["Tsunami"]

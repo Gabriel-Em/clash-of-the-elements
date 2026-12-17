@@ -72,6 +72,8 @@ class CardInstance:
     safeguard_number: int | None = None
     # until the end of the turn or until it leaves the battle zone
     modifiers: list[Modifier] = field(default_factory=list)
+    # grows with every move, so that a card that leaves and comes back counts as another object
+    object_number: int = 0
 
     @property
     def is_creature(self) -> bool:
@@ -99,6 +101,16 @@ class Actions:
     attacks: tuple[Attack, ...] = ()
     next_phase: bool = False
     end_turn: bool = False
+
+
+@dataclass(frozen=True)
+class _Pending:
+    """A triggered effect that waits until the step that caused it is over."""
+
+    source: CardInstance
+    effect: Effect
+    # in its owner's battle zone, when it triggered
+    position: int
 
 
 # a command that can pause for decisions: yields a Decision, receives the chosen cards
@@ -131,6 +143,7 @@ class Match:
         # while an attack goes on, for Bloodthirst and Fortify
         self._attacker: CardInstance | None = None
         self._blocker: CardInstance | None = None
+        self._pending: list[_Pending] = []
         self._decisions_made = 0
         # a battle, or a safeguard leaving
         self._progress_this_turn = False
@@ -256,9 +269,7 @@ class Match:
 
     def _end_turn(self, player: int) -> None:
         for owner in (player, 1 - player):
-            for instance in list(self.zones[owner][Zone.BATTLE]):
-                if not instance.is_creature:
-                    self._move(instance, Zone.GRAVEYARD)
+            for instance in self.zones[owner][Zone.BATTLE]:
                 instance.modifiers = []
 
         if self._progress_this_turn or any(zones[Zone.DECK] for zones in self.zones):
@@ -332,6 +343,7 @@ class Match:
         self._flow = None
         self.decision = None
         self._attacker = self._blocker = None
+        self._pending = []
         self._finish(1 - player, EndReason.SURRENDER)
         return self._complete()
 
@@ -436,6 +448,7 @@ class Match:
         number = self._free_safeguard_number(instance.owner) if destination is Zone.SAFEGUARDS else None
         self.zones[instance.owner][destination].append(instance)
         instance.zone = destination
+        instance.object_number += 1
         if destination not in PUBLIC_ZONES:
             instance.uid = self._new_uid()
         instance.engaged = False
@@ -472,8 +485,29 @@ class Match:
             instance.engaged = True
         self._events.append(CardsEngaged(_uids(instances)))
 
-    def _destroy(self, instance: CardInstance) -> None:
-        self._move(instance, Zone.MANA if instance.mana_on_destroy else Zone.GRAVEYARD)
+    def _destroy(self, instances: Sequence[CardInstance]) -> None:
+        """Cards destroyed together leave together. Their triggers wait until the current step is over."""
+        # whether a Circuit card's trigger works is decided just before it leaves, with the others still there
+        for instance in instances:
+            if self._works(instance):
+                position = self.zones[instance.owner][Zone.BATTLE].index(instance)
+                self._queue(instance, Trigger.DESTROYED, position)
+        for instance in instances:
+            self._move(instance, Zone.MANA if instance.mana_on_destroy else Zone.GRAVEYARD)
+
+    def _queue(self, source: CardInstance, trigger: Trigger, position: int) -> None:
+        for effect in source.card.effects:
+            if effect.trigger is trigger:
+                self._pending.append(_Pending(source, effect, position))
+
+    def _resolve_pending(self) -> Flow:
+        """The active player's triggers first, each player's from left to right. What one causes comes right after it."""
+        while self._pending:
+            batch = sorted(self._pending, key=lambda pending: (pending.source.owner != self.active_player, pending.position))
+            self._pending = []
+            for pending in batch:
+                yield from self._resolve(pending.effect, pending.source)
+                yield from self._resolve_pending()
 
     def _draw(self, player: int) -> None:
         deck = self.zones[player][Zone.DECK]
@@ -506,10 +540,17 @@ class Match:
     # cards entering the battle zone, and effects
 
     def _enter_battle(self, instance: CardInstance) -> Flow:
+        """Paid for, played for free from a safeguard, or put there by an effect. A spell leaves once it has resolved."""
         self._move(instance, Zone.BATTLE)
         yield from self._trigger(instance, Trigger.PLAY)
+        if not instance.is_creature and instance.zone is Zone.BATTLE:
+            self._move(instance, Zone.GRAVEYARD)
+        yield from self._resolve_pending()
 
     def _trigger(self, source: CardInstance, trigger: Trigger) -> Flow:
+        """A Circuit card's trigger checks whether it works when it happens."""
+        if not self._works(source):
+            return
         for effect in source.card.effects:
             if effect.trigger is trigger:
                 yield from self._resolve(effect, source)
@@ -534,8 +575,7 @@ class Match:
 
         match effect.action:
             case Action.DESTROY:
-                for target in targets:
-                    self._destroy(target)
+                self._destroy(targets)
             case Action.MOVE:
                 for target in targets:
                     if effect.destination is Zone.BATTLE:
@@ -579,27 +619,38 @@ class Match:
         self._events.append(AttackDeclared(attacker.uid, target, _uids(targets)))
         self._attacker = attacker
         self._engage([attacker])
+        attacking = attacker.object_number
+        attacked = [(instance, instance.object_number) for instance in targets]
         yield from self._trigger(attacker, Trigger.ATTACK)
+        yield from self._resolve_pending()
 
-        # the attack ends if the attacker's own effect removed the creature it was attacking
-        if target is not AttackTarget.CREATURE or targets[0].zone is Zone.BATTLE:
-            blocker = yield from self._ask_for_blocker(attacker, target, targets)
+        # whatever left meanwhile, even if it came back, is out of the attack
+        zone = Zone.SAFEGUARDS if target is AttackTarget.SAFEGUARDS else Zone.BATTLE
+        remaining = [instance for instance, number in attacked if (instance.zone, instance.object_number) == (zone, number)]
+        defender_unprotected = not self.zones[1 - attacker.owner][Zone.SAFEGUARDS]
+        if self._still(attacker, attacking) and (remaining if targets else defender_unprotected):
+            blocker = yield from self._ask_for_blocker(attacker, target, remaining)
             if blocker:
                 self._events.append(Blocked(attacker.uid, blocker.uid))
                 self._blocker = blocker
                 self._engage([blocker])
                 self._battle(attacker, blocker)
             elif target is AttackTarget.CREATURE:
-                self._battle(attacker, targets[0])
+                self._battle(attacker, remaining[0])
             elif target is AttackTarget.SAFEGUARDS:
-                yield from self._break_safeguards(attacker, targets)
+                yield from self._break_safeguards(attacker, remaining)
             else:
                 self._finish(attacker.owner, EndReason.ATTACK)
                 return
+            yield from self._resolve_pending()
 
-        if Ability.REBOUND in self.abilities(attacker) and attacker.zone is Zone.BATTLE:
+        if Ability.REBOUND in self.abilities(attacker) and self._still(attacker, attacking):
             self._move(attacker, Zone.HAND)
         self._attacker = self._blocker = None
+
+    def _still(self, instance: CardInstance, object_number: int) -> bool:
+        """Whether the creature is still in the battle zone without having left it since."""
+        return instance.zone is Zone.BATTLE and instance.object_number == object_number
 
     def _ask_for_blocker(
         self, attacker: CardInstance, target: AttackTarget, targets: list[CardInstance]
@@ -632,10 +683,16 @@ class Match:
         self._progress_this_turn = True
 
         both = Ability.BANE in self.abilities(attacker) or Ability.BANE in self.abilities(defender)
-        if both or attacker_power >= defender_power:
-            self._destroy(defender)
-        if both or defender_power >= attacker_power:
-            self._destroy(attacker)
+        destroyed = [
+            instance
+            for instance, loses in ((defender, attacker_power >= defender_power), (attacker, defender_power >= attacker_power))
+            if both or loses
+        ]
+        self._destroy(destroyed)
+        if len(destroyed) == 1:
+            winner = attacker if destroyed[0] is defender else defender
+            if self._works(winner):
+                self._queue(winner, Trigger.WINS_BATTLE, self.zones[winner.owner][Zone.BATTLE].index(winner))
 
     def _break_safeguards(self, attacker: CardInstance, safeguards: list[CardInstance]) -> Flow:
         if Ability.CRUSH in self.abilities(attacker):
@@ -651,6 +708,8 @@ class Match:
             )
 
         for safeguard in safeguards:
+            if safeguard.zone is not Zone.SAFEGUARDS:
+                continue
             # asked for every card, so that the attacker can't tell which ones have Safeguard Active
             options = (safeguard.uid,) if Ability.SAFEGUARD_ACTIVE in safeguard.card.abilities else ()
             play = yield Decision(

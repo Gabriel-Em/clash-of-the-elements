@@ -75,7 +75,7 @@ def test_both_players_see_a_card_returning_from_a_public_zone():
 
     events = table.play("Tsunami")
 
-    expected = [(Zone.HAND, Zone.BATTLE, 26), (Zone.BATTLE, Zone.HAND, 1)]
+    expected = [(Zone.HAND, Zone.BATTLE, 26), (Zone.BATTLE, Zone.HAND, 1), (Zone.BATTLE, Zone.GRAVEYARD, 26)]
     assert moves(events, ME) == moves(events, OPPONENT) == expected
 
 
@@ -161,7 +161,7 @@ def test_card_returned_to_hand_cannot_be_followed_into_it():
     table = Table(mine={"hand": ["Tsunami"]}, theirs={"battle": ["Baraq"]})
     before = table.theirs("Baraq")
 
-    returned = [e for e in table.play("Tsunami") if isinstance(e, CardMoved)][-1]
+    [returned] = [e for e in table.play("Tsunami") if isinstance(e, CardMoved) and e.owner == OPPONENT]
 
     after = table.theirs("Baraq", "hand")
     assert after != before
@@ -186,7 +186,7 @@ def test_card_keeps_its_number_between_public_zones():
     before = table.theirs("Baraq")
     table.play("Black Plague")
 
-    [destroyed] = [e for e in table.choose(before) if isinstance(e, CardMoved)]
+    [destroyed] = [e for e in table.choose(before) if isinstance(e, CardMoved) and e.owner == OPPONENT]
 
     for player in (ME, OPPONENT):
         assert (destroyed.seen_by(player).uid, destroyed.seen_by(player).new_uid) == (before, before)

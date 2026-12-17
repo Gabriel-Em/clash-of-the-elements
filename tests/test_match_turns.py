@@ -152,19 +152,6 @@ def test_start_of_turn_readies_only_the_new_active_players_cards():
     assert table.find(ME, "Volta").engaged
 
 
-def test_spells_of_both_players_leave_the_battle_zone_when_the_turn_ends():
-    table = Table(
-        Phase.ATTACK, {"battle": ["Tsunami", "Flux", "Cataclysm"]}, {"battle": ["Decadence of Life", "Baraq"]}
-    )
-
-    table.match.end_turn(ME)
-
-    assert table.names(ME, "battle") == ["Flux"]
-    assert table.names(ME, "graveyard") == ["Tsunami", "Cataclysm"]
-    assert table.names(OPPONENT, "battle") == ["Baraq"]
-    assert table.names(OPPONENT, "graveyard") == ["Decadence of Life"]
-
-
 def test_empty_deck_skips_the_draw_and_the_match_goes_on():
     table = Table(Phase.ATTACK, theirs={"deck": [], "hand": ["Flux"]})
 
@@ -477,14 +464,6 @@ def test_turn_that_runs_out_ends_without_doing_anything(phase):
     assert (table.names(ME, "hand"), table.names(ME, "battle")) == (["Jollish"], ["Zrul"])
     assert table.names(OPPONENT, "hand") == ["Flux"]
     assert len(table.names(OPPONENT, "safeguards")) == 5
-
-
-def test_spells_still_leave_when_a_turn_runs_out():
-    table = Table(Phase.SUMMON, {"battle": ["Tsunami"]})
-
-    table.match.time_out(ME)
-
-    assert table.names(ME, "graveyard") == ["Tsunami"]
 
 
 def test_timeouts_count_towards_a_draw():
