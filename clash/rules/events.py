@@ -53,6 +53,18 @@ class DecisionKind(StrEnum):
 
 
 @dataclass(frozen=True)
+class Forecast:
+    """What a battle would do, before any triggered effect: against an attacked creature, or with a blocker."""
+
+    # the attacked creature, or the blocker
+    creature: int
+    attacker_power: int
+    defender_power: int
+    attacker_destroyed: bool
+    defender_destroyed: bool
+
+
+@dataclass(frozen=True)
 class Decision:
     """A choice that a player has to make before the match can go on."""
 
@@ -69,6 +81,8 @@ class Decision:
     attacked: tuple[int, ...] = ()
     # what the options are, when they lie face down: the cards found by a search
     cards: tuple[int, ...] = ()
+    # for blocking, what each blocker's battle would do
+    forecasts: tuple[Forecast, ...] = ()
     # counts the decisions of the match, so that an answer can't be taken for the answer to another one
     number: int = 0
 

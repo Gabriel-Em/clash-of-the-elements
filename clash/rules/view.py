@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 
-from clash.cards import Zone
+from clash.cards import Ability, Zone
 from clash.rules.events import PUBLIC_ZONES, Decision, Phase, Result
 from clash.rules.match import Actions, CardInstance, Match
 
@@ -17,6 +17,32 @@ class CardView:
     summoning_sick: bool
     mana_on_destroy: bool
     safeguard_number: int | None
+
+
+@dataclass(frozen=True)
+class Bonus:
+    """Power that a creature has beyond what is printed."""
+
+    # the uid of the card that gives it
+    source: int
+    amount: int
+    # from an effect; otherwise from an aura, for as long as its card stays
+    until_end_of_turn: bool
+
+
+@dataclass(frozen=True)
+class CardState:
+    """What auras and effects make of a card now. The client follows the board with events, but never works this out:
+    it comes with every view."""
+
+    uid: int
+    # None for spells
+    power: int | None
+    abilities: tuple[Ability, ...]
+    bloodthirst: int
+    bonuses: tuple[Bonus, ...]
+    cannot_block: bool
+    cost: int
 
 
 @dataclass(frozen=True)
@@ -43,6 +69,8 @@ class MatchView:
     decision: Decision | None
     actions: Actions
     result: Result | None
+    # of the creatures in both battle zones, and of the cards in the player's own hand
+    states: tuple[CardState, ...] = ()
 
 
 def view_for(match: Match, player: int) -> MatchView:
@@ -56,6 +84,23 @@ def view_for(match: Match, player: int) -> MatchView:
         decision=match.decision.seen_by(player) if match.decision else None,
         actions=match.actions(player),
         result=match.result,
+        states=tuple(
+            _state(match, instance)
+            for instance in (*match.zones[player][Zone.HAND], *match.zones[player][Zone.BATTLE], *match.zones[1 - player][Zone.BATTLE])
+        ),
+    )
+
+
+def _state(match: Match, instance: CardInstance) -> CardState:
+    creature = instance.is_creature
+    return CardState(
+        uid=instance.uid,
+        power=match.power(instance) if creature else None,
+        abilities=tuple(sorted(match.abilities(instance))),
+        bloodthirst=match.bloodthirst(instance),
+        bonuses=tuple(Bonus(*bonus) for bonus in match.bonuses(instance)),
+        cannot_block=any(modifier.prevents_blocking for modifier in instance.modifiers),
+        cost=match.cost(instance),
     )
 
 

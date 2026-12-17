@@ -564,3 +564,14 @@ def test_attack_on_the_player_ends_when_they_gained_a_safeguard_meanwhile():
     assert table.match.result is None
     assert table.names(OPPONENT, "safeguards") == ["Hulor"]
     assert table.match.actions(ME).end_turn
+
+
+def test_attacker_readied_after_its_attack_can_attack_again():
+    duelist = card("Duelist", power=3500, effects=[{"trigger": "wins_battle", "action": "ready", "count": 1, "itself": True}])
+    table = attack_table([duelist], [engaged("Zrul"), engaged("Qroax")])
+
+    table.attack_creature("Duelist", "Zrul")
+
+    assert not table.find(ME, "Duelist").engaged
+    table.attack_creature("Duelist", "Qroax")
+    assert table.names(OPPONENT, "graveyard") == ["Zrul", "Qroax"]

@@ -124,7 +124,7 @@ def test_added_safeguard_is_hidden_but_both_players_can_follow_its_place(player)
     for event in events:
         shown = apply_event(shown, event)
     after = view_for(table.match, player)
-    assert replace(shown, actions=after.actions) == after
+    assert replace(shown, actions=after.actions, states=after.states) == after
     expected = "You add a card to your safeguards." if player == ME else "Your opponent adds a card to their safeguards."
     assert describe_event(added, before, {}) == expected
 
@@ -857,7 +857,7 @@ def follow(table, player, play):
         texts.append(describe_event(event, shown, {card.id: card for card in (*BY_NAME.values(), WAKER, SONAR, SEEKER)}))
         shown = apply_event(shown, event)
     after = view_for(table.match, player)
-    assert replace(shown, actions=after.actions, decision=after.decision) == after
+    assert replace(shown, actions=after.actions, decision=after.decision, states=after.states) == after
     return [text for text in texts if text]
 
 
@@ -897,3 +897,13 @@ def test_search_and_shuffle_are_followed_by_both_players(player):
     reveal = "You reveal Tsunami." if player == ME else "Your opponent reveals Tsunami."
     shuffle = "You shuffle your deck." if player == ME else "Your opponent shuffles their deck."
     assert reveal in texts and shuffle in texts
+
+
+@pytest.mark.parametrize(("partner", "drawn"), [((), 0), ((CIRCUIT_IMP,), 1)])
+def test_summon_trigger_of_a_circuit_creature_checks_circuit_when_it_is_summoned(partner, drawn):
+    lens = card("Lens", element="Water", power=2000, abilities=["circuit"], effects=[{"trigger": "play", "action": "draw", "count": 1}])
+    table = board(lens, mine=list(partner))
+
+    table.play("Lens")
+
+    assert len(table.names(ME, "hand")) == drawn

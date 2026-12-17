@@ -28,6 +28,7 @@ from clash.rules.events import (
     EndReason,
     EngagedByEffect,
     Event,
+    Forecast,
     GameOver,
     LookedAt,
     ManaOnDestroyGranted,
@@ -59,6 +60,8 @@ class IllegalMove(Exception):
 class Modifier:
     """What an effect changed about a creature until the end of the turn."""
 
+    # the uid of the card whose effect it is
+    source: int
     power: int = 0
     prevents_blocking: bool = False
 
@@ -97,6 +100,16 @@ class Attack:
     # how many safeguards it has to choose; 0 if it cannot attack them
     safeguards: int
     player: bool
+    # for each creature that can be attacked
+    forecasts: tuple[Forecast, ...] = ()
+
+
+@dataclass(frozen=True)
+class Refusal:
+    """Why one of the player's cards can't be used now."""
+
+    uid: int
+    reason: str
 
 
 @dataclass(frozen=True)
@@ -109,6 +122,14 @@ class Actions:
     attacks: tuple[Attack, ...] = ()
     next_phase: bool = False
     end_turn: bool = False
+    # cards in hand that can't be played and creatures that can't attack, in this phase
+    reasons: tuple[Refusal, ...] = ()
+    # playable cards with an effect that would find nothing to choose
+    without_targets: tuple[int, ...] = ()
+    # what the next phase would allow, for a move that goes on to it: cards to play after the mana phase, attacks
+    # after the summon phase
+    next_play: tuple[int, ...] = ()
+    next_attacks: tuple[Attack, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -186,18 +207,63 @@ class Match:
             return Actions()
 
         zones = self.zones[player]
+        mana = [card for card in zones[Zone.MANA] if not card.engaged]
+        playable, unplayable = self._playable(player, mana)
+        attacks = tuple(attack for attack in map(self._possible_attack, zones[Zone.BATTLE]) if attack)
         if self.phase is Phase.MANA:
-            return Actions(play_as_mana=_uids(zones[Zone.HAND]), next_phase=True)
+            return Actions(play_as_mana=_uids(zones[Zone.HAND]), next_phase=True, next_play=_uids(playable))
         if self.phase is Phase.SUMMON:
-            mana = [card for card in zones[Zone.MANA] if not card.engaged]
-            elements = {card.card.element for card in mana}
             return Actions(
-                play=_uids(c for c in zones[Zone.HAND] if self.cost(c) <= len(mana) and c.card.element in elements),
+                play=_uids(playable),
                 ready_mana=_uids(mana),
                 next_phase=True,
+                reasons=unplayable,
+                without_targets=_uids(card for card in playable if self._lacks_targets(card)),
+                next_attacks=attacks,
             )
-        attacks = tuple(attack for attack in map(self._possible_attack, zones[Zone.BATTLE]) if attack)
-        return Actions(attacks=attacks, end_turn=not self._reckless_attackers(player))
+        return Actions(attacks=attacks, end_turn=not self._reckless_attackers(player), reasons=self._idle(player))
+
+    def _playable(self, player: int, mana: list[CardInstance]) -> tuple[list[CardInstance], tuple[Refusal, ...]]:
+        elements = {card.card.element for card in mana}
+        playable, refusals = [], []
+        for card in self.zones[player][Zone.HAND]:
+            if self.cost(card) > len(mana):
+                refusals.append(Refusal(card.uid, f"Needs {self.cost(card)} mana"))
+            elif card.card.element not in elements:
+                refusals.append(Refusal(card.uid, f"Needs {card.card.element} mana"))
+            else:
+                playable.append(card)
+        return playable, tuple(refusals)
+
+    def _idle(self, player: int) -> tuple[Refusal, ...]:
+        """Why each creature that can't attack can't."""
+        refusals = []
+        for card in self.zones[player][Zone.BATTLE]:
+            abilities = self.abilities(card)
+            if not card.is_creature or self._possible_attack(card):
+                continue
+            if Ability.CANNOT_ATTACK in abilities:
+                reason = "Can't attack"
+            elif card.engaged:
+                reason = "Engaged"
+            elif self.is_sick(card):
+                reason = "Summoned this turn"
+            else:
+                reason = "Nothing to attack"
+            refusals.append(Refusal(card.uid, reason))
+        return tuple(refusals)
+
+    def _lacks_targets(self, card: CardInstance) -> bool:
+        """Whether an effect of the card, once played, would have nothing to choose. A creature counts itself."""
+        for effect in card.card.effects:
+            if effect.trigger is not Trigger.PLAY or effect.count is None or effect.itself:
+                continue
+            if effect.action in (Action.DRAW, Action.SEARCH) or effect.zone in (Zone.DECK, Zone.HAND):
+                continue
+            itself = card.is_creature and effect.zone is Zone.BATTLE and effect.side is not Side.OPPONENT
+            if not self._valid_targets(effect, card) and not (itself and self._is_target(effect, card, card, entered=True)):
+                return True
+        return False
 
     def _reckless_attackers(self, player: int) -> list[CardInstance]:
         """Reckless creatures that can attack, which keep the turn from ending."""
@@ -237,7 +303,15 @@ class Match:
 
         if not creatures and not safeguards and not player:
             return None
-        return Attack(attacker.uid, creatures, safeguards, player)
+        attacking = self.power(attacker) + self.bloodthirst(attacker)
+        forecasts = tuple(self._forecast(attacker, attacking, self._find(1 - attacker.owner, Zone.BATTLE, uid), 0) for uid in creatures)
+        return Attack(attacker.uid, creatures, safeguards, player, forecasts)
+
+    def _forecast(self, attacker: CardInstance, attacking: int, defender: CardInstance, fortify: int) -> Forecast:
+        defending = self.power(defender) + fortify
+        bane = Ability.BANE in self.abilities(attacker) or Ability.BANE in self.abilities(defender)
+        attacker_destroyed, defender_destroyed = _outcome(attacking, defending, bane)
+        return Forecast(defender.uid, attacking, defending, attacker_destroyed, defender_destroyed)
 
     # commands
 
@@ -413,13 +487,17 @@ class Match:
 
     def power(self, instance: CardInstance) -> int:
         """Printed, changed by auras and effects, and by Bloodthirst or Fortify while attacking or blocking."""
-        power = instance.card.power + sum(aura.power for aura in self._auras_on(instance))
-        power += sum(modifier.power for modifier in instance.modifiers)
+        power = instance.card.power + sum(amount for _, amount, _ in self.bonuses(instance))
         if instance is self._attacker:
             power += self.bloodthirst(instance)
         if instance is self._blocker:
             power += instance.card.fortify
         return power
+
+    def bonuses(self, instance: CardInstance) -> list[tuple[int, int, bool]]:
+        """Power beyond what is printed: the uid of the card it comes from, how much, and whether until end of turn."""
+        auras = [(source.uid, aura.power, False) for source, aura in self._sourced_auras_on(instance) if aura.power]
+        return auras + [(modifier.source, modifier.power, True) for modifier in instance.modifiers if modifier.power]
 
     def abilities(self, instance: CardInstance) -> frozenset[Ability]:
         return instance.card.abilities.union(*(aura.abilities for aura in self._auras_on(instance)))
@@ -435,10 +513,13 @@ class Match:
         return max(1, instance.card.cost + lowered)
 
     def _auras_on(self, instance: CardInstance) -> list[Aura]:
+        return [aura for _, aura in self._sourced_auras_on(instance)]
+
+    def _sourced_auras_on(self, instance: CardInstance) -> list[tuple[CardInstance, Aura]]:
         if instance.zone is not Zone.BATTLE or not instance.is_creature:
             return []
         return [
-            aura
+            (source, aura)
             for source, aura in self._working_auras(instance.owner)
             if not aura.cost
             and not (aura.others_only and source is instance)
@@ -647,11 +728,11 @@ class Match:
                 self._events.append(ManaOnDestroyGranted(_uids(targets)))
             case Action.MODIFY_POWER:
                 for target in targets:
-                    target.modifiers.append(Modifier(power=effect.amount))
+                    target.modifiers.append(Modifier(source.uid, power=effect.amount))
                 self._events.append(PowerChanged(_uids(targets), effect.amount))
             case Action.PREVENT_BLOCKING:
                 for target in targets:
-                    target.modifiers.append(Modifier(prevents_blocking=True))
+                    target.modifiers.append(Modifier(source.uid, prevents_blocking=True))
                 self._events.append(BlockingPrevented(_uids(targets)))
             case Action.ENGAGE:
                 for target in targets:
@@ -682,19 +763,21 @@ class Match:
             Side.OPPONENT: [1 - source.owner],
             Side.BOTH: [source.owner, 1 - source.owner],
         }[effect.side]
+        return [card for owner in owners for card in self.zones[owner][effect.zone] if self._is_target(effect, source, card)]
+
+    def _is_target(self, effect: Effect, source: CardInstance, card: CardInstance, entered: bool = False) -> bool:
+        """Entered: the card is looked at as if it were already in the battle zone, with its printed power."""
         # only ready creatures can be engaged, and only engaged ones readied
         state = {Action.ENGAGE: State.READY, Action.READY: State.ENGAGED}.get(effect.action, effect.state)
-        return [
-            card
-            for owner in owners
-            for card in self.zones[owner][effect.zone]
-            if effect.card_type in (None, card.card.type)
-            and (effect.max_power is None or (card.is_creature and self.power(card) <= effect.max_power))
+        power = card.card.power if entered else card.is_creature and self.power(card)
+        return (
+            effect.card_type in (None, card.card.type)
+            and (effect.max_power is None or (card.is_creature and power <= effect.max_power))
             and (effect.max_cost is None or card.card.cost <= effect.max_cost)
-            and (state is None or card.engaged == (state is State.ENGAGED))
-            and (not effect.lower_power or (card.is_creature and self.power(card) < self.power(source)))
+            and (state is None or (card.engaged and not entered) == (state is State.ENGAGED))
+            and (not effect.lower_power or (card.is_creature and power < self.power(source)))
             and not (effect.others_only and card is source)
-        ]
+        )
 
     def _search(self, effect: Effect, source: CardInstance) -> Flow:
         """Asked even when nothing matches, as whether something does is the owner's secret."""
@@ -783,9 +866,10 @@ class Match:
         ]
         if not blockers:
             return None
+        forecasts = tuple(self._forecast(attacker, self.power(attacker), card, card.card.fortify) for card in blockers)
         chosen = yield Decision(
             defender, DecisionKind.BLOCK, _uids(blockers), 0, 1, attacker.uid,
-            attack_target=target, attacked=_uids(targets),
+            attack_target=target, attacked=_uids(targets), forecasts=forecasts,
         )
         return chosen[0] if chosen else None
 
@@ -794,12 +878,9 @@ class Match:
         self._events.append(BattleFought(attacker.uid, defender.uid, attacker_power, defender_power))
         self._progress_this_turn = True
 
-        both = Ability.BANE in self.abilities(attacker) or Ability.BANE in self.abilities(defender)
-        destroyed = [
-            instance
-            for instance, loses in ((defender, attacker_power >= defender_power), (attacker, defender_power >= attacker_power))
-            if both or loses
-        ]
+        bane = Ability.BANE in self.abilities(attacker) or Ability.BANE in self.abilities(defender)
+        attacker_destroyed, defender_destroyed = _outcome(attacker_power, defender_power, bane)
+        destroyed = [instance for instance, loses in ((defender, defender_destroyed), (attacker, attacker_destroyed)) if loses]
         self._destroy(destroyed)
         if len(destroyed) == 1:
             winner = attacker if destroyed[0] is defender else defender
@@ -832,6 +913,11 @@ class Match:
                 yield from self._enter_battle(safeguard)
             else:
                 self._move(safeguard, Zone.HAND)
+
+
+def _outcome(attacker_power: int, defender_power: int, bane: bool) -> tuple[bool, bool]:
+    """Whether the attacker and whether the defender is destroyed."""
+    return bane or defender_power >= attacker_power, bane or attacker_power >= defender_power
 
 
 def _uids(instances: Iterable[CardInstance]) -> tuple[int, ...]:

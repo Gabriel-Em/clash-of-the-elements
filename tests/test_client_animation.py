@@ -59,7 +59,8 @@ def test_every_animation_of_random_matches_can_be_drawn_and_ends_at_the_right_po
             while stage.is_busy:
                 stage.draw(painter, lambda board, hidden: board.draw(painter, controls, None, hidden))
                 stage.advance(0.23)
-            assert replace(stage.view, actions=view.actions, decision=view.decision, result=view.result) == view
+            # what auras and effects make of the cards only comes with views, never from events
+            assert replace(stage.view, actions=view.actions, decision=view.decision, result=view.result, states=view.states) == view
             stage.view = view
             controls.set_view(view)
 

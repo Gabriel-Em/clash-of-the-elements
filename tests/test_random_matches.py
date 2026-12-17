@@ -31,7 +31,7 @@ SHOWN_ZONES = [Zone.HAND, Zone.MANA, Zone.BATTLE, Zone.SAFEGUARDS, Zone.GRAVEYAR
 # every number that is not listed here counts as the number of a card, so that a new field can't hide a leak
 OTHER_NUMBERS = frozenset(
     "player turn owner active_player winner card revealed_card safeguard_number deck_count hand_count minimum maximum"
-    " attacker_power defender_power count max_power".split()
+    " attacker_power defender_power count max_power max_cost minimum_mana amount power cost bloodthirst".split()
 )
 
 
@@ -113,7 +113,9 @@ class Spectator:
 
     def check(self, match):
         view = view_for(match, self.player)
-        assert replace(self.view, decision=view.decision, actions=view.actions, result=view.result) == view
+        # what auras and effects make of the cards only comes with views, never from events
+        derived = dict(decision=view.decision, actions=view.actions, result=view.result, states=view.states)
+        assert replace(self.view, **derived) == view
         assert self.turn == (view.turn, view.active_player, view.phase)
         assert (self.decision, self.result) == (view.decision, view.result)
         for owner, side in ((self.player, view.own), (1 - self.player, view.opponent)):

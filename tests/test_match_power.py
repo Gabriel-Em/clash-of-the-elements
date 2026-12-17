@@ -4,7 +4,7 @@ import pytest
 from table import ME, OPPONENT, Table, card, engaged, sick
 
 from clash.cards import Ability, Zone
-from clash.rules import BattleFought, DecisionKind, Phase
+from clash.rules import BattleFought, Bonus, DecisionKind, Forecast, Phase, view_for
 
 GOLEM = card("Golem", power=2000)
 FIRE_IMP = card("Fire Imp", power=1000)
@@ -253,3 +253,104 @@ def test_cost_auras_leave_creatures_alone(cost):
     table = Table(mine={"battle": [card("Discounter", power=1000, auras=[{"cost": cost}])], "hand": [card("Ogre", cost=4)]})
 
     assert table.match.cost(table.find(ME, "Ogre", "hand")) == 4
+
+
+# what the view tells about it
+
+
+def state(table, player, name, viewer=ME, zone="battle"):
+    uid = table.find(player, name, zone).uid
+    return next(card for card in view_for(table.match, viewer).states if card.uid == uid)
+
+
+def test_view_tells_the_power_and_keywords_of_creatures_as_they_are_now_with_where_bonuses_come_from():
+    table = Table(mine={"hand": [PULSE], "battle": [FIRE_LORD, FIRE_IMP, RAGER]})
+    table.play("Pulse")
+    lord, pulse = table.mine("Fire Lord"), table.mine("Pulse", "graveyard")
+
+    imp = state(table, ME, "Fire Imp", viewer=OPPONENT)
+
+    assert imp.power == 1000 + 1000 + 1500
+    assert set(imp.bonuses) == {Bonus(lord, 1000, until_end_of_turn=False), Bonus(pulse, 1500, until_end_of_turn=True)}
+    assert state(table, ME, "Rager").bloodthirst == 1000
+
+
+def test_view_tells_keywords_given_by_auras_and_who_cant_block():
+    table = Table(mine={"hand": [FREEZE], "battle": [CIRCUIT_RELAY, CIRCUIT_DRONE]}, theirs={"battle": [SMALL_WALL]})
+    table.play("Freeze")
+    table.choose(table.theirs("Small Wall"))
+
+    assert Ability.DEFENDER in state(table, ME, "Circuit Drone").abilities
+    assert state(table, OPPONENT, "Small Wall").cannot_block
+    assert not state(table, ME, "Circuit Drone").cannot_block
+
+
+def test_view_tells_the_cost_of_cards_in_the_own_hand_only():
+    table = Table(mine={"battle": [THINKER], "hand": [SPARK]})
+    spark = table.find(ME, "Spark", "hand").uid
+
+    assert state(table, ME, "Spark", zone="hand").cost == 2
+    assert spark not in {card.uid for card in view_for(table.match, OPPONENT).states}
+
+
+def test_attack_tells_the_outcome_of_battling_each_creature_before_effects():
+    table = Table(Phase.ATTACK, {"battle": [RAGER]}, {"battle": [engaged(GOLEM), engaged(card("Brute", power=3000)), engaged("Araneidae")]})
+
+    (attack,) = table.match.actions(ME).attacks
+
+    assert set(attack.forecasts) == {
+        Forecast(table.theirs("Golem"), 3000, 2000, attacker_destroyed=False, defender_destroyed=True),
+        Forecast(table.theirs("Brute"), 3000, 3000, attacker_destroyed=True, defender_destroyed=True),
+        Forecast(table.theirs("Araneidae"), 3000, 1000, attacker_destroyed=True, defender_destroyed=True),
+    }
+
+
+def test_block_tells_the_outcome_for_each_blocker_with_fortify():
+    table = Table(Phase.ATTACK, {"battle": [RAGER]}, {"battle": [WALL, SMALL_WALL]})
+
+    table.attack_safeguards("Rager", 1)
+
+    assert set(table.match.decision.forecasts) == {
+        Forecast(table.theirs("Wall"), 3000, 3000, attacker_destroyed=True, defender_destroyed=True),
+        Forecast(table.theirs("Small Wall"), 3000, 3000, attacker_destroyed=True, defender_destroyed=True),
+    }
+
+
+def reasons(table, player=ME):
+    return {refusal.uid: refusal.reason for refusal in table.match.actions(player).reasons}
+
+
+def test_view_tells_why_a_card_in_hand_cant_be_played():
+    table = Table(mine={"hand": [card("Ogre", cost=4), card("Wave", element="Water", cost=1), GOLEM], "mana": ["Zrul", "Zrul"]})
+
+    assert reasons(table) == {table.mine("Ogre", "hand"): "Needs 4 mana", table.mine("Wave", "hand"): "Needs Water mana"}
+
+
+def test_view_tells_why_a_creature_cant_attack():
+    table = Table(
+        Phase.ATTACK,
+        {"battle": [engaged(GOLEM), sick(FIRE_IMP), "Hulor", card("Warden Imp", power=1000, abilities=["warden"]), RAGER]},
+        {"battle": []},
+    )
+
+    assert reasons(table) == {
+        table.mine("Golem"): "Engaged",
+        table.mine("Fire Imp"): "Summoned this turn",
+        table.mine("Hulor"): "Can't attack",
+        table.mine("Warden Imp"): "Nothing to attack",
+    }
+
+
+def test_view_tells_which_playable_cards_would_find_no_target():
+    plague = "Black Plague"
+    table = Table(mine={"hand": [plague, "Glynrid", "Jollish"]})
+
+    assert table.match.actions(ME).without_targets == (table.mine(plague, "hand"),)
+
+
+def test_view_tells_what_the_next_phase_would_allow():
+    mana_phase = Table(Phase.MANA, {"hand": ["Jollish", card("Ogre", cost=11)], "battle": [GOLEM]})
+    summon_phase = Table(mine={"battle": [GOLEM, sick(FIRE_IMP)]})
+
+    assert mana_phase.match.actions(ME).next_play == (mana_phase.mine("Jollish", "hand"),)
+    assert [attack.attacker for attack in summon_phase.match.actions(ME).next_attacks] == [summon_phase.mine("Golem")]
