@@ -41,6 +41,8 @@ OPPONENT_ZONES = _back_row(76) | {Zone.BATTLE: _board(218, BATTLE_HEIGHT)}
 OWN_ZONES = {Zone.BATTLE: _board(520, BATTLE_HEIGHT)} | _back_row(730) | {Zone.HAND: _board(872, 208)}
 
 RIBBON = pygame.Rect(392, 432, 1148, 80)
+# between its gems and between its lines of light: one row of text as wide as it gets, or two small ones
+RIBBON_TEXT = RIBBON.inflate(-88, -36)
 ROPE = pygame.Rect(392, 513, 1148, 5)
 
 OPPONENT_PLATE = pygame.Rect(18, 20, 320, 124)

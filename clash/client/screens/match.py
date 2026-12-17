@@ -385,7 +385,7 @@ class MatchScreen(Screen):
         else:
             painter.nine_slice("banner_3slice", rect, 32, opacity=0.55)
         color = style.GOLD if needs_attention else style.TEXT
-        painter.paragraph(self.prompt, rect.inflate(-150, -22), style.HEADING - 2, color, smallest=14, centered=True)
+        painter.paragraph(self.prompt, layout.RIBBON_TEXT, style.HEADING - 2, color, smallest=14, centered=True)
 
     def _draw_plates(self, painter: Painter, view: MatchView) -> None:
         latest = self.controls.view

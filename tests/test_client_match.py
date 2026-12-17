@@ -665,6 +665,38 @@ class Written(NoScreen):
         self.drawn.append((texture, rect))
 
 
+@pytest.mark.parametrize("phase", list(Phase))
+@pytest.mark.parametrize("opponent", ["Bobby", "PlayerTwo", "player_with_a_long_name"])
+def test_notice_of_a_player_who_left_stays_in_one_row_with_what_there_is_to_do(phase, opponent):
+    window = MatchWindow(Table(phase, {"hand": ["Flux"], "battle": ["Zrul"]}))
+    window.receive(m.OpponentDisconnected(0))
+    window.screen._opponent = opponent
+    screen = Written()
+
+    window.screen._draw_ribbon(Painter(screen))
+
+    # the banner is higher than any row of text
+    texts = [rect for _, rect in screen.drawn if rect.height < 45]
+    assert len(texts) == 1
+    # between the gems of the banner
+    assert layout.RIBBON.left + 40 <= texts[0].left and texts[0].right <= layout.RIBBON.right - 40
+
+
+def test_longest_prompt_stays_between_the_lights_of_the_banner():
+    window = MatchWindow(Table(Phase.MANA, {"hand": ["Flux"]}))
+    window.receive(m.OpponentDisconnected(0))
+    window.screen._opponent = "W" * 30
+    screen = Written()
+
+    window.screen._draw_ribbon(Painter(screen))
+
+    for _, rect in screen.drawn:
+        if rect.height < 45:
+            # its lines of light are 17 from the top and from the bottom
+            assert layout.RIBBON.top + 14 <= rect.top and rect.bottom <= layout.RIBBON.bottom - 14
+            assert layout.RIBBON.left + 40 <= rect.left and rect.right <= layout.RIBBON.right - 40
+
+
 TENS = [
     (10, 10, 10, 10, 0),
     (10, 10, 10, 0, 10),
