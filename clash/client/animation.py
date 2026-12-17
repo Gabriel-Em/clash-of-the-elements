@@ -107,8 +107,8 @@ class Glide(Step):
         self._travels: list[tuple[_Pose, _Pose]] = []
         for move in self._moves:
             own = move.owner == player
-            start = _pose(old[move.uid]) if move.uid in old else _spot(move.source, own, move.card)
-            end = _pose(new[move.new_uid]) if move.new_uid in new else _spot(move.destination, own, move.card)
+            start = _pose(old[move.uid]) if move.uid in old else _spot(move.source, own, move.card, before.view)
+            end = _pose(new[move.new_uid]) if move.new_uid in new else _spot(move.destination, own, move.card, after.view)
             self._travels.append((start, end))
 
         travelling = {uid for move in self._moves for uid in (move.uid, move.new_uid)}
@@ -137,10 +137,14 @@ def _pose(placed: PlacedCard) -> _Pose:
     )
 
 
-def _spot(zone: Zone, own: bool, card: int | None) -> _Pose:
-    """Where cards come from and go to that are not on the board: decks, covered graveyard cards, the opponent's hand."""
+def _spot(zone: Zone, own: bool, card: int | None, view: MatchView) -> _Pose:
+    """Where cards come from and go to that are not on the board: decks, covered graveyard cards, the opponent's hand.
+    The view tells how high a deck's pile is."""
     zones = OWN_ZONES if own else OPPONENT_ZONES
-    if zone in zones:
+    if zone is Zone.DECK:
+        count = (view.own if own else view.opponent).deck_count
+        center, width = layout.deck_top(zones[zone], count).center, layout.BACK_ROW_WIDTH
+    elif zone in zones:
         center, width = zones[zone].center, layout.BACK_ROW_WIDTH
     else:
         center, width = (OPPONENT_ZONES[Zone.BATTLE].centerx, 0), layout.OPPONENT_HAND_WIDTH

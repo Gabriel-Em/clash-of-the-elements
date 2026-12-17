@@ -231,6 +231,20 @@ def opponent_hand(count: int) -> list[tuple[pygame.Rect, float]]:
     return backs
 
 
+def deck_pile(rect: pygame.Rect, count: int) -> list[pygame.Rect]:
+    """The cards that show of a deck, from the bottom one, which lies in line with the row, each a little up and to
+    the left. An empty deck shows none."""
+    if not count:
+        return []
+    layers = min(3, (count + 9) // 10)
+    return [rect.move(-3 * layer, -2 * layer) for layer in range(layers + 1)]
+
+
+def deck_top(rect: pygame.Rect, count: int) -> pygame.Rect:
+    pile = deck_pile(rect, count)
+    return pile[-1] if pile else rect
+
+
 def place_tray(views: Sequence[CardView], top: int) -> list[PlacedCard]:
     size = card_size(TRAY_WIDTH)
     placed = []

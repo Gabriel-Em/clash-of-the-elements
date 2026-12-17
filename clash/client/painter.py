@@ -1,6 +1,7 @@
 """Draws in the units of the design at the pixels of the window, so that everything is sharp at every size."""
 
 import functools
+import math
 from collections import OrderedDict
 from collections.abc import Callable, Hashable
 from typing import Any
@@ -243,6 +244,20 @@ class Painter:
         self._draw(texture, rect, 0.0, opacity, color)
         return rect
 
+    def number(self, text: str, center: Point, size: float, color: Color, typeface: Typeface) -> None:
+        """In the middle by its ink, as the line of a font has room below for descenders, which digits don't have.
+        Where that falls between two pixels it is the lower one, as higher looks off."""
+        self.texts.append(text)
+        pixels = self.pixels(size)
+        font = style.font(typeface, pixels)
+        texture = self._texture(("text", text, typeface, pixels), lambda: font.render(text, True, "white"))
+        width, height = font.size(text)
+        ink = _ink(text, typeface, pixels)
+        x, y = self._to_window(center)
+        left = math.floor(x - (ink.left + ink.right) / 2 + 0.5)
+        top = math.ceil(y - (ink.top + ink.bottom) / 2)
+        self._display.draw(texture, (left + width // 2, top + height // 2), (width, height), 0.0, 1.0, color)
+
     def paragraph(
         self,
         text: str,
@@ -331,6 +346,11 @@ def _halo(inner: tuple[int, int], soft: int, hollow: bool) -> pygame.Surface:
         # the blur spreads light inwards too, which the inside must not show
         pygame.draw.rect(halo, (255, 255, 255, 0), (soft, soft, *inner), border_radius=3)
     return halo
+
+
+@functools.lru_cache(maxsize=512)
+def _ink(text: str, typeface: Typeface, pixels: int) -> pygame.Rect:
+    return style.font(typeface, pixels).render(text, True, "white").get_bounding_rect()
 
 
 def _cut(text: str, font: pygame.Font, width: int) -> str:

@@ -193,6 +193,22 @@ class DrawingOrder(NoScreen):
         self.drawn.append((tuple(round(value) for value in center), tuple(round(value) for value in size)))
 
 
+def test_deck_lies_like_a_pile_whose_bottom_card_is_in_line_with_the_row():
+    table = Table()
+    board = Board(view_for(table.match, ME))
+    screen = DrawingOrder()
+    deck = OWN_ZONES[Zone.DECK]
+    size = layout.card_size(layout.BACK_ROW_WIDTH)
+
+    board.draw(Painter(screen), MatchControls(CARDS, board.view, lambda request: None, lambda *question: None), None)
+
+    pile = [center for center, drawn in screen.drawn if drawn == size and deck.collidepoint(center)]
+    assert len(pile) > 1
+    # in the order they are drawn: the bottom card first, in line with the safeguards beside it
+    assert pile[0] == deck.center
+    assert all(upper[0] < lower[0] and upper[1] < lower[1] for lower, upper in zip(pile, pile[1:]))
+
+
 def test_raised_card_of_the_hand_lies_over_the_count_of_the_graveyard():
     table = Table(mine={"hand": ["Zrul"] * 9, "graveyard": ["Flux", "Baraq"]})
     board = Board(view_for(table.match, ME))
@@ -207,6 +223,21 @@ def test_raised_card_of_the_hand_lies_over_the_count_of_the_graveyard():
     board.draw(Painter(screen), MatchControls(CARDS, board.view, lambda request: None, lambda *question: None), card.view.uid)
 
     assert screen.drawn.index((rising.center, rising.size)) > screen.drawn.index((count.center, count.size))
+
+
+@pytest.mark.parametrize(("count", "top"), [(0, (0, 0)), (1, (-3, -2)), (10, (-3, -2)), (11, (-6, -4)), (21, (-9, -6)), (40, (-9, -6))])
+@pytest.mark.parametrize("player", [ME, OPPONENT])
+def test_count_of_a_deck_lies_on_its_top_card(count, top, player):
+    table = Table(mine={"deck": ["Hulor"] * count})
+    board = Board(view_for(table.match, player))
+    deck = (OWN_ZONES if player == ME else OPPONENT_ZONES)[Zone.DECK]
+    screen = DrawingOrder()
+
+    board.draw(Painter(screen), MatchControls(CARDS, board.view, lambda request: None, lambda *question: None), None)
+
+    labels = [center for center, size in screen.drawn if size == (50, 30) and deck.collidepoint(center)]
+    # at the bottom of the card, as the count of a graveyard
+    assert labels == [(deck.centerx + top[0], deck.bottom - 19 + top[1])]
 
 
 def test_top_card_is_found_where_cards_overlap():
@@ -457,6 +488,47 @@ def test_card_is_enlarged_while_the_right_button_is_held_down():
     window.frames()
 
     assert window.screen._enlarged is None
+
+
+# texts in their panels
+
+
+class Written(NoScreen):
+    """Keeps every piece of text that is drawn: its image and where that lies."""
+
+    def __init__(self):
+        super().__init__()
+        self.drawn = []
+
+    def texture(self, surface, additive=False):
+        return surface
+
+    def draw(self, texture, center, size, *arguments, **options):
+        rect = pygame.Rect(0, 0, round(size[0]), round(size[1]))
+        rect.center = round(center[0]), round(center[1])
+        self.drawn.append((texture, rect))
+
+
+@pytest.mark.parametrize("height", [720, 900, 1009, 1080, 1200, 1440])
+@pytest.mark.parametrize("count", [9, 24, 40])
+def test_count_lies_in_the_middle_of_its_label_or_up_to_a_pixel_below(height, count):
+    table = Table(mine={"deck": ["Hulor"] * count})
+    board = Board(view_for(table.match, ME))
+    screen = Written()
+    painter = Painter(screen)
+    painter._set_size((height * 16 // 9, height))
+
+    board.draw(painter, MatchControls(CARDS, board.view, lambda request: None, lambda *question: None), None)
+
+    deck = OWN_ZONES[Zone.DECK]
+    layers = min(3, (count + 9) // 10)
+    middle = painter._to_window((deck.centerx - 3 * layers, deck.bottom - 19 - 2 * layers))
+    digits, rect = next(
+        (texture, rect) for texture, rect in reversed(screen.drawn)
+        if rect.collidepoint(middle) and rect.width < 40 * painter.scale
+    )
+    ink = digits.get_bounding_rect()
+    assert -0.01 <= rect.top + (ink.top + ink.bottom) / 2 - middle[1] <= 1.01
 
 
 # the cursor

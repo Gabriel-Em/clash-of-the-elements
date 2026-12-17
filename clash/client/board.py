@@ -139,22 +139,20 @@ def _draw_places(painter: Painter, zones: Mapping[Zone, pygame.Rect]) -> None:
 
 
 def _draw_deck(painter: Painter, rect: pygame.Rect, count: int) -> None:
-    if count:
-        size = layout.card_size(layout.BACK_ROW_WIDTH)
-        layers = min(3, (count + 9) // 10)
-        for layer in range(layers, -1, -1):
-            # the bottom of the pile is darker
-            color = "#606a78" if layer else "white"
-            center = rect.centerx + 3 * layer - 2, rect.centery + 2 * layer - 1
-            painter.card(None, layout.Face.COMPACT, center, size, color=color)
-    _draw_count(painter, rect, count)
+    size = layout.card_size(layout.BACK_ROW_WIDTH)
+    top_card = layout.deck_top(rect, count)
+    for card in layout.deck_pile(rect, count):
+        # the bottom of the pile is darker
+        color = "white" if card == top_card else "#606a78"
+        painter.card(None, layout.Face.COMPACT, card.center, size, color=color)
+    _draw_count(painter, top_card, count)
 
 
 def _draw_count(painter: Painter, rect: pygame.Rect, count: int) -> None:
     label = pygame.Rect(0, 0, 50, 30)
     label.midbottom = rect.centerx, rect.bottom - 4
     painter.nine_slice("tooltip_9slice", label, 10)
-    painter.text(str(count), label.center, style.BODY, style.TEXT, Typeface.DISPLAY, "center")
+    painter.number(str(count), label.center, style.BODY, style.TEXT, Typeface.DISPLAY)
 
 
 def draw_cards(painter: Painter, cards: Sequence[PlacedCard], controls: MatchControls, hovered: int | None) -> None:

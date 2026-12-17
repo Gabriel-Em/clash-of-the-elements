@@ -9,14 +9,15 @@ from window import NoScreen
 
 from clash.cards import Zone
 from clash.client.animation import Glide, Stage, Step, deal_steps, is_untouched, steps_for
-from clash.client.layout import OWN_ZONES
+from clash.client.board import Board
+from clash.client.layout import OPPONENT_ZONES, OWN_ZONES
 from clash.client.match_controls import MatchControls
-from clash.client.match_events import describe_event
+from clash.client.match_events import apply_event, describe_event
 from clash.client.painter import Painter
 from clash.client.screens.result import ResultScreen
 from clash.protocol import messages as m
 from clash.protocol import pacing
-from clash.rules import EndReason, Match, Phase, view_for
+from clash.rules import CardMoved, EndReason, Match, Phase, view_for
 
 
 def seen(events, player):
@@ -143,6 +144,35 @@ def test_card_turns_over_when_it_is_drawn_or_played_from_a_hidden_hand():
             stage.advance(stage._steps[0].duration)
         start, end = stage._steps[0]._travels[0]
         assert (start.card, end.card) == (None, expected)
+
+
+@pytest.mark.parametrize(
+    ("count", "top"),
+    [(1, (-3, -2)), (2, (-3, -2)), (10, (-3, -2)), (11, (-6, -4)), (20, (-6, -4)), (21, (-9, -6)), (40, (-9, -6))],
+)
+@pytest.mark.parametrize("drawer", [ME, OPPONENT])
+def test_drawn_card_leaves_from_the_top_of_the_pile_as_it_was(count, top, drawer):
+    table = Table(mine={"deck": ["Hulor"] * count}, theirs={"deck": ["Hulor"] * count})
+    before = view_for(table.match, ME)
+    move = CardMoved(None, None, drawer, Zone.DECK, Zone.HAND, None)
+    glide = Glide(before, 0.5, moves=[move])
+
+    glide.start(Board(before), Board(apply_event(before, move)))
+
+    deck = (OWN_ZONES if drawer == ME else OPPONENT_ZONES)[Zone.DECK]
+    assert tuple(glide._travels[0][0].center) == (deck.centerx + top[0], deck.centery + top[1])
+
+
+def test_cards_are_dealt_from_the_top_of_both_piles():
+    start, steps = deal_steps(view_for(fresh_match(), ME))
+
+    steps[0].start(Board(start), Board(steps[0].after))
+
+    starts = {tuple(begins.center) for begins, _ in steps[0]._travels}
+    # a deck of 40 has three layers above the card that lies in line with the row
+    assert starts == {
+        (zones[Zone.DECK].centerx - 9, zones[Zone.DECK].centery - 6) for zones in (OWN_ZONES, OPPONENT_ZONES)
+    }
 
 
 def test_cards_without_numbers_each_have_their_own_animation():
