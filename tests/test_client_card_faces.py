@@ -10,7 +10,8 @@ import pytest
 from table import BY_NAME, CARDS
 
 from clash.cards import Card, CardType, Element
-from clash.client import assets, card_faces, typesetting
+from clash.cards import Ability
+from clash.client import assets, card_faces, keywords, typesetting
 from clash.client.card_faces import Face
 from tools import focal_points as focus_tool
 
@@ -348,3 +349,47 @@ def test_backs_are_the_same_whatever_the_card():
     assert card_faces.render_back(200).get_size() == (200, 280)
     assert pixels(card_faces.render_back(200)) != pixels(card_faces.render_safeguard(200, number=3))
     assert pixels(card_faces.render_safeguard(200, number=3)) != pixels(card_faces.render_safeguard(200, number=4))
+
+
+# keyword tooltips
+
+
+def printed_keywords(card):
+    """The keywords in the card's text, without their amounts."""
+    marked = [span.text for span in typesetting.parse(card.text) if span.style is typesetting.Style.KEYWORD]
+    names = (name.strip() for text in marked for name in text.split("."))
+    return {re.sub(r" \+?\d+$", "", name) for name in names if name}
+
+
+def tooltip_names(card):
+    return {re.sub(r" \+?\d+$", "", keyword.name) for keyword in keywords.keywords_of(card)}
+
+
+def test_every_ability_has_a_tooltip():
+    assert set(keywords.BY_ABILITY) == set(Ability)
+
+
+@pytest.mark.parametrize("card", CARDS.values(), ids=lambda card: card.slug)
+def test_every_keyword_printed_on_a_card_has_a_tooltip(card):
+    assert tooltip_names(card) == printed_keywords(card)
+
+
+def test_keywords_with_amounts_and_revive_have_tooltips_with_their_amounts():
+    tough = Card(
+        id=1, slug="earth_tough", name="Tough", type=CardType.CREATURE, element=Element.EARTH, cost=1, power=1000,
+        race="Giant", text="", fortify=1500, guardbreaker=3000, bloodthirst=500,
+        abilities=frozenset({Ability.HUNTER, Ability.RECKLESS, Ability.CIRCUIT}),
+        effects=(BY_NAME["Ejzif"].effects[0],),
+    )
+
+    shown = {keyword.name: keyword.definition for keyword in keywords.keywords_of(tough)}
+
+    assert shown["Fortify +1500"] == "+1500 power while blocking."
+    assert shown["Guardbreaker 3000"] == "Creatures with power 3000 or less can't block it."
+    assert shown["Bloodthirst +500"] == "+500 power while attacking."
+    assert {"Hunter", "Reckless", "Circuit", "Revive"} <= set(shown)
+
+
+def test_every_tooltip_has_its_icon():
+    for keyword in [*keywords.BY_ABILITY.values(), *keywords.keywords_of(BY_NAME["Qroax"]), *keywords.keywords_of(BY_NAME["Ejzif"])]:
+        assert assets.path(f"icons/{keyword.icon}.png")
