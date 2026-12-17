@@ -10,7 +10,7 @@ from server_client import choose_command, run_async
 from table import ANY_DECK, CARDS, ME, OPPONENT, Table, engaged
 
 from clash.protocol import messages as m
-from clash.rules import CardMoved, DecisionKind, Phase, TurnStarted
+from clash.rules import CardMoved, DecisionKind, Phase, TurnStarted, view_for
 from clash.server import accounts, deck_storage
 from clash.server.clock import TimeLimits
 from clash.server.database import open_database
@@ -590,3 +590,30 @@ async def test_closing_the_server_stops_every_timer():
         server.game.close()
 
         assert server.time.waiting() == []
+
+
+# failures inside the engine
+
+
+@run_async
+async def test_move_that_fails_inside_the_engine_is_undone_and_the_match_goes_on(caplog):
+    async with new_server() as server:
+        await server.start()
+        match = server.match
+        await server.ask(server.active, m.NextPhase())
+        await server.ask(server.active, m.NextPhase())
+        before = server.active.last(m.MatchUpdate).view
+
+        def broken(player):
+            raise RuntimeError("a bug in the engine")
+
+        match._draw = broken
+        reason = await server.refused(server.active, m.EndTurn())
+
+        assert "undone" in reason
+        recorded = server.active.session.match.recorded
+        assert f"Seed {recorded.seed}" in caplog.text and "RuntimeError" in caplog.text
+        assert server.active.session.match.match is not match
+        assert view_for(server.active.session.match.match, server.first) == before
+        await server.ask(server.active, m.EndTurn())
+        assert server.active.session.match.match.active_player == 1 - server.first

@@ -209,7 +209,7 @@ def test_whole_match_is_played_with_the_mouse_and_interrupted(tmp_path):
             deck_id = deck_storage.create_deck(db, user.id, "Deck")
             deck_storage.save_deck(db, user.id, deck_id, DECK_WITH_EVERY_CHOICE, CARDS)
     # the decks are shuffled so that every kind of choice comes up
-    server = ServerThread(database, seed=15)
+    server = ServerThread(database, seed=27)
     windows = [Window(lambda: Connection(f"ws://127.0.0.1:{server.port}")) for _ in range(2)]
     try:
         for window, name in zip(windows, ("first", "second")):

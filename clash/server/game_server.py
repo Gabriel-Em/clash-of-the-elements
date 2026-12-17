@@ -5,6 +5,7 @@ request is being handled, except during those two. Timers run in that thread too
 """
 
 import asyncio
+import logging
 import math
 import random
 import sqlite3
@@ -17,11 +18,17 @@ from clash.cards.decks import InvalidDeck
 from clash.protocol import messages as m
 from clash.protocol import pacing
 from clash.rules import DecisionNeeded, EndReason, Event, IllegalMove, Match, TurnStarted, view_for
+from clash.rules.replay import CommandFailed, RecordedMatch
 from clash.server import accounts, deck_storage
 from clash.server.accounts import InvalidRegistration, User
 from clash.server.clock import MatchClock, TimeLimits
 
 MAX_CHAT_LENGTH = 150
+# the bits of a match's seed
+SEED_BITS = 64
+UNDONE = "Something went wrong on the server, so that move was undone. Please try again."
+
+logger = logging.getLogger(__name__)
 # lines that a player gets to see again after rejoining
 CHAT_HISTORY = 100
 
@@ -75,13 +82,17 @@ class Player:
 @dataclass(eq=False)
 class OngoingMatch:
     room: Room
-    match: Match
+    recorded: RecordedMatch
     players: tuple[Player, Player]
     clock: MatchClock
     # whether the players were last told that the match is paused
     paused: bool = False
     timer: asyncio.TimerHandle | None = None
     ended: bool = False
+
+    @property
+    def match(self) -> Match:
+        return self.recorded.match
 
     def number_of(self, user: User) -> int:
         return 0 if self.players[0].user.id == user.id else 1
@@ -138,6 +149,9 @@ class GameServer:
                 self._handle_logged_in(session, request)
         except (RequestRefused, InvalidRegistration, InvalidDeck, IllegalMove) as refusal:
             session.send(m.Rejected(type(request).__name__, str(refusal)))
+        except CommandFailed:
+            _log_failure(session.match)
+            session.send(m.Rejected(type(request).__name__, UNDONE))
 
     def _handle_logged_in(self, session: Session, request: m.Request) -> None:
         match request:
@@ -382,10 +396,11 @@ class GameServer:
 
     def _start_match(self, room: Room) -> None:
         seats = room.owner, room.guest
-        match = Match([seat.deck for seat in seats], self.cards, self.rng)
+        recorded = RecordedMatch([seat.deck for seat in seats], self.cards, self.rng.getrandbits(SEED_BITS))
+        match = recorded.match
         ongoing = OngoingMatch(
             room,
-            match,
+            recorded,
             tuple(Player(seat.session.user, seat.session) for seat in seats),
             MatchClock(self.limits, self.loop.time(), match.active_player, held=pacing.deal_seconds()),
         )
@@ -425,28 +440,28 @@ class GameServer:
             if number in timed_out:
                 raise RequestRefused("Your time ran out.")
 
-        match = ongoing.match
+        run, match = ongoing.recorded.run, ongoing.match
         match request:
             case m.PlayMana(uid=uid):
-                events = match.play_mana(number, uid)
+                events = run("play_mana", number, uid)
             case m.NextPhase():
-                events = match.next_phase(number)
+                events = run("next_phase", number)
             case m.EndTurn():
-                events = match.end_turn(number)
+                events = run("end_turn", number)
             case m.PlayCard(uid=uid, mana=mana):
-                events = match.play_card(number, uid, mana)
+                events = run("play_card", number, uid, mana)
             case m.AttackCreature(attacker=attacker, target=target):
-                events = match.attack_creature(number, attacker, target)
+                events = run("attack_creature", number, attacker, target)
             case m.AttackSafeguards(attacker=attacker, safeguards=safeguards):
-                events = match.attack_safeguards(number, attacker, safeguards)
+                events = run("attack_safeguards", number, attacker, safeguards)
             case m.AttackPlayer(attacker=attacker):
-                events = match.attack_player(number, attacker)
+                events = run("attack_player", number, attacker)
             case m.Answer(chosen=chosen, decision=decision):
                 if match.decision and match.decision.player == number and match.decision.number != decision:
                     raise RequestRefused("That choice is over.")
-                events = match.answer(number, chosen)
+                events = run("answer", number, chosen)
             case m.Surrender():
-                events = match.surrender(number)
+                events = run("surrender", number)
             case _:
                 raise TypeError(f"no handler for {request!r}")
         self._match_changed(ongoing, events)
@@ -514,7 +529,13 @@ class GameServer:
         timed_out = set()
         while not ongoing.ended and clock.is_out_of_time:
             timed_out.add(clock.acting)
-            self._match_changed(ongoing, ongoing.match.time_out(clock.acting))
+            try:
+                events = ongoing.recorded.run("time_out", clock.acting)
+            except CommandFailed:
+                # trying again would fail the same way
+                _log_failure(ongoing)
+                break
+            self._match_changed(ongoing, events)
         return timed_out
 
     def _time_has_come(self, ongoing: OngoingMatch) -> None:
@@ -604,3 +625,13 @@ def _outcome(match: Match, number: int) -> m.Outcome:
     if match.result.reason is EndReason.DRAW:
         return m.Outcome.DRAW
     return m.Outcome.VICTORY if match.result.winner == number else m.Outcome.DEFEAT
+
+
+def _log_failure(ongoing: OngoingMatch | None) -> None:
+    """With what it takes to play the match again up to the failure."""
+    recorded = ongoing.recorded if ongoing else None
+    logger.exception(
+        "A match command failed and was undone. Seed %s, decks %s, first player %s, commands %s",
+        recorded and recorded.seed, recorded and recorded.decks, recorded and recorded.first_player,
+        recorded and recorded.commands,
+    )
