@@ -10,7 +10,7 @@
       "shown when": "Nothing under the mouse reacts"
     },
     "point": {
-      "hotspot": [22, 4],
+      "hotspot": [6, 5],
       "shape": "Hand with the index finger out",
       "shown when": "Something can be clicked: buttons, graveyards, menu entries, a card to choose, a safeguard to order"
     },

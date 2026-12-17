@@ -33,6 +33,11 @@ class Cursor(StrEnum):
     WAIT = "wait"
 
 
+def system(cursor: Cursor) -> pygame.Cursor:
+    """The cursor of the system that stands in while none is drawn."""
+    return pygame.Cursor(pygame.SYSTEM_CURSOR_IBEAM if cursor is Cursor.TEXT else pygame.SYSTEM_CURSOR_ARROW)
+
+
 @functools.cache
 def described() -> Mapping[Cursor, tuple[int, int]]:
     """The hotspot of each cursor, in pixels of its canvas."""

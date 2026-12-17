@@ -93,8 +93,6 @@ class Display:
             self._window.minimum_size = MINIMUM_WINDOW
         self._renderer = video.Renderer(self._window, vsync=vsync)
         self._textures: weakref.WeakSet[Texture] = weakref.WeakSet()
-        # None is the arrow of the system, which a new window starts with
-        self._cursor: pygame.Cursor | None = None
         self.canvas = pygame.Surface(canvas_size)
         self._canvas_texture = video.Texture(
             self._renderer, canvas_size, streaming=True, scale_quality=video.SCALEQUALITY_LINEAR
@@ -125,10 +123,15 @@ class Display:
     # the mouse
 
     def set_cursor(self, cursor: Cursor) -> None:
-        shown = cursors.make(cursor, cursors.size_for(self.size))
-        if shown is not self._cursor:
-            self._cursor = shown
-            pygame.mouse.set_cursor(shown or pygame.SYSTEM_CURSOR_ARROW)
+        """The widgets set cursors of their own as well, so what is compared is the cursor that is shown."""
+        wanted = cursors.make(cursor, cursors.size_for(self.size)) or cursors.system(cursor)
+        if pygame.mouse.get_cursor() != wanted:
+            try:
+                pygame.mouse.set_cursor(wanted)
+            except pygame.error:
+                # a video driver without a mouse, like the dummy one of saved galleries, has no system cursors
+                if wanted.type != "system":
+                    raise
 
     def pointer(self, size: tuple[int, int]) -> tuple[int, int]:
         """The mouse, in a picture of this size that is fitted into the window."""

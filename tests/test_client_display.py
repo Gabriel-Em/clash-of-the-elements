@@ -10,9 +10,10 @@ import pytest
 from table import ME, Table
 from window import FakeConnection, NoLogins, NoScreen
 
-from clash.client import render_check
+from clash.client import cursors, render_check
 from clash.client.app import App
 from clash.client.card_faces import Face
+from clash.client.cursors import Cursor
 from clash.client.display import Display, cover, fit, initial_window_size, to_canvas
 from clash.client.look import LOGICAL_SIZE
 from clash.client.painter import Painter
@@ -281,3 +282,57 @@ print("no texture was lost")
     run = subprocess.run([sys.executable, "-B", "-c", code], cwd=CLIENT.parent, capture_output=True, text=True)
 
     assert (run.returncode, run.stdout.splitlines()[-1:]) == (0, ["no texture was lost"]), run.stderr
+
+
+# the mouse cursor
+
+
+class SystemCursor:
+    """The cursor that the operating system shows, which the dummy driver can't make."""
+
+    def __init__(self):
+        self.shown = pygame.Cursor(pygame.SYSTEM_CURSOR_ARROW)
+        self.changes = 0
+
+    def set(self, *cursor):
+        self.shown = pygame.Cursor(*cursor)
+        self.changes += 1
+
+    def get(self):
+        return self.shown
+
+
+@pytest.fixture
+def system_cursor(monkeypatch, tmp_path):
+    # without any drawn cursors
+    monkeypatch.setattr(cursors, "FOLDER", tmp_path)
+    cursors.make.cache_clear()
+    cursor = SystemCursor()
+    monkeypatch.setattr(pygame.mouse, "set_cursor", cursor.set)
+    monkeypatch.setattr(pygame.mouse, "get_cursor", cursor.get)
+    return cursor
+
+
+def test_cursor_set_by_someone_else_is_put_back(shown, system_cursor):
+    shown.set_cursor(Cursor.DEFAULT)
+    # the widgets show a text cursor of their own over a text field, and a new screen's widgets don't know about it
+    pygame.mouse.set_cursor(pygame.SYSTEM_CURSOR_IBEAM)
+
+    shown.set_cursor(Cursor.DEFAULT)
+
+    assert system_cursor.shown == pygame.Cursor(pygame.SYSTEM_CURSOR_ARROW)
+
+
+def test_cursor_that_is_already_shown_is_left_alone(shown, system_cursor):
+    for _ in range(5):
+        shown.set_cursor(Cursor.DEFAULT)
+
+    assert system_cursor.changes == 0
+
+
+def test_text_field_shows_the_text_cursor_of_the_system_until_one_is_drawn(shown, system_cursor):
+    shown.set_cursor(Cursor.TEXT)
+    assert system_cursor.shown == pygame.Cursor(pygame.SYSTEM_CURSOR_IBEAM)
+
+    shown.set_cursor(Cursor.POINT)
+    assert system_cursor.shown == pygame.Cursor(pygame.SYSTEM_CURSOR_ARROW)
