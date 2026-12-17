@@ -33,12 +33,13 @@ class _Allowance:
     limit: float
     absent_limit: float
     used: float = 0.0
-    # the part that was used while the player was gone
+    # the part that was used during the player's current absence
     used_absent: float = 0.0
 
-    def left(self, absent: bool) -> float:
+    def left(self, short: bool) -> float:
+        """When it is short, no more than the limit of an absence, but never more than there is."""
         left = self.limit - self.used
-        if absent:
+        if short:
             left = min(left, self.absent_limit - self.used_absent)
         return max(0.0, left)
 
@@ -92,6 +93,12 @@ class MatchClock:
         self._held_until = max(self._held_until, self._now) + seconds
 
     def set_present(self, player: int, present: bool) -> None:
+        if self._present[player] and not present:
+            # every absence has the short time of its own, within what is left of the normal time
+            if player == self._active:
+                self._turn.used_absent = 0.0
+            if player == self._decider:
+                self._decision.used_absent = 0.0
         self._present[player] = present
 
     # the state
@@ -102,7 +109,9 @@ class MatchClock:
 
     @property
     def time_left(self) -> float:
-        return self._allowance().left(absent=not self._present[self.acting])
+        """Of a player who is gone, the normal time until their pause is used up, and the short time from then on."""
+        player = self.acting
+        return self._allowance().left(short=not self._present[player] and self._pause[player] <= EPSILON)
 
     @property
     def starts_in(self) -> float:

@@ -372,6 +372,55 @@ async def test_absent_players_turns_last_10_seconds():
 
 
 @run_async
+async def test_paused_clock_shows_the_time_that_is_really_left():
+    async with new_server() as server:
+        await server.start()
+        stayed = server.waiting
+        server.time.advance(10)
+
+        server.leave(server.active)
+
+        paused = stayed.last(m.ClockChanged)
+        assert (paused.running, paused.milliseconds) == (False, pytest.approx(65_000, abs=2))
+        server.time.advance(60)
+        short = stayed.last(m.ClockChanged)
+        assert (short.running, short.milliseconds) == (True, pytest.approx(10_000, abs=2))
+
+
+@run_async
+async def test_player_who_leaves_again_without_pause_gets_10_seconds_and_not_the_rest_of_the_last_10():
+    async with new_server() as server:
+        await server.start()
+        leaver, stayed = server.active, server.waiting
+        server.leave(leaver)
+        server.time.advance(60 + 9.5)
+        await server.rejoin(leaver)
+        assert leaver.last(m.ClockChanged).milliseconds == pytest.approx(65_500, abs=2)
+
+        server.leave(leaver)
+
+        assert stayed.last(m.ClockChanged).milliseconds == pytest.approx(10_000, abs=2)
+        server.time.advance(9.9)
+        assert server.match.turn == 1
+        server.time.advance(0.1)
+        assert server.match.turn == 2
+
+
+@run_async
+async def test_6_seconds_stay_6_seconds_when_the_pause_is_used_up():
+    async with new_server() as server:
+        await server.start()
+        server.time.advance(69)
+        server.leave(server.active)
+
+        server.time.advance(60 + 5.9)
+        assert server.match.turn == 1
+        server.time.advance(0.1)
+
+        assert server.match.turn == 2
+
+
+@run_async
 async def test_absent_players_decisions_last_3_seconds():
     async with new_server() as server:
         table = blocking()

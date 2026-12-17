@@ -202,7 +202,7 @@ Running out of time never loses a match by itself, however often it happens.
 ### Disconnecting
 
 - Each player has **60 seconds for the whole match** during which the match pauses while they are disconnected. Coming back doesn't refill them.
-- When they are used up, the match goes on. Until the player is back, their turns last **10 seconds** and their choices **3 seconds**, with the same automatic actions, so the opponent can play to win.
+- When they are used up, the match goes on and the player's time drops to **10 seconds** for a turn and **3 seconds** for a choice. If less was left, it stays as it was. Their turns and choices stay this short until they are back, with the same automatic actions, so the opponent can play to win.
 - A player who logs in again can rejoin for as long as the match lasts, and finds it as it is by then.
 - If both players are gone and have used up their pauses, the match ends without a result.
 

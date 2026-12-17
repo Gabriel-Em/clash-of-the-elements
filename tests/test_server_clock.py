@@ -145,15 +145,74 @@ def test_returning_player_has_what_is_left_of_the_turn():
     assert clock.time_left == pytest.approx(67)
 
 
-def test_leaving_again_does_not_start_the_10_seconds_again():
+@pytest.mark.parametrize(("away", "left"), [(8, 10), (9.99, 10)])
+def test_every_absence_has_the_10_seconds_of_its_own(away, left):
     clock = new_clock(pause=0)
     clock.set_present(ALICE, False)
-    after(clock, 8)
+    after(clock, away)
     clock.set_present(ALICE, True)
 
     clock.set_present(ALICE, False)
 
-    assert clock.time_left == pytest.approx(2)
+    assert clock.time_left == pytest.approx(left)
+
+
+def test_leaving_again_and_again_never_gives_more_than_the_turn():
+    clock = new_clock(pause=0)
+    for seconds in range(9, 73, 9):
+        clock.set_present(ALICE, False)
+        after(clock, seconds)
+        clock.set_present(ALICE, True)
+
+    clock.set_present(ALICE, False)
+
+    # 72 of the 75 seconds are used
+    assert clock.time_left == pytest.approx(3)
+
+
+def test_every_absence_has_the_3_seconds_of_a_decision_of_its_own():
+    clock = new_clock(pause=0)
+    clock.ask(BOBBY)
+    clock.set_present(BOBBY, False)
+    after(clock, 2.5)
+    clock.set_present(BOBBY, True)
+
+    clock.set_present(BOBBY, False)
+
+    assert clock.time_left == pytest.approx(3)
+
+
+def test_hearing_again_that_a_player_is_gone_changes_nothing():
+    clock = new_clock(pause=0)
+    clock.set_present(ALICE, False)
+    after(clock, 4)
+
+    clock.set_present(ALICE, False)
+
+    assert clock.time_left == pytest.approx(6)
+
+
+@pytest.mark.parametrize(("used", "before", "afterwards"), [(0, 75, 10), (10, 65, 10), (65, 10, 10), (69, 6, 6), (74.5, 0.5, 0.5)])
+def test_time_drops_to_10_seconds_only_when_the_pause_is_used_up(used, before, afterwards):
+    clock = after(new_clock(), used)
+
+    clock.set_present(ALICE, False)
+
+    assert clock.time_left == pytest.approx(before)
+    assert after(clock, used + 59.9).time_left == pytest.approx(before)
+    assert after(clock, used + 60).time_left == pytest.approx(afterwards)
+    assert not clock.is_out_of_time
+
+
+def test_decision_drops_to_3_seconds_only_when_the_pause_is_used_up():
+    clock = new_clock()
+    clock.ask(BOBBY)
+    after(clock, 5)
+
+    clock.set_present(BOBBY, False)
+
+    assert clock.time_left == pytest.approx(15)
+    assert after(clock, 65).time_left == pytest.approx(3)
 
 
 def test_absent_players_decision_lasts_3_seconds():
@@ -242,7 +301,8 @@ class Ticking:
             (used, used_absent), limit, short, who = self.turn, 30, 7, self.active
         else:
             (used, used_absent), limit, short, who = self.decision, 11, 3, self.decider
-        return max(0, limit - used if self.present[who] else min(limit - used, short - used_absent))
+        is_short = not self.present[who] and not self.pool[who]
+        return max(0, min(limit - used, short - used_absent) if is_short else limit - used)
 
 
 def test_clock_agrees_with_counting_every_second():
@@ -259,6 +319,12 @@ def test_clock_agrees_with_counting_every_second():
             match rng.randrange(6):
                 case 0 | 1:
                     player, present = rng.randrange(2), rng.random() < 0.5
+                    if simple.present[player] and not present:
+                        # a new absence
+                        if player == simple.active:
+                            simple.turn[1] = 0
+                        if player == simple.decider:
+                            simple.decision[1] = 0
                     simple.present[player] = present
                     clock.set_present(player, present)
                 case 2:
