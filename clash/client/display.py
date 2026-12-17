@@ -43,6 +43,15 @@ def fit(content: Point, container: Point) -> pygame.Rect:
     return fitted
 
 
+def cover(content: Point, container: Point) -> pygame.Rect:
+    """The smallest rectangle with the proportions of the content that fills the container, in the same middle."""
+    width, height = max(1, container[0]), max(1, container[1])
+    scale = max(width / content[0], height / content[1])
+    covering = pygame.Rect(0, 0, max(width, round(content[0] * scale)), max(height, round(content[1] * scale)))
+    covering.topleft = (width - covering.width) // 2, (height - covering.height) // 2
+    return covering
+
+
 def to_canvas(point: Point, canvas: Point, window: Point) -> tuple[int, int]:
     """Where a point of the window lies on the canvas. It can be outside, in the bars around it."""
     area = fit(canvas, window)
@@ -63,7 +72,7 @@ def initial_window_size(screen: Point) -> tuple[int, int]:
 
 
 class Display:
-    """A window with a canvas, which is enlarged or reduced to fit and keeps its proportions."""
+    """A window, which can show a canvas of a fixed size or be drawn to in its own pixels."""
 
     def __init__(
         self,
@@ -110,15 +119,15 @@ class Display:
 
     # the mouse
 
-    def pointer(self) -> tuple[int, int]:
-        """The mouse, on the canvas."""
-        return to_canvas(pygame.mouse.get_pos(), self.canvas.get_size(), self._window.size)
+    def pointer(self, size: tuple[int, int]) -> tuple[int, int]:
+        """The mouse, in a picture of this size that is fitted into the window."""
+        return to_canvas(pygame.mouse.get_pos(), size, self._window.size)
 
-    def on_canvas(self, event: pygame.Event) -> pygame.Event:
-        """The event with its position on the canvas."""
+    def on_canvas(self, event: pygame.Event, size: tuple[int, int]) -> pygame.Event:
+        """The event with its position in a picture of this size that is fitted into the window."""
         if "pos" not in event.dict:
             return event
-        position = to_canvas(event.pos, self.canvas.get_size(), self._window.size)
+        position = to_canvas(event.pos, size, self._window.size)
         return pygame.Event(event.type, event.dict | {"pos": position})
 
     # drawing, in pixels of the window
@@ -135,12 +144,27 @@ class Display:
         return texture
 
     def draw(
-        self, texture: Texture, center: Point, size: Point, angle: float = 0.0, opacity: float = 1.0
+        self,
+        texture: Texture,
+        center: Point,
+        size: Point,
+        angle: float = 0.0,
+        opacity: float = 1.0,
+        color: pygame.typing.ColorLike = "white",
     ) -> None:
+        """Clockwise by the angle. The color multiplies the texture's."""
         area = pygame.Rect(0, 0, round(size[0]), round(size[1]))
         area.center = round(center[0]), round(center[1])
-        texture.sdl.alpha = round(255 * opacity)
+        texture.sdl.color = pygame.Color(color)
+        texture.sdl.alpha = max(0, min(255, round(255 * opacity)))
         texture.sdl.draw(dstrect=area, angle=angle)
+
+    def fill(self, rect: pygame.Rect, color: pygame.typing.ColorLike, opacity: float = 1.0) -> None:
+        fill = pygame.Color(color)
+        fill.a = max(0, min(255, round(255 * opacity)))
+        self._renderer.draw_color = fill
+        self._renderer.draw_blend_mode = pygame.BLENDMODE_BLEND
+        self._renderer.fill_rect(rect)
 
     def draw_canvas(self) -> None:
         self.clear()
@@ -150,6 +174,10 @@ class Display:
     def pixel(self, position: tuple[int, int]) -> pygame.Color:
         """Of what has been drawn and not yet presented. Waits until the graphics card has drawn it."""
         return self._renderer.to_surface(area=pygame.Rect(position, (1, 1))).get_at((0, 0))
+
+    def picture(self) -> pygame.Surface:
+        """All that has been drawn and not yet presented."""
+        return self._renderer.to_surface()
 
     def present(self) -> None:
         self._renderer.present()

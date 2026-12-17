@@ -8,6 +8,7 @@ from pygame_gui.elements import UIButton, UILabel, UITextBox
 from clash.client.app import App
 from clash.client.connection import Connected
 from clash.client.look import LOGICAL_SIZE
+from clash.client.style import DESIGN_SIZE
 
 PATIENCE = 10
 
@@ -38,8 +39,10 @@ class NoLogins:
         return None
 
 
-class CanvasOnly:
-    """Takes the place of the window on the screen: a point of it is the same point of the canvas."""
+class NoScreen:
+    """Takes the place of the window and the graphics card: a point of it is the same point of every screen."""
+
+    size = DESIGN_SIZE
 
     def __init__(self):
         # a surface of its own, so that a test can have more than one window
@@ -49,11 +52,26 @@ class CanvasOnly:
     def set_title(self, title):
         self.title = title
 
-    def pointer(self):
+    def pointer(self, size):
         return pygame.mouse.get_pos()
 
-    def on_canvas(self, event):
+    def on_canvas(self, event, size):
         return event
+
+    def texture(self, surface, additive=False):
+        return surface.get_size()
+
+    def draw(self, *arguments, **options):
+        pass
+
+    def fill(self, *arguments):
+        pass
+
+    def clear(self):
+        pass
+
+    def draw_canvas(self):
+        pass
 
 
 class Window:
@@ -66,7 +84,7 @@ class Window:
             self.connections.append(FakeConnection())
             return self.connections[-1]
 
-        self.app = App(CanvasOnly(), connect or connect_fake, logins or NoLogins())
+        self.app = App(NoScreen(), connect or connect_fake, logins or NoLogins())
 
     @property
     def sent(self):
@@ -103,7 +121,9 @@ class Window:
 
     def texts(self):
         boxes = ["".join(_box_text(box)) for box in self._visible(UITextBox)]
-        return [element.text for element in self._visible(UILabel | UIButton) if element.text] + boxes
+        labels = [element.text for element in self._visible(UILabel | UIButton) if element.text]
+        # the match writes its texts itself
+        return labels + boxes + self.app.painter.texts
 
     def shows(self, text):
         return any(text in shown for shown in self.texts())
@@ -127,12 +147,13 @@ class Window:
     def card_position(self, uid):
         """A point of the match screen where this card can be clicked, even if others cover a part of it."""
         screen = self.app.screen
-        cards = (screen._graveyards or screen.board).cards
-        rect = next(placed.rect for placed in cards if placed.view.uid == uid)
-        for x in range(rect.left + 2, rect.right, 4):
-            placed = screen._card_at((x, rect.centery))
-            if placed and placed.view.uid == uid:
-                return x, rect.centery
+        shown = screen._graveyards or screen.board
+        rect = next(placed.rect for placed in shown.cards if placed.view.uid == uid).clip((0, 0, *DESIGN_SIZE))
+        for y in (rect.centery, rect.top + 14, rect.bottom - 6):
+            for x in range(rect.left + 2, rect.right, 3):
+                placed = shown.card_at((x, y))
+                if placed and placed.view.uid == uid:
+                    return x, y
         raise AssertionError(f"card {uid} is completely covered")
 
     def scroll(self, position, amount):

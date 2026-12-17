@@ -11,7 +11,7 @@ from pygame_gui.elements import UIButton, UICheckBox, UILabel, UIPanel, UITextBo
 from clash.cards import Card
 from clash.client.card_faces import ASPECT
 from clash.client.drawing import card_image, draw_panel
-from clash.client.look import GOLD, GREEN, LOGICAL_SIZE
+from clash.client.look import GOLD, GREEN
 from clash.protocol.messages import ChatLine
 
 MAX_CHAT_LENGTH = 150
@@ -180,7 +180,7 @@ class Dialog(UIWindow):
         field_height = 56 if max_answer_length else 0
         height = 190 + field_height + 26 * (text.count("\n") + len(text) // 55)
         rect = pygame.Rect(0, 0, self.WIDTH, height)
-        rect.center = LOGICAL_SIZE[0] // 2, LOGICAL_SIZE[1] // 2
+        rect.center = ui.window_resolution[0] // 2, ui.window_resolution[1] // 2
         super().__init__(rect, ui, draggable=False, always_on_top=True)
         self.title = title
         self.text = text
@@ -198,9 +198,11 @@ class Dialog(UIWindow):
 
         self._closed = closed
         self._commands = [command for _, command in buttons]
+        # in the order of the arguments
+        self.buttons: list[UIButton] = []
         for index, (label, _) in enumerate(reversed(buttons)):
             choice = len(buttons) - 1 - index
-            add_button(
+            button = add_button(
                 ui,
                 (self.WIDTH - 190 - index * 172, height - 64, 160, 42),
                 label,
@@ -208,6 +210,7 @@ class Dialog(UIWindow):
                 "primary" if choice == 0 else None,
                 self,
             )
+            self.buttons.insert(0, button)
         self.set_blocking(True)
         if self.field:
             ui.set_focus_set(self.field)

@@ -7,14 +7,20 @@ from pathlib import Path
 
 import pygame
 import pytest
-from window import FakeConnection, NoLogins
+from table import ME, Table
+from window import FakeConnection, NoLogins, NoScreen
 
 from clash.client import render_check
 from clash.client.app import App
-from clash.client.display import Display, fit, initial_window_size, to_canvas
+from clash.client.card_faces import Face
+from clash.client.display import Display, cover, fit, initial_window_size, to_canvas
 from clash.client.look import LOGICAL_SIZE
+from clash.client.painter import Painter
 from clash.client.screens.login import LoginScreen
+from clash.client.screens.match import MatchScreen
 from clash.client.screens.register import RegisterScreen
+from clash.protocol import messages as m
+from clash.rules import view_for
 
 CLIENT = Path(__file__).parent.parent / "clash"
 CANVAS = (1600, 900)
@@ -88,6 +94,14 @@ def test_first_window_fits_the_screen(screen, window):
 # the window
 
 
+@pytest.mark.parametrize(
+    ("window", "expected"),
+    [((1920, 1080), (0, 0, 1920, 1080)), ((1920, 1200), (-107, 0, 2133, 1200)), ((2560, 1080), (0, -180, 2560, 1440))],
+)
+def test_background_fills_windows_of_every_shape(window, expected):
+    assert tuple(cover((2560, 1440), window)) == expected
+
+
 def test_canvas_is_shown_between_black_bars(shown):
     shown.canvas.fill((200, 30, 40))
 
@@ -112,11 +126,11 @@ def test_texture_keeps_transparency_and_can_add_light(shown):
 
 
 def test_events_are_moved_onto_the_canvas(shown):
-    moved = shown.on_canvas(pygame.Event(pygame.MOUSEBUTTONDOWN, pos=(500, 350), button=3))
+    moved = shown.on_canvas(pygame.Event(pygame.MOUSEBUTTONDOWN, pos=(500, 350), button=3), CANVAS)
     key = pygame.Event(pygame.KEYDOWN, key=pygame.K_a)
 
     assert (moved.type, moved.pos, moved.button) == (pygame.MOUSEBUTTONDOWN, (800, 450), 3)
-    assert shown.on_canvas(key) is key
+    assert shown.on_canvas(key, CANVAS) is key
 
 
 def test_title_can_be_changed(shown):
@@ -155,6 +169,39 @@ def test_client_is_used_with_the_mouse_in_a_window_of_another_shape(shown, monke
 
     assert isinstance(app.screen, RegisterScreen)
     assert app.running
+
+
+@pytest.mark.parametrize("size", [(1280, 720), (1920, 1080), (2560, 1440)])
+def test_match_is_drawn_in_the_pixels_of_the_window(size, monkeypatch):
+    display = Display("Test", CANVAS, size=size, hidden=True, vsync=False)
+    try:
+        app = App(display, FakeConnection, NoLogins())
+        app.profile = m.Profile("alice", "Alice", "alice@example.com", 0, 0)
+        table = Table(mine={"battle": ["Zrul"], "hand": ["June"]})
+        app.show(MatchScreen, m.MatchState("Bobby", view_for(table.match, ME), (), None))
+        app.screen._stage.advance(60)
+        made = []
+        texture = display.texture
+        monkeypatch.setattr(display, "texture", lambda surface, additive=False: made.append(surface.get_size()) or texture(surface, additive))
+
+        app.draw()
+
+        # the creature in the battle zone and the card in the inspector, pixel for pixel
+        scale = size[0] / 1920
+        for width in (156, 320):
+            assert any(abs(w - width * scale) <= 1 and abs(h - width * 1.4 * scale) <= 2 for w, h in made), width
+        assert max(display.pixel((size[0] // 2, size[1] // 2))[:3]) > 20
+    finally:
+        display.close()
+
+
+def test_painter_keeps_its_textures_within_their_budget():
+    painter = Painter(NoScreen(), max_bytes=400_000)
+
+    for width in range(40, 200):
+        painter.card(None, Face.COMPACT, (500, 500), (width, width * 1.4))
+
+    assert 0 < painter.textures.bytes_used <= 400_000
 
 
 def test_pre_rendered_card_images_are_not_used():

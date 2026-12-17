@@ -4,7 +4,10 @@ from table import ANY_DECK, BY_NAME, CARDS, ME, OPPONENT, Table, engaged, sick
 from window import Window
 
 from clash.cards import Zone
-from clash.client.board import OPPONENT_ZONES, OWN_ZONES, Board, spread
+from clash.client.board import Board
+from clash.client.card_faces import Face
+from clash.client.layout import OPPONENT_ZONES, OWN_ZONES, SCREEN, spread
+from clash.client.match_panels import AVATARS, avatars_for
 from clash.client.screens.match import MatchScreen
 from clash.protocol import messages as m
 from clash.rules import Phase, view_for
@@ -98,7 +101,13 @@ def test_every_card_lies_in_its_zone():
             placed = [card for card in board.cards if card.view.uid in uids]
             # the opponent's hand is only a number
             assert len(placed) == (0 if (player, zone) == (OPPONENT, Zone.HAND) else len(uids))
-            assert all(zones[zone].contains(card.rect) for card in placed), (player, zone)
+            for card in placed:
+                if zone is Zone.HAND:
+                    # a fan, of which the screen shows the top
+                    assert zones[zone].left <= card.rect.left and card.rect.right <= zones[zone].right
+                    assert card.rect.top >= zones[zone].top and card.rect.clip(SCREEN).height > 60
+                else:
+                    assert zones[zone].contains(card.rect), (player, zone)
 
 
 def test_engaged_cards_lie_sideways():
@@ -154,6 +163,20 @@ def test_sixth_safeguard_can_be_attacked_with_the_mouse():
     assert window.sent == [m.AttackSafeguards(table.mine("Zrul", "battle"), tuple(table.safeguards(6)))]
 
 
+def test_raised_card_of_the_hand_stays_under_the_mouse_where_it_has_risen_to():
+    table = Table(mine={"hand": ["Flux", "June", "Baraq"]})
+    window = MatchWindow(table)
+    uid = table.mine("June", "hand")
+    position = window.card_position(uid)
+    window.hover(position)
+
+    window.hover((position[0], 800))
+
+    assert window.screen._hovered == uid
+    window.hover((position[0], 600))
+    assert window.screen._hovered != uid
+
+
 def test_top_card_is_found_where_cards_overlap():
     table = Table(mine={"hand": ["Flux"] * 20})
     board = Board(view_for(table.match, ME))
@@ -161,8 +184,9 @@ def test_top_card_is_found_where_cards_overlap():
     rects = {placed.view.uid: placed.rect for placed in board.cards}
 
     for uid in hand:
-        assert board.card_at((rects[uid].left + 3, rects[uid].centery)).view.uid == uid
-    assert board.card_at((rects[hand[0]].right - 3, rects[hand[0]].centery)).view.uid != hand[0]
+        rect = rects[uid]
+        assert any(board.card_at((x, rect.top + 30)).view.uid == uid for x in range(rect.left + 12, rect.left + 30))
+    assert board.card_at((rects[hand[0]].right - 3, rects[hand[0]].top + 40)).view.uid != hand[0]
 
 
 # playing with the mouse
@@ -280,7 +304,8 @@ def test_revealed_safeguard_is_shown_and_other_cards_can_still_be_looked_at():
     # the mouse happens to lie on a card
     pygame.mouse.set_pos(window.card_position(table.mine("Zrul", "battle")))
     window.frames()
-    assert window.shows("This creature can attack during the same turn it was summoned.")
+    assert window.screen._preview.card.name == "Zrul"
+    assert window.shows("It can attack the turn it is summoned.")
 
     window.match_changed()
     assert window.shows("Your safeguard 1 was Decadence of Life.")
@@ -307,13 +332,13 @@ def test_card_under_the_mouse_is_explained_with_its_state():
     window = MatchWindow(table)
 
     window.hover(window.card_position(table.theirs("Baraq")))
-    assert window.shows("Cost: 7   Power: 3500")
+    assert window.screen._preview.card.name == "Baraq"
     assert window.shows("Engaged until its owner's next turn.")
     assert window.shows("mana zone when it is destroyed")
     window.hover(window.card_position(table.mine("June", "battle")))
     assert window.shows("it can't attack this turn")
     window.hover(window.card_position(table.theirs("Volta")))
-    assert window.shows("destroy all other creatures of power 2000 or less")
+    assert window.screen._preview.card.name == "Volta"
 
 
 def test_face_down_cards_reveal_nothing():
@@ -410,7 +435,7 @@ def test_cards_behind_the_open_graveyards_can_not_be_clicked():
     position = window.card_position(table.match.zones[ME][Zone.HAND][4].uid)
     window.click_at(OWN_ZONES[Zone.GRAVEYARD].center)
 
-    window.click_at((position[0], 760))
+    window.click_at(position)
 
     assert selected(window) == []
 
@@ -507,3 +532,88 @@ def test_every_card_can_be_shown_on_the_board():
     window = MatchWindow(table)
     window.frames()
     window.click_at(OWN_ZONES[Zone.GRAVEYARD].center)
+
+
+def test_double_click_on_next_phase_does_not_end_the_turn():
+    table = Table(Phase.SUMMON)
+    window = MatchWindow(table)
+    position = window.button("Next phase").rect.center
+    window.click("Next phase")
+    table.match.next_phase(ME)
+    window.match_changed()
+    assert window.button("End turn").rect.center == position
+
+    window.click_at(position)
+
+    assert window.sent == [m.NextPhase()]
+    for _ in range(40):
+        window.frames(1)
+    window.click_at(position)
+    assert window.sent == [m.NextPhase(), m.EndTurn()]
+
+
+def test_end_turn_works_at_once_when_the_phase_did_not_just_change():
+    window = MatchWindow(Table(Phase.ATTACK))
+
+    window.click("End turn")
+
+    assert window.sent == [m.EndTurn()]
+
+
+def test_button_that_passes_always_has_the_same_place():
+    places = {}
+    for phase, text in ((Phase.MANA, "Next phase"), (Phase.SUMMON, "Next phase"), (Phase.ATTACK, "End turn")):
+        places[phase] = MatchWindow(Table(phase, {"hand": ["Jollish"]})).button(text).rect.center
+    table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"battle": ["Hulor"]})
+    table.attack_safeguards("Zrul", 3)
+    places["block"] = MatchWindow(table, OPPONENT).button("Don't block").rect.center
+
+    assert len(set(places.values())) == 1
+
+
+def test_chat_can_be_folded_up():
+    window = MatchWindow(Table())
+    chat = window.screen.chat
+
+    window.click_at(chat.fold_button.rect.center)
+    assert not chat.field.visible
+    window.receive(m.RoomChat(m.ChatLine("Bobby", "hello")))
+    assert window.shows("Chat (1)")
+    window.click_at(chat.fold_button.rect.center)
+
+    assert chat.field.visible
+    assert window.shows("Bobby: hello")
+
+
+def test_players_and_counts_are_shown():
+    window = MatchWindow(Table(mine={"hand": ["Flux"] * 3, "deck": ["June"] * 17}))
+
+    for text in ("Alice", "Bobby", "3", "17", "Turn 1", "Mana", "Summon", "Attack"):
+        assert text in window.texts()
+
+
+def test_two_players_never_have_the_same_avatar_and_both_see_the_same_ones():
+    names = ["PlayerOne", "PlayerTwo", "Alice", "Bobby", *(f"player_{number}" for number in range(60))]
+    for first in names:
+        for second in names:
+            if first == second:
+                continue
+            one, two = avatars_for(first, second)
+            assert one != two, (first, second)
+            assert avatars_for(second, first) == (two, one)
+            assert {one, two} <= set(AVATARS)
+
+
+def test_cards_are_prepared_before_they_appear():
+    window = MatchWindow(Table())
+    painter = window.app.painter
+    window.frames(400)
+    made = []
+    display = window.app.display
+    display.texture = lambda surface, additive=False: made.append(surface.get_size())
+
+    for card in CARDS.values():
+        for face, width in ((Face.COMPACT, 156), (Face.COMPACT, 94), (Face.MANA, 80), (Face.FULL, 176), (Face.FULL, 320), (Face.FULL, 124), (Face.FULL, 264), (Face.MANA, 44)):
+            painter.card(card, face, (500, 500), (width, round(width * 1.4)))
+
+    assert made == []

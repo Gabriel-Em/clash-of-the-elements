@@ -13,21 +13,13 @@ from itertools import groupby
 import pygame
 
 from clash.cards import Card, Zone
-from clash.client.board import (
-    ATTACKED,
-    ATTACKER,
-    LEFT,
-    OPPONENT_ZONES,
-    OWN_ZONES,
-    SMALL_CARD,
-    WIDTH,
-    Board,
-    Highlight,
-    PlacedCard,
-)
-from clash.client.drawing import card_image, draw_glow, draw_text
-from clash.client.look import GOLD, LOGICAL_SIZE, RED, TEXT
+from clash.client import layout, style
+from clash.client.board import ATTACKED, ATTACKER, GRANTED, Board, Highlight, collection
+from clash.client.card_faces import Face
+from clash.client.layout import OPPONENT_ZONES, OWN_ZONES, PlacedCard
 from clash.client.match_events import apply_event, describe_event
+from clash.client.painter import Painter
+from clash.client.style import Typeface
 from clash.protocol.pacing import (
     ATTACK_TIME,
     BANNER_TIME,
@@ -57,8 +49,6 @@ from clash.rules import (
 # in seconds; when more than this is waiting, everything is played faster
 MAX_WAITING_TIME = 6.0
 
-GRANTED = Highlight("#4fd67a", frame=4, reach=26)
-
 # draws a board, without the cards with these uids
 DrawBoard = Callable[[Board, frozenset[int]], None]
 
@@ -81,7 +71,7 @@ class Step:
     def start(self, before: Board, after: Board) -> None:
         self._before, self._after = before, after
 
-    def draw(self, surface: pygame.Surface, progress: float, draw_board: DrawBoard) -> None:
+    def draw(self, painter: Painter, progress: float, draw_board: DrawBoard) -> None:
         """The progress goes from 0 to 1."""
         draw_board(self._before, frozenset())
 
@@ -94,6 +84,8 @@ class _Pose:
     size: tuple[int, int]
     angle: float
     card: int | None
+    face: Face
+    safeguard: int | None = None
 
 
 class Glide(Step):
@@ -128,38 +120,48 @@ class Glide(Step):
                 self._shifts[uid] = start, end
         self._hidden = frozenset(self._shifts.keys() | (new.keys() & travelling))
 
-    def draw(self, surface: pygame.Surface, progress: float, draw_board: DrawBoard) -> None:
+    def draw(self, painter: Painter, progress: float, draw_board: DrawBoard) -> None:
         draw_board(self._after, self._hidden)
         progress = progress * progress * (3 - 2 * progress)
         # the cards that the step is about pass over the ones that only make room
         for start, end in (*self._shifts.values(), *self._travels):
-            _draw_between(surface, start, end, progress)
+            _draw_between(painter, start, end, progress)
 
 
 def _pose(placed: PlacedCard) -> _Pose:
+    view = placed.view
     return _Pose(
-        pygame.Vector2(placed.rect.center), placed.size, -90.0 if placed.view.engaged else 0.0, placed.view.card
+        pygame.Vector2(placed.rect.center), placed.size, placed.angle, view.card, placed.face, view.safeguard_number
     )
 
 
 def _spot(zone: Zone, own: bool, card: int | None) -> _Pose:
     """Where cards come from and go to that are not on the board: decks, covered graveyard cards, the opponent's hand."""
     zones = OWN_ZONES if own else OPPONENT_ZONES
-    center = zones[zone].center if zone in zones else (LEFT + WIDTH // 2, -SMALL_CARD[1])
-    return _Pose(pygame.Vector2(center), SMALL_CARD, 0.0, card if zone is Zone.GRAVEYARD else None)
+    if zone in zones:
+        center, width = zones[zone].center, layout.BACK_ROW_WIDTH
+    else:
+        center, width = (layout.SCREEN.centerx, 0), layout.OPPONENT_HAND_WIDTH
+    shown = card if zone is Zone.GRAVEYARD else None
+    return _Pose(pygame.Vector2(center), layout.card_size(width), 0.0, shown, Face.COMPACT)
 
 
-def _draw_between(surface: pygame.Surface, start: _Pose, end: _Pose, progress: float) -> None:
+def _draw_between(painter: Painter, start: _Pose, end: _Pose, progress: float) -> None:
     width, height = (a + (b - a) * progress for a, b in zip(start.size, end.size))
-    card = end.card if progress >= 0.5 else start.card
+    shown = end if progress >= 0.5 else start
     if start.card != end.card:
         # turns over on the way
         width *= abs(math.cos(math.pi * progress))
-    image = pygame.transform.smoothscale(card_image(card, (181, 250)), (max(1, round(width)), round(height)))
+    center, size = tuple(start.center.lerp(end.center, progress)), (max(1.0, width), height)
     angle = start.angle + (end.angle - start.angle) * progress
-    if angle:
-        image = pygame.transform.rotozoom(image, angle, 1.0)
-    surface.blit(image, image.get_rect(center=start.center.lerp(end.center, progress)))
+    # one image for the whole way, or every size on it would be made and kept
+    made_for = shown.size[0]
+    if shown.card is not None:
+        painter.card(collection()[shown.card], shown.face, center, size, angle, made_for=made_for)
+    elif shown.safeguard:
+        painter.safeguard(shown.safeguard, center, size, angle, made_for=made_for)
+    else:
+        painter.card(None, shown.face, center, size, angle, made_for=made_for)
 
 
 class Arrow(Step):
@@ -171,41 +173,49 @@ class Arrow(Step):
 
     def start(self, before: Board, after: Board) -> None:
         super().start(before, after)
-        rects = {placed.view.uid: placed.rect for placed in before.cards}
-        self._source_rect = rects[self._source]
-        self._target_rects = [rects[uid] for uid in self._targets]
+        cards = {placed.view.uid: placed for placed in before.cards}
+        self._source_card = cards[self._source]
+        self._target_cards = [cards[uid] for uid in self._targets]
 
-    def draw(self, surface: pygame.Surface, progress: float, draw_board: DrawBoard) -> None:
+    def draw(self, painter: Painter, progress: float, draw_board: DrawBoard) -> None:
         draw_board(self._before, frozenset())
-        _draw_highlight(surface, self._source_rect, ATTACKER)
+        start = self._source_card.rect.center
+        _draw_highlight(painter, self._source_card, ATTACKER)
         length = min(1.0, progress * 2.5)
-        for rect in self._target_rects:
+        for target in self._target_cards:
             if length == 1.0:
-                _draw_highlight(surface, rect, ATTACKED)
-            _draw_arrow(surface, self._source_rect.center, rect.center, length)
-        if not self._target_rects:
-            # directly at a player, who is beyond the edge of the board
-            edge = 10 if self._own_attack else LOGICAL_SIZE[1] - 30
-            _draw_arrow(surface, self._source_rect.center, (LEFT + WIDTH // 2, edge), length)
+                _draw_highlight(painter, target, ATTACKED)
+            draw_arrow(painter, start, target.rect.center, length)
+        if not self._target_cards:
+            # directly at a player
+            plate = layout.OPPONENT_PLATE if self._own_attack else layout.OWN_PLATE
+            draw_arrow(painter, start, layout.avatar(plate).center, length)
 
 
-def _draw_highlight(surface: pygame.Surface, rect: pygame.Rect, highlight: Highlight) -> None:
-    # only the frame and the light, around the card that is already drawn
-    draw_glow(surface, rect, highlight.color, highlight.reach, highlight.frame)
+def _draw_highlight(painter: Painter, placed: PlacedCard, highlight: Highlight) -> None:
+    # only the light, around the card that is already drawn
+    painter.halo(placed.rect.center, placed.size, highlight.color, highlight.reach, placed.angle, 0.9)
 
 
-def _draw_arrow(surface: pygame.Surface, start: Sequence[int], end: Sequence[int], length: float) -> None:
-    start = pygame.Vector2(start)
-    tip = start.lerp(pygame.Vector2(end), length)
-    if start.distance_to(tip) < 40:
+def draw_arrow(painter: Painter, start: Sequence[float], end: Sequence[float], length: float) -> None:
+    """A bow of light, with light flowing towards its tip."""
+    start, end = pygame.Vector2(start), pygame.Vector2(end)
+    whole = end - start
+    if whole.length() < 40:
         return
-    direction = (tip - start).normalize()
-    side = direction.rotate(90)
-    neck = tip - direction * 34
-    for grow, color in ((4, "#3a0a08"), (0, ATTACKER.color)):
-        pygame.draw.line(surface, color, start, neck, width=10 + 2 * grow)
-        head = [tip + direction * grow, neck + side * (20 + grow), neck - side * (20 + grow)]
-        pygame.draw.polygon(surface, color, head)
+    bend = start.lerp(end, 0.5) + whole.rotate(90) * 0.1
+    count = max(12, round(whole.length() / 22))
+    shown = [start.lerp(bend, at).lerp(bend.lerp(end, at), at) for at in (i / count for i in range(count + 1))]
+    shown = shown[: max(2, round(count * length) + 1)]
+    flow = pygame.time.get_ticks() / 90
+    for index, (here, there) in enumerate(zip(shown, shown[1:])):
+        step = there - here
+        middle, angle = (here + there) / 2, math.degrees(math.atan2(step.y, step.x))
+        strength = 0.6 + 0.4 * math.sin(index * 0.6 - flow)
+        painter.light("glow", middle, (step.length() * 3.4, 54), angle, strength, ATTACKER.color)
+        painter.light("glow", middle, (step.length() * 2.6, 18), angle, 1.0, "#ffe0c0")
+    step = shown[-1] - shown[-2]
+    painter.light("trail", shown[-1], (170, 86), math.degrees(math.atan2(step.y, step.x)), 1.0, "#ff8a5c")
 
 
 class Battle(Step):
@@ -224,17 +234,18 @@ class Battle(Step):
             (rects[event.defender], event.defender_power, event.defender_power >= event.attacker_power),
         ]
 
-    def draw(self, surface: pygame.Surface, progress: float, draw_board: DrawBoard) -> None:
+    def draw(self, painter: Painter, progress: float, draw_board: DrawBoard) -> None:
         draw_board(self._before, frozenset())
         # the numbers jump out and then stay
-        size = round(34 + 22 * max(0.0, 1 - progress * 4))
+        jump = max(0.0, 1 - progress * 4)
+        size = round(40 + 24 * jump)
         for rect, power, is_stronger in self._sides:
-            color = GOLD if is_stronger else RED
-            label = pygame.Rect(0, 0, size * 3.2, size * 1.4)
+            color = style.GOLD if is_stronger else style.DANGER
+            painter.light("glow", rect.center, (size * 7, size * 4), opacity=0.6, color=color)
+            label = pygame.Rect(0, 0, round(size * 3.5), round(size * 1.5))
             label.center = rect.center
-            pygame.draw.rect(surface, "#0c1220", label, border_radius=12)
-            pygame.draw.rect(surface, color, label, width=3, border_radius=12)
-            draw_text(surface, str(power), label.center, size, color, bold=True, anchor="center")
+            painter.nine_slice("tooltip_9slice", label, 14)
+            painter.text(str(power), label.center, size, color, Typeface.DISPLAY_HEAVY, "center")
 
 
 class Shine(Step):
@@ -244,12 +255,12 @@ class Shine(Step):
         super().__init__(after, SHINE_TIME, "Destroyed creatures now go to the mana zone.")
         self._uids = set(uids)
 
-    def draw(self, surface: pygame.Surface, progress: float, draw_board: DrawBoard) -> None:
+    def draw(self, painter: Painter, progress: float, draw_board: DrawBoard) -> None:
         draw_board(self._after, frozenset())
         strength = math.sin(math.pi * progress)
         for placed in self._after.cards:
             if placed.view.uid in self._uids:
-                draw_glow(surface, placed.rect, GRANTED.color, GRANTED.reach, GRANTED.frame, strength)
+                painter.halo(placed.rect.center, placed.size, GRANTED.color, GRANTED.reach, placed.angle, strength)
 
 
 class Banner(Step):
@@ -259,16 +270,17 @@ class Banner(Step):
         super().__init__(after, BANNER_TIME, text + ".")
         self._title, self._color = text, color
 
-    def draw(self, surface: pygame.Surface, progress: float, draw_board: DrawBoard) -> None:
+    def draw(self, painter: Painter, progress: float, draw_board: DrawBoard) -> None:
         draw_board(self._before, frozenset())
         strength = min(1.0, 5 * progress, 5 * (1 - progress))
-        band = pygame.Surface((WIDTH, 110), pygame.SRCALPHA)
-        band.fill("#05070de6")
-        for top in (0, 107):
-            pygame.draw.rect(band, self._color, (0, top, WIDTH, 3))
-        draw_text(band, self._title, (WIDTH // 2, 54), 52, self._color, bold=True, anchor="center")
-        band.set_alpha(round(255 * strength))
-        surface.blit(band, (LEFT, 311))
+        band = pygame.Rect(0, 0, 900, 124)
+        band.center = layout.RIBBON.center
+        painter.light("glow", band.center, (1300, 300), opacity=0.5 * strength, color=self._color)
+        painter.nine_slice("banner_3slice", band, 54, opacity=strength)
+        title = self._title.upper()
+        painter.text(
+            title, band.center, style.HUGE, self._color, Typeface.DISPLAY_HEAVY, "center", band.width - 120, strength
+        )
 
 
 # turning events into steps
@@ -280,7 +292,7 @@ def steps_for(view: MatchView, events: Iterable[Event], cards: Mapping[int, Card
     for _, group in groupby(events, key=together):
         group = list(group)
         if isinstance(group[0], CardsEngaged) and len(group[0].uids) > 1:
-            payment = _payment_steps(view, group[0].uids)
+            payment = _payment_steps(view, group[0].uids, cards)
             steps += payment
             view = payment[-1].after
             continue
@@ -294,10 +306,10 @@ def steps_for(view: MatchView, events: Iterable[Event], cards: Mapping[int, Card
     return steps
 
 
-def _payment_steps(view: MatchView, uids: Sequence[int]) -> list[Step]:
+def _payment_steps(view: MatchView, uids: Sequence[int], cards: Mapping[int, Card]) -> list[Step]:
     """Engages the mana one card after the other, from left to right."""
     steps = []
-    for card in view.own.mana + view.opponent.mana:
+    for card in layout.mana_order(view.own.mana, cards) + layout.mana_order(view.opponent.mana, cards):
         if card.uid in uids:
             view = apply_event(view, CardsEngaged((card.uid,)))
             steps.append(Glide(view, PAY_TIME))
@@ -327,7 +339,9 @@ def _step_for(group: Sequence[Event], before: MatchView, after: MatchView, text:
         case ManaOnDestroyGranted(uids=uids):
             return Shine(after, uids)
         case TurnStarted():
-            return Banner(after, "Your turn" if own_turn else "Opponent's turn", GOLD if own_turn else TEXT)
+            return Banner(
+                after, "Your turn" if own_turn else "Opponent's turn", style.GOLD if own_turn else style.TEXT
+            )
         case _:
             return Step(after)
 
@@ -374,7 +388,8 @@ def deal_steps(view: MatchView) -> tuple[MatchView, list[Step]]:
     steps = [deal(Zone.SAFEGUARDS, index, dealt(index + 1, 0)) for index in range(safeguards)]
     steps += [deal(Zone.HAND, index, dealt(safeguards, index + 1)) for index in range(hand)]
     starts = view.active_player == view.player
-    steps.append(Banner(view, "You go first" if starts else "Your opponent goes first", GOLD if starts else TEXT))
+    title = "You go first" if starts else "Your opponent goes first"
+    steps.append(Banner(view, title, style.GOLD if starts else style.TEXT))
     return dealt(0, 0), steps
 
 
@@ -425,9 +440,13 @@ class Stage:
             if step.done:
                 step.done()
 
-    def draw(self, surface: pygame.Surface, draw_board: DrawBoard) -> None:
+    @property
+    def shows_banner(self) -> bool:
+        return bool(self._steps) and isinstance(self._steps[0], Banner)
+
+    def draw(self, painter: Painter, draw_board: DrawBoard) -> None:
         if self._steps:
             step = self._steps[0]
-            step.draw(surface, min(1.0, self._elapsed / step.duration) if step.duration else 1.0, draw_board)
+            step.draw(painter, min(1.0, self._elapsed / step.duration) if step.duration else 1.0, draw_board)
         else:
             draw_board(self.board, frozenset())

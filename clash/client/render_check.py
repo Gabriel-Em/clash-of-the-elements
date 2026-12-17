@@ -50,7 +50,7 @@ class Scene:
         self._ui.set_focus_set(self._field)
 
     def handle_event(self, event: pygame.Event) -> None:
-        self._ui.process_events(self._display.on_canvas(event))
+        self._ui.process_events(self._display.on_canvas(event, self._display.canvas.get_size()))
 
     def draw(self, seconds: float) -> None:
         display = self._display

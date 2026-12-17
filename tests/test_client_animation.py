@@ -1,17 +1,18 @@
 import random
 from dataclasses import replace
 
-import pygame
 import pytest
 from table import ANY_DECK, CARDS, ME, OPPONENT, PLENTY_OF_MANA, Table, engaged
 from test_client_match import MatchWindow
 from test_random_matches import play_random_match
+from window import NoScreen
 
 from clash.cards import Zone
 from clash.client.animation import Glide, Stage, Step, deal_steps, is_untouched, steps_for
-from clash.client.look import LOGICAL_SIZE
+from clash.client.layout import OWN_ZONES
 from clash.client.match_controls import MatchControls
 from clash.client.match_events import describe_event
+from clash.client.painter import Painter
 from clash.client.screens.result import ResultScreen
 from clash.protocol import messages as m
 from clash.protocol import pacing
@@ -43,7 +44,7 @@ class AnimatedWindow(MatchWindow):
 
 
 def test_every_animation_of_random_matches_can_be_drawn_and_ends_at_the_right_position():
-    surface = pygame.Surface(LOGICAL_SIZE)
+    painter = Painter(NoScreen())
     kinds = set()
     stages = {}
 
@@ -56,7 +57,7 @@ def test_every_animation_of_random_matches_can_be_drawn_and_ends_at_the_right_po
             kinds.update(type(step).__name__ for step in steps)
             stage.add(steps)
             while stage.is_busy:
-                stage.draw(surface, lambda board, hidden: board.draw(surface, controls, None, hidden))
+                stage.draw(painter, lambda board, hidden: board.draw(painter, controls, None, hidden))
                 stage.advance(0.23)
             assert replace(stage.view, actions=view.actions, decision=view.decision, result=view.result) == view
             stage.view = view
@@ -94,12 +95,13 @@ def test_mana_is_engaged_one_card_after_the_other_from_left_to_right():
     steps = steps_for(before, events, CARDS)
 
     engaged_cards = [[card.uid for card in step.after.own.mana if card.engaged] for step in steps]
+    # on the board, mana lies by element: Air, then Fire, then Water. The view keeps the order of the zone
     assert engaged_cards == [
-        [june],
-        [june, zrul],
-        [june, zrul, flux],
-        [june, zrul, flux, zrul_2],
-        [june, zrul, flux, zrul_2, flux_2],
+        [flux],
+        [flux, flux_2],
+        [flux, flux_2, volta],
+        [zrul, flux, flux_2, volta],
+        [zrul, flux, zrul_2, flux_2, volta],
         [june, zrul, flux, zrul_2, flux_2, volta],
         # Gulgurd enters the battle zone
         [june, zrul, flux, zrul_2, flux_2, volta],
@@ -380,7 +382,7 @@ def test_open_graveyard_follows_the_animation():
     table = Table(mine={"hand": ["Black Plague"], "graveyard": ["Flux"]}, theirs={"battle": ["June"]})
     table.play("Black Plague")
     window = AnimatedWindow(table)
-    window.click_at((1260, 554))
+    window.click_at(OWN_ZONES[Zone.GRAVEYARD].center)
     assert len(window.screen._graveyards.cards) == 1
 
     window.happens(table.choose(table.theirs("June")))
@@ -393,7 +395,7 @@ def test_open_graveyard_follows_the_animation():
 def test_open_graveyard_changes_before_the_last_step():
     table = Table(Phase.ATTACK, {"battle": ["Tsunami"], "graveyard": ["Flux"]})
     window = AnimatedWindow(table)
-    window.click_at((1260, 554))
+    window.click_at(OWN_ZONES[Zone.GRAVEYARD].center)
 
     window.happens(table.match.end_turn(ME))
     window.wait(0.6)

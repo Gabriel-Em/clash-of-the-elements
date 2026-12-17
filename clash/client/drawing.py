@@ -51,27 +51,6 @@ def draw_text(
     return surface.blit(image, image.get_rect(**{anchor: position}))
 
 
-@functools.lru_cache(maxsize=256)
-def _glow(size: tuple[int, int], color: str, reach: int) -> pygame.Surface:
-    glow = pygame.Surface((size[0] + 2 * reach, size[1] + 2 * reach), pygame.SRCALPHA)
-    for distance in range(reach, 0, -1):
-        shade = pygame.Color(color)
-        shade.a = round(235 * (1 - distance / (reach + 1)) ** 1.15)
-        rect = glow.get_rect().inflate(-2 * (reach - distance), -2 * (reach - distance))
-        pygame.draw.rect(glow, shade, rect, width=2, border_radius=4 + distance)
-    return glow
-
-
-def draw_glow(
-    surface: pygame.Surface, rect: pygame.Rect, color: str, reach: int, frame: int, strength: float = 1.0
-) -> None:
-    """Light around a rectangle, and a solid frame. The strength, from 0 to 1, only changes the light."""
-    glow = _glow(rect.size, color, reach)
-    glow.set_alpha(round(255 * strength))
-    surface.blit(glow, rect.move(-reach, -reach))
-    pygame.draw.rect(surface, color, rect.inflate(2 * frame, 2 * frame), width=frame, border_radius=5)
-
-
 @functools.lru_cache(maxsize=64)
 def _panel(size: tuple[int, int]) -> pygame.Surface:
     panel = pygame.Surface(size, pygame.SRCALPHA)

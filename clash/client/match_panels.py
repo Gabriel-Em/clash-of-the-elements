@@ -1,0 +1,274 @@
+"""What lies around the board of a match: the players, the inspected card, the turn with its clock, and the chat."""
+
+import zlib
+from collections.abc import Iterable, Sequence
+
+import pygame
+from pygame_gui import UI_TEXT_ENTRY_FINISHED, UIManager
+from pygame_gui.elements import UITextEntryLine
+
+from clash.cards import Card
+from clash.client import layout, skin, style, typesetting
+from clash.client.card_faces import Face
+from clash.client.countdown import Countdown
+from clash.client.keywords import keywords_of
+from clash.client.painter import Painter
+from clash.client.style import Typeface
+from clash.client.widgets import MAX_CHAT_LENGTH, add_button
+from clash.protocol.messages import ChatLine
+from clash.rules import MatchView, Phase, SideView
+
+AVATARS = (
+    "avatar_air_courier",
+    "avatar_air_sage",
+    "avatar_arcane_automaton",
+    "avatar_arcane_monk",
+    "avatar_earth_druid",
+    "avatar_earth_golem",
+    "avatar_ether_oracle",
+    "avatar_ether_wraith",
+    "avatar_fire_duelist",
+    "avatar_fire_smith",
+    "avatar_water_captain",
+    "avatar_water_scholar",
+)
+COUNTERS = (
+    ("icon_hand", "Cards in hand"),
+    ("icon_mana", "Mana"),
+    ("icon_discard", "Cards in the graveyard"),
+    ("icon_deck", "Cards in the deck"),
+)
+
+
+def avatars_for(first: str, second: str) -> tuple[str, str]:
+    """Follows from the nicknames, so both players see the same two, and they always differ."""
+    # not Python's hash, which differs from program to program
+    one, two = (zlib.crc32(name.lower().encode()) % len(AVATARS) for name in (first, second))
+    if one == two:
+        if first.lower() > second.lower():
+            one = (one + 1) % len(AVATARS)
+        else:
+            two = (two + 1) % len(AVATARS)
+    return AVATARS[one], AVATARS[two]
+
+
+class Plate:
+    """A player: avatar, name and counts."""
+
+    def __init__(self, rect: pygame.Rect):
+        self.rect = rect
+        left = rect.left + 120
+        self._counters = [pygame.Rect(left + 46 * index, rect.top + 64, 45, 44) for index in range(len(COUNTERS))]
+
+    def draw(
+        self, painter: Painter, nickname: str, avatar: str, side: SideView, acts: bool, pulse: float
+    ) -> None:
+        painter.panel(self.rect)
+        portrait = layout.avatar(self.rect)
+        if acts:
+            painter.light("glow", portrait.center, (230, 230), opacity=0.4 + 0.5 * pulse, color=style.GOLD)
+        painter.portrait(avatar, portrait.inflate(-14, -14))
+        painter.image("ui/avatar_frame.png", portrait)
+        name_at = self.rect.left + 124, self.rect.top + 38
+        color = style.GOLD if acts else style.TEXT
+        painter.text(nickname, name_at, style.HEADING, color, Typeface.DISPLAY, max_width=self.rect.width - 140)
+
+        values = side.hand_count, len(side.mana), len(side.graveyard), side.deck_count
+        for (icon, _), area, value in zip(COUNTERS, self._counters, values):
+            picture = pygame.Rect(area.left, area.centery - 9, 18, 18)
+            painter.image(f"icons/{icon}.png", picture, color=style.SOFT_TEXT)
+            at = picture.right + 3, area.centery
+            painter.text(str(value), at, style.SMALL - 2, style.TEXT, Typeface.DISPLAY)
+
+    def tooltip_at(self, position: tuple[int, int]) -> str | None:
+        for (_, name), area in zip(COUNTERS, self._counters):
+            if area.collidepoint(position):
+                return name
+        return None
+
+
+class Inspector:
+    """One card, large enough to read, with what its keywords mean and the state it is in."""
+
+    def __init__(self):
+        self.card: Card | None = None
+        self._notes: Sequence[str] = ()
+
+    def show(self, card: Card, notes: Sequence[str] = ()) -> None:
+        """The notes are shown below the card."""
+        self.card, self._notes = card, notes
+
+    def draw(self, painter: Painter) -> None:
+        if not self.card:
+            return
+        area = layout.INSPECTED_CARD
+        painter.halo(area.center, area.size, style.ELEMENTS[self.card.element], 16, strength=0.45)
+        painter.card(self.card, Face.FULL, area.center, area.size)
+
+        keywords = keywords_of(self.card)
+        if not keywords and not self._notes:
+            return
+        panel = pygame.Rect(layout.INSPECTOR_NOTES)
+        row, note_row = 70, 48
+        panel.height = min(panel.height, 22 + row * len(keywords) + note_row * len(self._notes))
+        painter.nine_slice("tooltip_9slice", panel, 14, opacity=0.95)
+        # what doesn't fit shrinks evenly
+        squeeze = min(1.0, (panel.height - 22) / (row * len(keywords) + note_row * len(self._notes)))
+        top = panel.top + 11
+        left, width = panel.left + 16, panel.width - 30
+        for note in self._notes:
+            area = pygame.Rect(left, top, width, round(note_row * squeeze))
+            painter.paragraph(note, area, style.SMALL, style.GOOD, centered=False)
+            top = area.bottom
+        for keyword in keywords:
+            painter.image(f"icons/{keyword.icon}.png", pygame.Rect(left, top + 2, 22, 22), color=style.KEYWORD)
+            title = left + 30, top + 13
+            painter.text(keyword.name, title, style.SMALL + 1, style.KEYWORD, Typeface.BODY_BOLD, max_width=width - 30)
+            area = pygame.Rect(left + 30, top + 26, width - 30, round(row * squeeze) - 26)
+            painter.paragraph(keyword.definition, area, style.SMALL - 1, style.SOFT_TEXT, smallest=12)
+            top += round(row * squeeze)
+
+
+def draw_turn(painter: Painter, view: MatchView, clock: Countdown | None, clock_text: str) -> None:
+    rect = layout.TURN_PANEL
+    painter.panel(rect)
+    own = view.active_player == view.player
+    title, color = ("Your turn", style.GOLD) if own else ("Opponent's turn", style.TEXT)
+    painter.text(title, (rect.centerx, rect.top + 38), style.TITLE - 4, color, Typeface.DISPLAY, "center", 280)
+    painter.text(f"Turn {view.turn}", (rect.left + 24, rect.top + 86), style.SMALL, style.SOFT_TEXT)
+    if clock:
+        urgent = clock.seconds_left <= style.URGENT_TIME
+        at = rect.right - 24, rect.top + 86
+        shown = style.DANGER if urgent else style.TEXT
+        painter.text(clock_text, at, style.BODY, shown, Typeface.DISPLAY, "midright")
+
+    phases = list(Phase)
+    current = phases.index(view.phase)
+    centers = [(rect.left + 60 + index * 95, rect.top + 138) for index in range(len(phases))]
+    for index, (here, there) in enumerate(zip(centers, centers[1:])):
+        line = pygame.Rect(here[0], here[1] - 2, there[0] - here[0], 4)
+        painter.fill(line, style.CYAN if index < current else style.FAINT_TEXT, 0.85 if index < current else 0.35)
+    for index, (phase, center) in enumerate(zip(phases, centers)):
+        is_current = index == current
+        if is_current:
+            painter.light("glow", center, (100, 100), color=style.CYAN)
+        dot = pygame.Rect(0, 0, 36, 36)
+        dot.center = center
+        painter.image(f"ui/icon_button{'_hover' if is_current else '_disabled' if index > current else ''}.png", dot)
+        if index <= current:
+            painter.fill(pygame.Rect(center[0] - 5, center[1] - 5, 10, 10), style.CYAN)
+        label = center[0], center[1] + 40
+        shown = style.CYAN if is_current else style.SOFT_TEXT if index < current else style.FAINT_TEXT
+        painter.text(phase.capitalize(), label, style.SMALL, shown, Typeface.DISPLAY, "center")
+
+
+def draw_rope(painter: Painter, clock: Countdown | None) -> None:
+    """The last seconds burn down along the middle of the board."""
+    if not clock or clock.seconds_left > style.ROPE_TIME:
+        return
+    rope = pygame.Rect(layout.ROPE)
+    rope.width = round(rope.width * clock.seconds_left / style.ROPE_TIME)
+    if not rope.width:
+        return
+    color = style.DANGER if clock.seconds_left <= style.URGENT_TIME else style.WARNING
+    painter.fill(rope, color)
+    painter.light("glow", (rope.right, rope.centery), (90, 90), color=color)
+
+
+def draw_tooltip(painter: Painter, text: str, position: tuple[int, int]) -> None:
+    rect = pygame.Rect(0, 0, 250, 46)
+    rect.topleft = position[0] + 16, position[1] + 18
+    rect.clamp_ip(layout.SCREEN)
+    painter.nine_slice("tooltip_9slice", rect, 12)
+    painter.text(text, rect.center, style.SMALL, style.TEXT, Typeface.BODY, "center", rect.width - 20)
+
+
+class MatchChat:
+    """The chat in the corner, which can be folded up into its title."""
+
+    HEADER = 54
+    FOOTER = 62
+    LINE_SIZE = 19
+
+    def __init__(self, ui: UIManager, lines: Iterable[ChatLine], send):
+        self._send = send
+        self._lines: list[ChatLine] = list(lines)
+        self._back = 0
+        self._unread = 0
+        self.is_open = True
+        area = layout.CHAT
+        self.field = UITextEntryLine(pygame.Rect(area.left + 14, area.bottom - 56, 206, 42), ui)
+        self.field.set_text_length_limit(MAX_CHAT_LENGTH)
+        self.send_button = add_button(ui, (area.right - 86, area.bottom - 56, 72, 42), "Send", self.submit)
+        self.fold_button = add_button(ui, (area.right - 54, area.top + 9, 38, 38), "", self.fold)
+
+    @property
+    def rect(self) -> pygame.Rect:
+        area = pygame.Rect(layout.CHAT)
+        if not self.is_open:
+            area.top, area.height = area.bottom - self.HEADER, self.HEADER
+        return area
+
+    def fold(self) -> None:
+        self.is_open = not self.is_open
+        self._unread = 0
+        self.fold_button.set_relative_position((self.rect.right - 54, self.rect.top + 9))
+        for widget in (self.field, self.send_button):
+            if self.is_open:
+                widget.show()
+            else:
+                widget.unfocus()
+                widget.hide()
+
+    def add(self, line: ChatLine) -> None:
+        self._lines.append(line)
+        self._back = 0
+        if not self.is_open:
+            self._unread += 1
+
+    def submit(self) -> None:
+        text = self.field.get_text().strip()
+        if text:
+            self._send(text)
+            self.field.set_text("")
+
+    def handle_event(self, event: pygame.Event, mouse: tuple[int, int] | None) -> None:
+        if event.type == UI_TEXT_ENTRY_FINISHED and event.ui_element is self.field:
+            self.submit()
+        elif event.type == pygame.MOUSEWHEEL and self.is_open and mouse and self.rect.collidepoint(mouse):
+            self._back = max(0, min(len(self._lines) - 1, self._back + event.y))
+
+    def draw(self, painter: Painter) -> None:
+        area = self.rect
+        painter.panel(area)
+        title_at = area.left + 56, area.top + 28
+        picture = pygame.Rect(area.left + 20, area.top + 15, 26, 26)
+        painter.image("icons/icon_chat.png", picture, color=style.SOFT_TEXT)
+        title = f"Chat ({self._unread})" if self._unread else "Chat"
+        color = style.GOLD if self._unread else style.TEXT
+        painter.text(title, title_at, style.BODY, color, Typeface.DISPLAY)
+        skin.draw_icon_button(painter, self.fold_button, "icon_minimize" if self.is_open else "icon_chat")
+        if not self.is_open:
+            return
+        self._draw_lines(painter, pygame.Rect(area.left, area.top, area.width, area.height - self.FOOTER))
+        skin.draw_field(painter, self.field, "Say something")
+        skin.draw_button(painter, self.send_button, skin.Kind.SECONDARY)
+
+    def _draw_lines(self, painter: Painter, area: pygame.Rect) -> None:
+        font = style.font(Typeface.BODY, painter.pixels(self.LINE_SIZE))
+        width = painter.pixels(area.width - 34)
+        bottom = area.bottom - 4
+        top = area.top + self.HEADER
+        newest = len(self._lines) - self._back
+        for line in reversed(self._lines[:newest]):
+            text = f"{line.sender}: {line.text}"
+            wrapped = typesetting.wrap([typesetting.Span(text)], lambda _: font, lambda at, height: width)
+            height = round(wrapped.height / painter.scale) + 4
+            if bottom - height < top:
+                break
+            bottom -= height
+            row = pygame.Rect(area.left + 18, bottom, area.width - 34, height)
+            painter.paragraph(text, row, self.LINE_SIZE, style.SOFT_TEXT)
+            # the sender again in gold, on top of itself
+            at = row.left, row.top
+            painter.text(f"{line.sender}:", at, self.LINE_SIZE, style.GOLD, Typeface.BODY, "topleft")

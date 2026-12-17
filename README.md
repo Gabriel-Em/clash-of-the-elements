@@ -213,12 +213,12 @@ Running out of time never loses a match by itself, however often it happens.
 | Collection | Left click on a card or a deck entry | Adds a copy to the deck |
 | Collection | Right click on a card or a deck entry | Removes a copy from the deck |
 | Collection | Mouse wheel | Turns the pages, or scrolls the list under the mouse |
-| Match | Point at a card | Shows it with its stats and current state |
+| Match | Point at a card | Shows it large, with what its keywords mean and its current state |
 | Match | Left click on a card | Selects it, or deselects it. Cards that can be selected glow blue, selected ones glow gold |
 | Match | Hold the right button on a card | Enlarges it |
 | Match | Left click on a graveyard | Shows both graveyards |
 
-In a match, the panel on the right always says what you can do or have to choose. Two marks can appear on creatures: **zz** means that it can't attack this turn, and **M** means that it goes to its owner's mana zone when it is destroyed.
+In a match, the banner in the middle always says what you can do or have to choose, and the button that passes is always at the same place on the right. Two marks can appear on creatures: a **moon** means that it can't attack this turn, and a **crystal with a skull** means that it goes to its owner's mana zone when it is destroyed.
 
 # Building and running
 

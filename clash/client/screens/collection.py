@@ -280,7 +280,7 @@ class CollectionScreen(Screen):
             self._after_saving(lambda: self._select_deck(deck_id))
 
     def _scroll(self, amount: int) -> None:
-        position = self.app.display.pointer()
+        position = self.app.pointer()
         if GRID.collidepoint(position):
             self._turn_page(-amount)
         for row_list in (self.deck_list, self.contents):

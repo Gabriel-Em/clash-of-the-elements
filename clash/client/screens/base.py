@@ -4,15 +4,22 @@ from typing import TYPE_CHECKING
 import pygame
 from pygame_gui.elements import UITextEntryLine
 
+from clash.client import look
 from clash.client.connection import Connected
 from clash.protocol import messages as m
 
 if TYPE_CHECKING:
     from clash.client.app import App
+    from clash.client.painter import Painter
 
 
 class Screen:
     """Creates its widgets when it is made. They are removed when another screen is shown."""
+
+    # what its positions refer to
+    SIZE: tuple[int, int] = look.LOGICAL_SIZE
+    # whether it draws in the pixels of the window, instead of on the canvas
+    DRAWS_NATIVELY = False
 
     def __init__(self, app: App):
         self.app = app
@@ -49,7 +56,11 @@ class Screen:
         """None while a widget or a dialog is in front of what the screen draws."""
         if self.app.dialog or self.ui.get_hovering_any_element():
             return None
-        return self.app.display.pointer()
+        return self.app.pointer()
 
     def draw(self, surface: pygame.Surface) -> None:
         """Draws what lies between the background and the widgets."""
+
+    def draw_natively(self, painter: Painter) -> None:
+        """For screens that draw natively: draws all of it, the widgets too."""
+        raise NotImplementedError

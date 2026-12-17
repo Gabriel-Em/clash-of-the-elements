@@ -12,9 +12,10 @@ def display():
     """Started once, because the client keeps fonts and images that don't survive restarting pygame."""
     import pygame
 
-    from clash.client.look import LOGICAL_SIZE
+    from clash.client.style import DESIGN_SIZE
 
     pygame.init()
-    pygame.display.set_mode(LOGICAL_SIZE)
+    # as large as the largest screen, or the mouse could not be moved over all of it
+    pygame.display.set_mode(DESIGN_SIZE)
     yield
     pygame.quit()

@@ -8,9 +8,10 @@ from typing import Any
 import pygame
 import pygame_gui
 
-from clash.client import look
+from clash.client import look, skin
 from clash.client.connection import Connected, Connection, Disconnected, VersionMismatch
 from clash.client.display import Display
+from clash.client.painter import Painter
 from clash.client.remembered_login import LoginStore, RememberedLogin
 from clash.client.screens.base import Screen
 from clash.client.screens.lobby import LobbyScreen
@@ -35,20 +36,23 @@ logger = logging.getLogger(__name__)
 class _Widgets(pygame_gui.UIManager):
     """pygame_gui asks pygame for the mouse, which is in pixels of the window and not of the canvas."""
 
-    def __init__(self, pointer: Callable[[], tuple[int, int]]):
+    def __init__(self, size: tuple[int, int], pointer: Callable[[tuple[int, int]], tuple[int, int]]):
         self._pointer = pointer
-        super().__init__(look.LOGICAL_SIZE, look.THEME)
+        self._size = size
+        super().__init__(size, look.THEME)
 
     def _update_mouse_position(self) -> None:
-        self.mouse_position = self._pointer()
+        self.mouse_position = self._pointer(self._size)
 
 
 class App:
     def __init__(self, display: Display, connect: Callable[[], Connection], logins: LoginStore):
         self.display = display
         self.surface = display.canvas
-        self.ui = _Widgets(display.pointer)
-        self.ui.preload_fonts(look.EXTRA_FONTS)
+        self.painter = Painter(display)
+        # one for each size that screens are laid out in
+        self._widgets: dict[tuple[int, int], _Widgets] = {}
+        self.ui = self._widgets_for(Screen.SIZE)
         self.background = look.create_background()
         self.running = True
         self.dialog: Dialog | None = None
@@ -78,21 +82,29 @@ class App:
         while self.running:
             self.step(clock.tick(FRAMES_PER_SECOND) / 1000)
             self.draw()
-            self.display.draw_canvas()
             self.display.present()
 
     def step(self, seconds: float) -> None:
         for update in self.connection.poll():
             self._handle_update(update)
         for event in pygame.event.get():
-            self._handle_event(self.display.on_canvas(event))
+            # one after the other, because an event can show a screen of another size
+            self._handle_event(self.display.on_canvas(event, self.screen.SIZE))
         self.screen.update(seconds)
         self.ui.update(seconds)
 
     def draw(self) -> None:
+        if self.screen.DRAWS_NATIVELY:
+            self.painter.begin()
+            self.screen.draw_natively(self.painter)
+            if self.dialog:
+                skin.draw_dialog(self.painter, self.dialog)
+            return
+        self.painter.texts = []
         self.surface.blit(self.background, (0, 0))
         self.screen.draw(self.surface)
         self.ui.draw_ui(self.surface)
+        self.display.draw_canvas()
 
     def _handle_event(self, event: pygame.Event) -> None:
         if event.type == pygame.QUIT:
@@ -116,7 +128,18 @@ class App:
     def show(self, screen: type[Screen], *arguments: Any) -> None:
         self.ui.clear_and_reset()
         self.dialog = None
+        self.ui = self._widgets_for(screen.SIZE)
         self.screen = screen(self, *arguments)
+
+    def pointer(self) -> tuple[int, int]:
+        """The mouse, in the positions of the screen."""
+        return self.display.pointer(self.screen.SIZE)
+
+    def _widgets_for(self, size: tuple[int, int]) -> _Widgets:
+        if size not in self._widgets:
+            self._widgets[size] = _Widgets(size, self.display.pointer)
+            self._widgets[size].preload_fonts(look.EXTRA_FONTS)
+        return self._widgets[size]
 
     def send(self, request: m.Request) -> None:
         self.connection.send(request)

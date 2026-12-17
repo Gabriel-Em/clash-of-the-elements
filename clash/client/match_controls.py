@@ -40,6 +40,8 @@ class Button:
     press: Callable[[], None]
     enabled: bool = True
     primary: bool = False
+    # does nothing but let the match go on, and always has the same place
+    passes: bool = False
 
 
 class MatchControls:
@@ -122,7 +124,7 @@ class MatchControls:
             return []
 
         chosen = self.selected[0] if self.selected else None
-        next_phase = Button("Next phase", lambda: self._send(m.NextPhase()))
+        next_phase = Button("Next phase", lambda: self._send(m.NextPhase()), passes=True)
         match self.view.phase:
             case Phase.MANA:
                 return [
@@ -132,7 +134,7 @@ class MatchControls:
             case Phase.SUMMON:
                 return [Button("Play card", lambda: self._pay_for(chosen), chosen is not None, primary=True), next_phase]
             case Phase.ATTACK:
-                return [*self._attack_buttons(chosen), Button("End turn", lambda: self._send(m.EndTurn()))]
+                return [*self._attack_buttons(chosen), Button("End turn", lambda: self._send(m.EndTurn()), passes=True)]
 
     # what the player does
 
@@ -159,9 +161,9 @@ class MatchControls:
             enabled = max(1, choice.minimum) <= len(chosen) <= choice.maximum and choice.is_valid(chosen)
             buttons.append(Button(choice.confirm, lambda: self._send(choice.request(chosen)), enabled, primary=True))
         if choice.decline:
-            buttons.append(Button(choice.decline, lambda: self._send(choice.request(()))))
+            buttons.append(Button(choice.decline, lambda: self._send(choice.request(())), passes=True))
         if choice.cancellable:
-            buttons.append(Button("Cancel", self._cancel))
+            buttons.append(Button("Cancel", self._cancel, passes=True))
         return buttons
 
     def _start(self, choice: Choice, selected: Sequence[int] = ()) -> None:
