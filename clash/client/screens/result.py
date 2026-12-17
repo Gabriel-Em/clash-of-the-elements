@@ -19,7 +19,7 @@ EXPLANATIONS = {
     (m.Outcome.DEFEAT, EndReason.ATTACK): "Your opponent's attack got through to you.",
     (m.Outcome.DEFEAT, EndReason.SURRENDER): "You surrendered.",
     (m.Outcome.DRAW, EndReason.DRAW): "The decks were empty and 10 turns passed without a battle or a lost safeguard.",
-    (m.Outcome.ABANDONED, None): "Both players left.",
+    (m.Outcome.ABANDONED, None): "Both players left or the server had an error, so it doesn't count.",
 }
 
 

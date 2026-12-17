@@ -106,7 +106,7 @@ class Outcome(StrEnum):
     VICTORY = "victory"
     DEFEAT = "defeat"
     DRAW = "draw"
-    # both players left; nothing is recorded
+    # both players left, or the server had an error; nothing is recorded
     ABANDONED = "abandoned"
 
 

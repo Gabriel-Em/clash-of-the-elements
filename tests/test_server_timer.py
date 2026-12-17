@@ -10,7 +10,7 @@ from server_client import choose_command, run_async
 from table import ANY_DECK, CARDS, ME, OPPONENT, Table, engaged
 
 from clash.protocol import messages as m
-from clash.rules import CardMoved, DecisionKind, Phase, TurnStarted, view_for
+from clash.rules import CardMoved, DecisionKind, Match, Phase, TurnStarted, view_for
 from clash.server import accounts, deck_storage
 from clash.cards.decks import in_order, load_testing_decks
 from clash.server.clock import TimeLimits
@@ -618,6 +618,67 @@ async def test_move_that_fails_inside_the_engine_is_undone_and_the_match_goes_on
         assert view_for(server.active.session.match.match, server.first) == before
         await server.ask(server.active, m.EndTurn())
         assert server.active.session.match.match.active_player == 1 - server.first
+
+
+def break_time_out(monkeypatch):
+    tried = []
+
+    def broken(match, player):
+        tried.append(player)
+        raise RuntimeError("a bug in the engine")
+
+    monkeypatch.setattr(Match, "time_out", broken)
+    return tried
+
+
+@run_async
+async def test_time_out_that_fails_inside_the_engine_ends_the_match_without_a_result(caplog, monkeypatch):
+    async with new_server() as server:
+        await server.start()
+        tried = break_time_out(monkeypatch)
+
+        server.time.advance(90)
+
+        assert len(tried) == 1
+        for player in server.players:
+            assert player.got(m.MatchEnded) == [m.MatchEnded(m.Outcome.ABANDONED, None)]
+            assert server.record(player) == (0, 0)
+            assert player.session.match is None
+        assert server.time.waiting() == []
+        assert caplog.text.count("A match command failed") == 1 and "RuntimeError" in caplog.text
+        await server.ask(server.active, m.CreateRoom())
+        assert server.active.got(m.RoomState)
+
+
+@run_async
+async def test_move_that_comes_as_a_time_out_fails_finds_the_match_over(monkeypatch):
+    async with new_server() as server:
+        await server.start()
+        tried = break_time_out(monkeypatch)
+        # the timer is late, so the move is the first to notice
+        server.time.now += 90
+
+        reason = await server.refused(server.active, m.NextPhase())
+
+        assert reason == "The match is over."
+        assert len(tried) == 1
+        assert server.time.waiting() == []
+
+
+@run_async
+async def test_player_who_is_gone_when_a_time_out_fails_has_no_match_to_rejoin(monkeypatch):
+    async with new_server() as server:
+        await server.start()
+        server.leave(server.active)
+        tried = break_time_out(monkeypatch)
+
+        # the pause, and then the short turn of a player who is gone
+        server.time.advance(60 + 10)
+
+        assert len(tried) == 1
+        assert server.waiting.got(m.MatchEnded) == [m.MatchEnded(m.Outcome.ABANDONED, None)]
+        await server.connect(server.active)
+        assert server.active.last(m.LoggedIn).match is None
 
 
 @run_async

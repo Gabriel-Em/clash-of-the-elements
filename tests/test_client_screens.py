@@ -492,6 +492,7 @@ def test_countdown_never_goes_below_zero():
         (m.Outcome.DEFEAT, EndReason.SURRENDER, "DEFEAT", "You surrendered"),
         (m.Outcome.DRAW, EndReason.DRAW, "DRAW", "10 turns passed without a battle"),
         (m.Outcome.ABANDONED, None, "MATCH ABANDONED", "Both players left"),
+        (m.Outcome.ABANDONED, None, "MATCH ABANDONED", "the server had an error"),
     ],
 )
 def test_end_of_a_match(match, outcome, reason, title, explanation):

@@ -494,7 +494,7 @@ class GameServer:
         self._send_clock(ongoing)
 
     def _end_match(self, ongoing: OngoingMatch) -> None:
-        """Without a result, the match was abandoned by both players."""
+        """Without a result, the match was abandoned by both players or could not go on after an error."""
         result = ongoing.match.result
         if result and result.winner is not None:
             winner, loser = ongoing.players[result.winner], ongoing.players[1 - result.winner]
@@ -536,8 +536,9 @@ class GameServer:
             try:
                 events = ongoing.recorded.run("time_out", clock.acting)
             except CommandFailed:
-                # trying again would fail the same way
                 _log_failure(ongoing)
+                # trying again would fail the same way, and without it the match can't go on
+                self._end_match(ongoing)
                 break
             self._match_changed(ongoing, events)
         return timed_out

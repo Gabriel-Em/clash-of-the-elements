@@ -205,6 +205,7 @@ Running out of time never loses a match by itself, however often it happens.
 - When they are used up, the match goes on and the player's time drops to **10 seconds** for a turn and **3 seconds** for a choice. If less was left, it stays as it was. Their turns and choices stay this short until they are back, with the same automatic actions, so the opponent can play to win.
 - A player who logs in again can rejoin for as long as the match lasts, and finds it as it is by then.
 - If both players are gone and have used up their pauses, the match ends without a result.
+- If the server has an error when a player's time runs out, the match also ends without a result.
 
 # Controls
 
