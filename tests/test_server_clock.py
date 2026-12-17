@@ -22,12 +22,12 @@ def after(clock, seconds):
 def test_the_agreed_times():
     limits = TimeLimits()
 
-    assert (limits.turn, limits.decision, limits.pause) == (75, 20, 60)
+    assert (limits.turn, limits.decision, limits.pause) == (90, 20, 60)
     assert (limits.absent_turn, limits.absent_decision) == (10, 3)
 
 
-@pytest.mark.parametrize(("seconds", "left", "is_over"), [(0, 75, False), (74.99, 0.01, False), (75, 0, True), (500, 0, True)])
-def test_turn_lasts_75_seconds(seconds, left, is_over):
+@pytest.mark.parametrize(("seconds", "left", "is_over"), [(0, 90, False), (89.99, 0.01, False), (90, 0, True), (500, 0, True)])
+def test_turn_lasts_90_seconds(seconds, left, is_over):
     clock = after(new_clock(), seconds)
 
     assert clock.time_left == pytest.approx(left)
@@ -39,7 +39,7 @@ def test_new_turn_has_all_of_its_time():
 
     clock.start_turn(BOBBY)
 
-    assert (clock.acting, clock.time_left) == (BOBBY, 75)
+    assert (clock.acting, clock.time_left) == (BOBBY, 90)
 
 
 def test_decision_of_the_other_player_stops_the_turn():
@@ -50,7 +50,7 @@ def test_decision_of_the_other_player_stops_the_turn():
 
     assert (clock.acting, clock.time_left) == (BOBBY, pytest.approx(5))
     clock.ask(None)
-    assert (clock.acting, clock.time_left) == (ALICE, pytest.approx(45))
+    assert (clock.acting, clock.time_left) == (ALICE, pytest.approx(60))
 
 
 def test_each_decision_of_the_other_player_has_20_seconds():
@@ -69,19 +69,19 @@ def test_own_decision_uses_the_time_of_the_turn():
     clock.ask(ALICE)
     after(clock, 40)
 
-    assert (clock.acting, clock.time_left) == (ALICE, pytest.approx(35))
+    assert (clock.acting, clock.time_left) == (ALICE, pytest.approx(50))
 
 
 def test_animations_use_no_time():
     clock = after(new_clock(held=4), 4)
-    assert (clock.time_left, clock.starts_in) == (75, 0)
+    assert (clock.time_left, clock.starts_in) == (90, 0)
 
     clock.hold(2)
     clock.hold(1.5)
     after(clock, 6)
 
-    assert (clock.time_left, clock.starts_in) == (75, pytest.approx(1.5))
-    assert after(clock, 10).time_left == pytest.approx(72.5)
+    assert (clock.time_left, clock.starts_in) == (90, pytest.approx(1.5))
+    assert after(clock, 10).time_left == pytest.approx(87.5)
 
 
 def test_disconnecting_pauses_for_the_60_seconds_of_that_player():
@@ -90,11 +90,11 @@ def test_disconnecting_pauses_for_the_60_seconds_of_that_player():
 
     after(clock, 69.9)
     assert clock.is_paused
-    assert (clock.pause_left(BOBBY), clock.time_left) == (pytest.approx(0.1), pytest.approx(65))
+    assert (clock.pause_left(BOBBY), clock.time_left) == (pytest.approx(0.1), pytest.approx(80))
 
     after(clock, 75)
     assert not clock.is_paused
-    assert (clock.pause_left(BOBBY), clock.time_left) == (0, pytest.approx(60))
+    assert (clock.pause_left(BOBBY), clock.time_left) == (0, pytest.approx(75))
 
 
 def test_pause_is_one_pool_for_the_whole_match():
@@ -128,7 +128,7 @@ def test_absence_cuts_a_turn_that_is_under_way_to_10_seconds():
 
 
 def test_absence_never_gives_more_time():
-    clock = after(new_clock(pause=0), 70)
+    clock = after(new_clock(pause=0), 85)
 
     clock.set_present(ALICE, False)
 
@@ -142,7 +142,7 @@ def test_returning_player_has_what_is_left_of_the_turn():
 
     clock.set_present(ALICE, True)
 
-    assert clock.time_left == pytest.approx(67)
+    assert clock.time_left == pytest.approx(82)
 
 
 @pytest.mark.parametrize(("away", "left"), [(8, 10), (9.99, 10)])
@@ -159,15 +159,15 @@ def test_every_absence_has_the_10_seconds_of_its_own(away, left):
 
 def test_leaving_again_and_again_never_gives_more_than_the_turn():
     clock = new_clock(pause=0)
-    for seconds in range(9, 73, 9):
+    for seconds in range(9, 82, 9):
         clock.set_present(ALICE, False)
         after(clock, seconds)
         clock.set_present(ALICE, True)
 
     clock.set_present(ALICE, False)
 
-    # 72 of the 75 seconds are used
-    assert clock.time_left == pytest.approx(3)
+    # 81 of the 90 seconds are used
+    assert clock.time_left == pytest.approx(9)
 
 
 def test_every_absence_has_the_3_seconds_of_a_decision_of_its_own():
@@ -192,7 +192,7 @@ def test_hearing_again_that_a_player_is_gone_changes_nothing():
     assert clock.time_left == pytest.approx(6)
 
 
-@pytest.mark.parametrize(("used", "before", "afterwards"), [(0, 75, 10), (10, 65, 10), (65, 10, 10), (69, 6, 6), (74.5, 0.5, 0.5)])
+@pytest.mark.parametrize(("used", "before", "afterwards"), [(0, 90, 10), (10, 80, 10), (80, 10, 10), (84, 6, 6), (89.5, 0.5, 0.5)])
 def test_time_drops_to_10_seconds_only_when_the_pause_is_used_up(used, before, afterwards):
     clock = after(new_clock(), used)
 
@@ -218,7 +218,7 @@ def test_decision_drops_to_3_seconds_only_when_the_pause_is_used_up():
 def test_absent_players_decision_lasts_3_seconds():
     clock = new_clock(pause=0)
     clock.set_present(BOBBY, False)
-    assert clock.time_left == 75
+    assert clock.time_left == 90
 
     clock.ask(BOBBY)
 
@@ -227,7 +227,7 @@ def test_absent_players_decision_lasts_3_seconds():
 
 
 def test_nothing_runs_out_during_a_pause():
-    clock = after(new_clock(), 75)
+    clock = after(new_clock(), 90)
 
     clock.set_present(BOBBY, False)
 
@@ -253,7 +253,7 @@ def test_one_player_gone_never_is_everyone():
 
 def test_next_change_is_the_end_of_the_time_or_of_the_pause():
     clock = after(new_clock(held=3), 1)
-    assert clock.next_change == pytest.approx(1000 + 3 + 75)
+    assert clock.next_change == pytest.approx(1000 + 3 + 90)
 
     clock.set_present(BOBBY, False)
 

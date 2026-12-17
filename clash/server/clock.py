@@ -11,7 +11,7 @@ EPSILON = 1e-6
 class TimeLimits:
     """In seconds."""
 
-    turn: float = 75
+    turn: float = 90
     # for a choice in the other player's turn
     decision: float = 20
     # for a player who is gone and has no pause left

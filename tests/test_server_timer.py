@@ -158,11 +158,11 @@ async def new_server(seed=1, limits=TimeLimits(), scenario=None):
 
 
 @run_async
-async def test_turn_ends_by_itself_after_75_seconds():
+async def test_turn_ends_by_itself_after_90_seconds():
     async with new_server() as server:
         await server.start()
 
-        server.time.advance(74.9)
+        server.time.advance(89.9)
         assert not server.active.got(m.MatchUpdate)
         server.time.advance(0.1)
 
@@ -178,8 +178,8 @@ async def test_animations_come_before_the_time_of_a_turn():
         await server.start()
         await server.ask(server.active, m.PlayMana(server.match.actions(server.first).play_as_mana[0]))
 
-        # one card moves for half a second, and the turn had 75 seconds left
-        server.time.advance(75.4)
+        # one card moves for half a second, and the turn had 90 seconds left
+        server.time.advance(90.4)
         assert server.match.turn == 1
         server.time.advance(0.1)
 
@@ -193,12 +193,12 @@ async def test_both_players_see_whose_time_runs():
 
         for player in server.players:
             first = player.got(m.ClockChanged)[0]
-            assert (first.player, first.milliseconds, first.running) == (server.first, 75_000, True)
+            assert (first.player, first.milliseconds, first.running) == (server.first, 90_000, True)
             assert first.starts_in == pytest.approx(DEALING * 1000, abs=1)
 
-        server.time.advance(75)
+        server.time.advance(90)
         second = server.active.last(m.ClockChanged)
-        assert (second.player, second.milliseconds) == (1 - server.first, 75_000)
+        assert (second.player, second.milliseconds) == (1 - server.first, 90_000)
 
 
 @run_async
@@ -207,7 +207,7 @@ async def test_many_timeouts_in_a_row_do_not_lose():
         await server.start()
 
         # both decks are only empty from turn 61 on
-        server.time.advance(60 * 75)
+        server.time.advance(60 * 90)
 
         assert server.match.result is None
         assert server.match.turn > 40
@@ -218,7 +218,7 @@ async def test_idle_match_ends_in_a_draw_and_leaves_no_timer():
     async with new_server() as server:
         await server.start()
 
-        server.time.advance(100 * 80)
+        server.time.advance(100 * 95)
 
         assert server.active.last(m.MatchEnded).outcome is m.Outcome.DRAW
         assert server.time.waiting() == []
@@ -229,7 +229,7 @@ async def test_request_that_comes_too_late_is_refused():
     async with new_server() as server:
         await server.start()
         # the timer itself hasn't had its turn yet
-        server.time.now += 75
+        server.time.now += 90
 
         assert await server.refused(server.active, m.NextPhase()) == "Your time ran out."
 
@@ -279,7 +279,7 @@ async def test_turn_waits_while_the_other_player_decides():
         decision = server.match.decision
         await server.ask(server.waiting, m.Answer((table.theirs("Hulor", "battle"),), decision.number))
 
-        assert server.active.last(m.ClockChanged).milliseconds == pytest.approx(45_000, abs=2)
+        assert server.active.last(m.ClockChanged).milliseconds == pytest.approx(60_000, abs=2)
 
 
 @run_async
@@ -291,7 +291,7 @@ async def test_own_decisions_are_made_at_once_when_the_turn_runs_out():
         assert server.match.decision
 
         # six mana turn, the card moves, and the turn runs out
-        server.time.advance(6 * 0.16 + 0.5 + 75)
+        server.time.advance(6 * 0.16 + 0.5 + 90)
 
         assert (server.match.turn, server.match.decision) == (2, None)
         # the first two effects each returned a card, and the new turn drew one
@@ -306,7 +306,7 @@ async def test_turn_that_ran_out_ends_after_the_other_players_decision():
         await attack_first_safeguard(server, table, "Baraq")
         assert server.match.decision.kind is DecisionKind.CHOOSE_CARDS
 
-        server.time.advance(1.25 + 75)
+        server.time.advance(1.25 + 90)
         assert (server.match.turn, server.match.decision.kind) == (1, DecisionKind.BLOCK)
         await server.ask(server.waiting, m.Answer(server.match.decision.options, server.match.decision.number))
 
@@ -349,7 +349,7 @@ async def test_match_pauses_for_60_seconds_and_then_goes_on():
         server.time.advance(60)
         assert stayed.last(m.OpponentDisconnected).seconds_left == 0
         clock = stayed.last(m.ClockChanged)
-        assert (clock.running, clock.milliseconds) == (True, pytest.approx(55_000, abs=2))
+        assert (clock.running, clock.milliseconds) == (True, pytest.approx(70_000, abs=2))
         await server.ask(stayed, m.NextPhase())
         assert server.match.phase is Phase.SUMMON
         assert not stayed.got(m.MatchEnded)
@@ -369,7 +369,7 @@ async def test_absent_players_turns_last_10_seconds():
         server.time.advance(0.1)
 
         assert server.match.turn == 2
-        assert stayed.last(m.ClockChanged).milliseconds == 75_000
+        assert stayed.last(m.ClockChanged).milliseconds == 90_000
 
 
 @run_async
@@ -382,7 +382,7 @@ async def test_paused_clock_shows_the_time_that_is_really_left():
         server.leave(server.active)
 
         paused = stayed.last(m.ClockChanged)
-        assert (paused.running, paused.milliseconds) == (False, pytest.approx(65_000, abs=2))
+        assert (paused.running, paused.milliseconds) == (False, pytest.approx(80_000, abs=2))
         server.time.advance(60)
         short = stayed.last(m.ClockChanged)
         assert (short.running, short.milliseconds) == (True, pytest.approx(10_000, abs=2))
@@ -396,7 +396,7 @@ async def test_player_who_leaves_again_without_pause_gets_10_seconds_and_not_the
         server.leave(leaver)
         server.time.advance(60 + 9.5)
         await server.rejoin(leaver)
-        assert leaver.last(m.ClockChanged).milliseconds == pytest.approx(65_500, abs=2)
+        assert leaver.last(m.ClockChanged).milliseconds == pytest.approx(80_500, abs=2)
 
         server.leave(leaver)
 
@@ -411,7 +411,7 @@ async def test_player_who_leaves_again_without_pause_gets_10_seconds_and_not_the
 async def test_6_seconds_stay_6_seconds_when_the_pause_is_used_up():
     async with new_server() as server:
         await server.start()
-        server.time.advance(69)
+        server.time.advance(84)
         server.leave(server.active)
 
         server.time.advance(60 + 5.9)
@@ -477,7 +477,7 @@ async def test_player_comes_back_into_the_match_as_it_is_by_then():
         server.leave(leaver)
         server.time.advance(60 + 10)
         # the cards move, then a whole turn of the other player
-        server.time.advance(2 + 75)
+        server.time.advance(2 + 90)
         assert server.match.turn == 3
 
         state = await server.rejoin(leaver)
@@ -497,7 +497,7 @@ async def test_returning_in_the_short_turn_gives_back_the_rest_of_the_long_one()
 
         await server.rejoin(leaver)
 
-        assert leaver.last(m.ClockChanged).milliseconds == pytest.approx(67_000, abs=2)
+        assert leaver.last(m.ClockChanged).milliseconds == pytest.approx(82_000, abs=2)
 
 
 @run_async
@@ -573,7 +573,7 @@ async def test_timeouts_show_nothing_that_the_other_player_must_not_see():
     async with new_server() as server:
         await server.start()
 
-        server.time.advance(3 * 77)
+        server.time.advance(3 * 92)
 
         for number, player in enumerate(server.players):
             for update in player.got(m.MatchUpdate):

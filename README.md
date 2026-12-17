@@ -185,7 +185,7 @@ The match is a **draw** when both decks are empty and **10 turns in a row** (5 f
 
 ### Time Limits
 
-Each turn lasts up to **75 seconds**. A choice during the other player's turn, such as blocking, has **20 seconds**, and the active player's time stops meanwhile. Animations don't use up time.
+Each turn lasts up to **90 seconds**. A choice during the other player's turn, such as blocking, has **20 seconds**, and the active player's time stops meanwhile. Animations don't use up time.
 
 When time runs out, the game does as little as possible:
 
