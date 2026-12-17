@@ -1,3 +1,4 @@
+import gc
 import os
 
 import pytest
@@ -19,3 +20,16 @@ def display():
     pygame.display.set_mode(DESIGN_SIZE)
     yield
     pygame.quit()
+
+
+def pytest_collection_finish():
+    # what is loaded by now stays to the end, so looking through it after every test would only take time
+    gc.freeze()
+
+
+@pytest.fixture(autouse=True)
+def free_windows():
+    """A window and its screens refer to each other, so their images wait for the garbage collector. It doesn't see
+    how large those are: without this, the suite takes several GB."""
+    yield
+    gc.collect()
