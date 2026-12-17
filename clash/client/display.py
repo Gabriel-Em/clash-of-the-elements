@@ -5,6 +5,7 @@ because of it, and nothing else may depend on how it looks.
 """
 
 import os
+import weakref
 from collections.abc import Sequence
 
 import pygame
@@ -14,6 +15,15 @@ from pygame._sdl2 import video
 MINIMUM_WINDOW = (960, 540)
 
 type Point = Sequence[float]
+
+
+class Texture:
+    """An image on the graphics card. It becomes unusable when its display closes."""
+
+    __slots__ = ("sdl", "__weakref__")
+
+    def __init__(self, sdl: video.Texture):
+        self.sdl: video.Texture | None = sdl
 
 
 def initialize() -> None:
@@ -70,6 +80,7 @@ class Display:
         if size[0] >= MINIMUM_WINDOW[0] and size[1] >= MINIMUM_WINDOW[1]:
             self._window.minimum_size = MINIMUM_WINDOW
         self._renderer = video.Renderer(self._window, vsync=vsync)
+        self._textures: weakref.WeakSet[Texture] = weakref.WeakSet()
         self.canvas = pygame.Surface(canvas_size)
         self._canvas_texture = video.Texture(
             self._renderer, canvas_size, streaming=True, scale_quality=video.SCALEQUALITY_LINEAR
@@ -90,6 +101,11 @@ class Display:
         return self._renderer.get_viewport().size
 
     def close(self) -> None:
+        # Destroying the window frees its textures in SDL. Any that Python still had would be freed again later, which
+        # can destroy the textures of the next window, so all are released first.
+        for texture in list(self._textures):
+            texture.sdl = None
+        self._canvas_texture = None
         self._window.destroy()
 
     # the mouse
@@ -111,18 +127,20 @@ class Display:
         self._renderer.draw_color = (0, 0, 0, 255)
         self._renderer.clear()
 
-    def texture(self, surface: pygame.Surface, additive: bool = False) -> video.Texture:
-        texture = video.Texture.from_surface(self._renderer, surface)
-        texture.blend_mode = pygame.BLENDMODE_ADD if additive else pygame.BLENDMODE_BLEND
+    def texture(self, surface: pygame.Surface, additive: bool = False) -> Texture:
+        sdl = video.Texture.from_surface(self._renderer, surface)
+        sdl.blend_mode = pygame.BLENDMODE_ADD if additive else pygame.BLENDMODE_BLEND
+        texture = Texture(sdl)
+        self._textures.add(texture)
         return texture
 
     def draw(
-        self, texture: video.Texture, center: Point, size: Point, angle: float = 0.0, opacity: float = 1.0
+        self, texture: Texture, center: Point, size: Point, angle: float = 0.0, opacity: float = 1.0
     ) -> None:
         area = pygame.Rect(0, 0, round(size[0]), round(size[1]))
         area.center = round(center[0]), round(center[1])
-        texture.alpha = round(255 * opacity)
-        texture.draw(dstrect=area, angle=angle)
+        texture.sdl.alpha = round(255 * opacity)
+        texture.sdl.draw(dstrect=area, angle=angle)
 
     def draw_canvas(self) -> None:
         self.clear()

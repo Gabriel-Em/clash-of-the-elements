@@ -189,3 +189,42 @@ def test_client_starts_without_a_display_from_set_mode():
     run = subprocess.run([sys.executable, "-B", "-c", code], cwd=CLIENT.parent, capture_output=True, text=True)
 
     assert run.stdout.splitlines()[-1:] == ["started"], run.stderr
+
+
+def test_collecting_a_closed_windows_textures_does_not_destroy_those_of_the_next_window():
+    # in a process of its own, because SDL frees memory that may then be in use
+    code = """
+import gc, os
+os.environ["SDL_VIDEODRIVER"] = "dummy"
+from clash.client.display import Display, initialize
+initialize()
+import pygame
+
+class Holder:
+    pass
+
+image = pygame.Surface((64, 64), pygame.SRCALPHA)
+previous = None
+for number in range(20):
+    display = Display("Test", (320, 180), size=(640, 360), hidden=True, vsync=False)
+    # in a cycle, as screens and the app are
+    holder = Holder()
+    holder.itself, holder.display = holder, display
+    holder.textures = [display.texture(image) for _ in range(40)]
+    if previous:
+        previous.display.close()
+        previous = None
+        gc.collect()
+        textures = holder.textures + [display.texture(image) for _ in range(60)]
+        for texture in textures:
+            display.draw(texture, (50, 50), (20, 20))
+        display.draw_canvas()
+        display.present()
+        holder.textures = textures
+    previous = holder
+print("no texture was lost")
+"""
+
+    run = subprocess.run([sys.executable, "-B", "-c", code], cwd=CLIENT.parent, capture_output=True, text=True)
+
+    assert (run.returncode, run.stdout.splitlines()[-1:]) == (0, ["no texture was lost"]), run.stderr

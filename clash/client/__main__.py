@@ -34,9 +34,12 @@ def main():
         display = Display(TITLE, LOGICAL_SIZE)
         logins = LoginStore(REMEMBERED_LOGIN_FILE, settings.server)
         app = App(display, lambda: Connection(settings.server, settings.tls), logins)
-        app.run()
-        app.connection.close()
-        app.connection.wait_until_closed()
+        try:
+            app.run()
+            app.connection.close()
+            app.connection.wait_until_closed()
+        finally:
+            display.close()
     finally:
         pygame.quit()
 
