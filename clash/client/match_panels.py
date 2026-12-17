@@ -1,18 +1,18 @@
 """What lies around the board of a match: the players, the inspected card, the turn with its clock, and the chat."""
 
 import zlib
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 
 import pygame
 from pygame_gui import UI_TEXT_ENTRY_FINISHED, UIManager
 from pygame_gui.elements import UITextEntryLine
 
-from clash.cards import Card
+from clash.cards import Card, Element
 from clash.client import layout, skin, style, typesetting
 from clash.client.card_faces import Face
 from clash.client.countdown import Countdown
 from clash.client.keywords import keywords_of
-from clash.client.painter import Painter
+from clash.client.painter import PANEL_BORDER, Painter
 from clash.client.style import Typeface
 from clash.client.widgets import MAX_CHAT_LENGTH, add_button
 from clash.protocol.messages import ChatLine
@@ -32,12 +32,24 @@ AVATARS = (
     "avatar_water_captain",
     "avatar_water_scholar",
 )
+# in the row of the mana of each element: the icon, from it to its number, the number, and at most this much to the next
+ELEMENT_ICON, ELEMENT_INNER_GAP, ELEMENT_DIGITS, ELEMENT_GAP = 16, 1, 15, 8
+# the row begins clear of the portrait
+ELEMENTS_LEFT = 113
 COUNTERS = (
     ("icon_hand", "Cards in hand"),
     ("icon_mana", "Mana"),
     ("icon_discard", "Cards in the graveyard"),
     ("icon_deck", "Cards in the deck"),
 )
+
+
+def mana_by_element(side: SideView, cards: Mapping[int, Card]) -> dict[Element, int]:
+    """Every element, also those of which there is none, in the order of the mana zone."""
+    counts = dict.fromkeys(Element, 0)
+    for mana in side.mana:
+        counts[cards[mana.card].element] += 1
+    return counts
 
 
 def avatars_for(first: str, second: str) -> tuple[str, str]:
@@ -53,15 +65,36 @@ def avatars_for(first: str, second: str) -> tuple[str, str]:
 
 
 class Plate:
-    """A player: avatar, name and counts."""
+    """A player: avatar, name, counts, and the mana of each element."""
 
     def __init__(self, rect: pygame.Rect):
         self.rect = rect
         left = rect.left + 120
-        self._counters = [pygame.Rect(left + 46 * index, rect.top + 64, 45, 44) for index in range(len(COUNTERS))]
+        self.counters = [pygame.Rect(left + 46 * index, rect.top + 50, 45, 30) for index in range(len(COUNTERS))]
+        self.elements = self._element_places(dict.fromkeys(Element, 0))
+
+    def _element_places(self, counts: Mapping[Element, int]) -> list[tuple[Element, pygame.Rect]]:
+        """Each as wide as its number. The gaps shrink as numbers grow, so that the last stays clear of the corner."""
+        font = style.font(Typeface.DISPLAY, ELEMENT_DIGITS)
+        widths = [ELEMENT_ICON + ELEMENT_INNER_GAP + font.size(str(counts[element]))[0] for element in Element]
+        room = self.rect.width - PANEL_BORDER - ELEMENTS_LEFT
+        gap = min(ELEMENT_GAP, (room - sum(widths)) / (len(widths) - 1))
+        places = []
+        left = float(self.rect.left + ELEMENTS_LEFT)
+        for element, width in zip(Element, widths):
+            places.append((element, pygame.Rect(int(left), self.rect.top + 84, width, 30)))
+            left += width + gap
+        return places
 
     def draw(
-        self, painter: Painter, nickname: str, avatar: str, side: SideView, acts: bool, pulse: float
+        self,
+        painter: Painter,
+        nickname: str,
+        avatar: str,
+        side: SideView,
+        cards: Mapping[int, Card],
+        acts: bool,
+        pulse: float,
     ) -> None:
         painter.panel(self.rect)
         portrait = layout.avatar(self.rect)
@@ -69,21 +102,34 @@ class Plate:
             painter.light("glow", portrait.center, (230, 230), opacity=0.4 + 0.5 * pulse, color=style.GOLD)
         painter.portrait(avatar, portrait.inflate(-14, -14))
         painter.image("ui/avatar_frame.png", portrait)
-        name_at = self.rect.left + 124, self.rect.top + 38
+        name_at = self.rect.left + 124, self.rect.top + 28
         color = style.GOLD if acts else style.TEXT
         painter.text(nickname, name_at, style.HEADING, color, Typeface.DISPLAY, max_width=self.rect.width - 140)
 
         values = side.hand_count, len(side.mana), len(side.graveyard), side.deck_count
-        for (icon, _), area, value in zip(COUNTERS, self._counters, values):
+        for (icon, _), area, value in zip(COUNTERS, self.counters, values):
             picture = pygame.Rect(area.left, area.centery - 9, 18, 18)
             painter.image(f"icons/{icon}.png", picture, color=style.SOFT_TEXT)
             at = picture.right + 3, area.centery
             painter.text(str(value), at, style.SMALL - 2, style.TEXT, Typeface.DISPLAY)
 
+        counts = mana_by_element(side, cards)
+        self.elements = self._element_places(counts)
+        for element, area in self.elements:
+            # an element without mana steps back, so that the others keep their order
+            opacity = 1.0 if counts[element] else 0.35
+            picture = pygame.Rect(area.left, area.centery - ELEMENT_ICON // 2, ELEMENT_ICON, ELEMENT_ICON)
+            painter.image(f"icons/element_{element.lower()}_color.png", picture, opacity=opacity)
+            at = picture.right + ELEMENT_INNER_GAP, area.centery
+            painter.text(str(counts[element]), at, ELEMENT_DIGITS, style.TEXT, Typeface.DISPLAY, opacity=opacity)
+
     def tooltip_at(self, position: tuple[int, int]) -> str | None:
-        for (_, name), area in zip(COUNTERS, self._counters):
+        for (_, name), area in zip(COUNTERS, self.counters):
             if area.collidepoint(position):
                 return name
+        for element, area in self.elements:
+            if area.collidepoint(position):
+                return f"{element} mana"
         return None
 
 

@@ -43,8 +43,8 @@ OWN_ZONES = {Zone.BATTLE: _board(520, BATTLE_HEIGHT)} | _back_row(730) | {Zone.H
 RIBBON = pygame.Rect(392, 432, 1148, 80)
 ROPE = pygame.Rect(392, 513, 1148, 5)
 
-OPPONENT_PLATE = pygame.Rect(20, 20, 316, 124)
-OWN_PLATE = pygame.Rect(20, 936, 316, 124)
+OPPONENT_PLATE = pygame.Rect(18, 20, 320, 124)
+OWN_PLATE = pygame.Rect(18, 936, 320, 124)
 INSPECTED_CARD = pygame.Rect(18, 160, 320, 448)
 INSPECTOR_NOTES = pygame.Rect(18, 620, 320, 300)
 TURN_PANEL = pygame.Rect(1590, 20, 310, 216)

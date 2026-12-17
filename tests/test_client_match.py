@@ -1,19 +1,21 @@
+import itertools
+
 import pygame
 import pytest
 from table import ANY_DECK, BY_NAME, CARDS, ME, OPPONENT, Table, engaged, sick
 from window import NoScreen, Window
 
-from clash.cards import Zone
+from clash.cards import Element, Zone
 from clash.client import layout
 from clash.client.board import CLICKABLE, SELECTED, Board, dims, glowing_zone, highlights
 from clash.client.card_faces import Face
 from clash.client.cursors import Cursor
-from clash.client.layout import OPPONENT_ZONES, OWN_ZONES, SCREEN, spread
+from clash.client.layout import OPPONENT_ZONES, OWN_PLATE, OWN_ZONES, SCREEN, spread
 from clash.client.hidden_notices import HiddenNotices, Notice
 from clash.client.match_controls import MatchControls
 from clash.client.match_events import apply_event
-from clash.client.match_panels import AVATARS, avatars_for
-from clash.client.painter import Painter
+from clash.client.match_panels import AVATARS, Plate, avatars_for, mana_by_element
+from clash.client.painter import PANEL_BORDER, Painter
 from clash.client.screens.match import MatchScreen
 from clash.protocol import messages as m
 from clash.rules import LookedAt, Phase, view_for
@@ -181,6 +183,32 @@ def test_raised_card_of_the_hand_stays_under_the_mouse_where_it_has_risen_to():
     assert window.screen._hovered == uid
     window.hover((position[0], 600))
     assert window.screen._hovered != uid
+
+
+def test_plate_counts_the_mana_of_each_element():
+    table = Table(mine={"mana": ["Zrul", engaged("Zrul"), "Flux", "June"]}, theirs={"mana": ["Terrane"]})
+    view = view_for(table.match, ME)
+
+    assert mana_by_element(view.own, CARDS) == {
+        Element.AIR: 1,
+        Element.EARTH: 0,
+        Element.ETHER: 0,
+        Element.FIRE: 2,
+        Element.WATER: 1,
+    }
+    assert mana_by_element(view.opponent, CARDS)[Element.EARTH] == 1
+
+
+def test_mana_of_each_element_is_named_under_the_mouse_and_inside_the_plate():
+    plate = Plate(OWN_PLATE)
+
+    assert [element for element, _ in plate.elements] == list(Element)
+    for element, area in plate.elements:
+        assert plate.tooltip_at(area.center) == f"{element} mana"
+        # clear of the corners of the panel and of the portrait
+        assert OWN_PLATE.left + 112 < area.left and area.right <= OWN_PLATE.right - PANEL_BORDER
+    places = [area for _, area in plate.elements] + plate.counters
+    assert not any(first.colliderect(second) for first, second in itertools.combinations(places, 2))
 
 
 class DrawingOrder(NoScreen):
@@ -635,6 +663,53 @@ class Written(NoScreen):
         rect = pygame.Rect(0, 0, round(size[0]), round(size[1]))
         rect.center = round(center[0]), round(center[1])
         self.drawn.append((texture, rect))
+
+
+TENS = [
+    (10, 10, 10, 10, 0),
+    (10, 10, 10, 0, 10),
+    (10, 10, 0, 10, 10),
+    (10, 0, 10, 10, 10),
+    (0, 10, 10, 10, 10),
+    (20, 10, 10, 0, 0),
+    (0, 0, 10, 10, 20),
+    (0, 0, 0, 0, 40),
+    (38, 0, 0, 0, 2),
+    (1, 8, 10, 10, 11),
+    (9, 9, 9, 9, 4),
+    (0, 0, 0, 0, 0),
+]
+OF_ELEMENT = ("Flux", "Terrane", "Ejzif", "Zrul", "June")
+
+
+@pytest.mark.parametrize("counts", TENS)
+@pytest.mark.parametrize("scale", [2 / 3, 5 / 6, 1.0, 4 / 3])
+def test_mana_of_two_digits_stays_off_the_next_element_and_off_the_corner(counts, scale):
+    table = Table(mine={"mana": [name for name, count in zip(OF_ELEMENT, counts) for _ in range(count)]})
+    plate = Plate(OWN_PLATE)
+    screen = Written()
+    painter = Painter(screen)
+    painter._set_size((round(1920 * scale), round(1080 * scale)))
+
+    plate.draw(painter, "Alice", AVATARS[0], view_for(table.match, ME).own, CARDS, False, 0.0)
+
+    top, bottom = ((OWN_PLATE.top + at) * painter.scale for at in (86, 112))
+    row = sorted((rect for _, rect in screen.drawn if top <= rect.centery <= bottom and rect.height < 40), key=lambda rect: rect.left)
+    assert len(row) == 10
+    for number, icon in zip(row[1::2], row[2::2]):
+        assert number.right < icon.left
+    for icon, number in zip(row[0::2], row[1::2]):
+        assert icon.right <= number.left + 1
+    assert row[-1].right <= (OWN_PLATE.right - PANEL_BORDER) * painter.scale + 1
+    assert row[0].left >= (OWN_PLATE.left + 112) * painter.scale
+    # a tooltip still finds each
+    for element, area in plate.elements:
+        assert plate.tooltip_at(area.center) == f"{element} mana"
+
+
+def test_plates_are_as_wide_as_the_inspected_card_below_and_above_them():
+    for plate in (layout.OPPONENT_PLATE, layout.OWN_PLATE):
+        assert (plate.left, plate.right) == (layout.INSPECTED_CARD.left, layout.INSPECTED_CARD.right)
 
 
 @pytest.mark.parametrize("height", [720, 900, 1009, 1080, 1200, 1440])

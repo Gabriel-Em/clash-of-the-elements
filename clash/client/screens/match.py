@@ -393,8 +393,8 @@ class MatchScreen(Screen):
         beat = pulse()
         theirs, own = self._plates
         their_avatar, own_avatar = self._avatars
-        theirs.draw(painter, self._opponent, their_avatar, view.opponent, acting != view.player, beat)
-        own.draw(painter, self.app.profile.nickname, own_avatar, view.own, acting == view.player, beat)
+        theirs.draw(painter, self._opponent, their_avatar, view.opponent, self._cards, acting != view.player, beat)
+        own.draw(painter, self.app.profile.nickname, own_avatar, view.own, self._cards, acting == view.player, beat)
 
     def _draw_buttons(self, painter: Painter) -> None:
         pass_place = len(self._places) - 1
