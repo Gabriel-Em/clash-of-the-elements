@@ -93,11 +93,13 @@ class Board:
             _draw_deck(painter, zones[Zone.DECK], side.deck_count)
 
         shown = [placed for placed in self.cards if placed.view.uid not in hidden]
-        draw_cards(painter, shown, controls, hovered)
-
+        # a card of the hand that the mouse raises comes over everything of the board, the counts too
+        rising = [placed for placed in shown if placed.view.uid == hovered and placed.zone is Zone.HAND]
+        draw_cards(painter, [placed for placed in shown if placed not in rising], controls, hovered)
         for side, zones in ((self.view.opponent, OPPONENT_ZONES), (self.view.own, OWN_ZONES)):
             if side.graveyard:
                 _draw_count(painter, zones[Zone.GRAVEYARD], len(side.graveyard))
+        draw_cards(painter, rising, controls, hovered)
 
 
 class GraveyardView:

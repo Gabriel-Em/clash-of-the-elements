@@ -17,6 +17,7 @@ SCREEN = pygame.Rect((0, 0), style.DESIGN_SIZE)
 # the board, between the plates and the inspector on the left and the controls on the right
 BOARD_LEFT, BOARD_WIDTH = 356, 1220
 BACK_ROW_HEIGHT = 138
+BATTLE_HEIGHT = 206
 
 
 def _board(top: int, height: int, left: int = BOARD_LEFT, width: int = BOARD_WIDTH) -> pygame.Rect:
@@ -26,18 +27,21 @@ def _board(top: int, height: int, left: int = BOARD_LEFT, width: int = BOARD_WID
 def _back_row(top: int) -> dict[Zone, pygame.Rect]:
     return {
         Zone.MANA: _board(top, BACK_ROW_HEIGHT, 356, 314),
-        Zone.SAFEGUARDS: _board(top, BACK_ROW_HEIGHT, 682, 648),
-        Zone.DECK: _board(top, BACK_ROW_HEIGHT, 1342, 110),
+        # around the middle of the board, though what lies on its left is wider than what lies on its right
+        Zone.SAFEGUARDS: _board(top, BACK_ROW_HEIGHT, 672, 588),
+        # with its pile halfway between five safeguards and the graveyard
+        Zone.DECK: _board(top, BACK_ROW_HEIGHT, 1301, 110),
         Zone.GRAVEYARD: _board(top, BACK_ROW_HEIGHT, 1462, 114),
     }
 
 
-# the safeguards lie behind the battle zone, as seen from the middle
-OPPONENT_ZONES = _back_row(104) | {Zone.BATTLE: _board(258, 234)}
-OWN_ZONES = {Zone.BATTLE: _board(588, 232)} | _back_row(828) | {Zone.HAND: _board(974, 106)}
+# the safeguards lie behind the battle zone, as seen from the middle. The middle lies above the middle of the screen:
+# the opponent's hand shows only by half, and the own hand almost in full
+OPPONENT_ZONES = _back_row(76) | {Zone.BATTLE: _board(218, BATTLE_HEIGHT)}
+OWN_ZONES = {Zone.BATTLE: _board(520, BATTLE_HEIGHT)} | _back_row(730) | {Zone.HAND: _board(872, 208)}
 
-RIBBON = pygame.Rect(392, 500, 1148, 80)
-ROPE = pygame.Rect(392, 581, 1148, 5)
+RIBBON = pygame.Rect(392, 432, 1148, 80)
+ROPE = pygame.Rect(392, 513, 1148, 5)
 
 OPPONENT_PLATE = pygame.Rect(20, 20, 316, 124)
 OWN_PLATE = pygame.Rect(20, 936, 316, 124)
@@ -45,9 +49,9 @@ INSPECTED_CARD = pygame.Rect(18, 160, 320, 448)
 INSPECTOR_NOTES = pygame.Rect(18, 620, 320, 300)
 TURN_PANEL = pygame.Rect(1590, 20, 310, 216)
 # the one that passes never moves; the others are stacked above it
-PASS_BUTTON = pygame.Rect(1612, 503, 288, 74)
-ACTION_BUTTONS = (pygame.Rect(1612, 415, 288, 74), pygame.Rect(1612, 327, 288, 74))
-CHAT = pygame.Rect(1590, 612, 310, 384)
+PASS_BUTTON = pygame.Rect(1601, 435, 288, 74)
+ACTION_BUTTONS = (pygame.Rect(1601, 347, 288, 74), pygame.Rect(1601, 259, 288, 74))
+CHAT = pygame.Rect(1590, 544, 310, 452)
 SURRENDER = pygame.Rect(1700, 1008, 200, 52)
 
 TRAY = pygame.Rect(BOARD_LEFT, 84, BOARD_WIDTH, 900)
@@ -56,12 +60,13 @@ OWN_TRAY_TOP = TRAY.top + 510
 TRAY_ROW = 20
 
 # card widths; heights follow from the proportions of the frames
-BATTLE_WIDTH, BATTLE_MINIMUM = 156, 112
-MANA_WIDTH, MANA_SMALL_WIDTH = 80, 44
+BATTLE_WIDTH, BATTLE_MINIMUM = 140, 100
+MANA_WIDTH, MANA_SMALL_WIDTH = 88, 48
 # up to this many, mana lies in one row
 MANA_ONE_ROW = 7
 BACK_ROW_WIDTH = 94
-HAND_WIDTH = 176
+SAFEGUARD_GAP = 20
+HAND_WIDTH = 156
 RAISED_WIDTH = 264
 TRAY_WIDTH = 124
 ENLARGED_WIDTH = 540
@@ -168,7 +173,7 @@ def _place_safeguards(views: Iterable[CardView], area: pygame.Rect) -> list[Plac
     views = sorted(views, key=lambda view: view.safeguard_number)
     count = max([STARTING_SAFEGUARDS, *(view.safeguard_number for view in views)])
     size = card_size(BACK_ROW_WIDTH)
-    places = spread(area.inflate(-16, 0), [size] * count, 36, centered=True)
+    places = spread(area.inflate(-8, 0), [size] * count, SAFEGUARD_GAP, centered=True)
     # a little overlap still leaves the number in the middle to be seen
     crowded = places[1].left - places[0].left < size[0] * 0.64
     return [
@@ -214,12 +219,14 @@ def raised(placed: PlacedCard) -> PlacedCard:
 def opponent_hand(count: int) -> list[tuple[pygame.Rect, float]]:
     """Backs that hang in from the top, with their angles."""
     size = card_size(OPPONENT_HAND_WIDTH)
-    rects = spread(pygame.Rect(620, 0, 680, size[1]), [size] * count, -26, centered=True)
+    area = pygame.Rect(0, 0, 680, size[1])
+    area.centerx = OPPONENT_ZONES[Zone.BATTLE].centerx
+    rects = spread(area, [size] * count, -26, centered=True)
     middle = (count - 1) / 2
     backs = []
     for index, rect in enumerate(rects):
         place = (index - middle) / max(middle, 2)
-        rect.bottom = OPPONENT_ZONES[Zone.MANA].top - 24 - round(abs(place) ** 2 * 10)
+        rect.bottom = OPPONENT_ZONES[Zone.MANA].top - 12 - round(abs(place) ** 2 * 10)
         backs.append((rect, -place * FAN_ANGLE))
     return backs
 

@@ -1,15 +1,18 @@
 import pygame
 import pytest
 from table import ANY_DECK, BY_NAME, CARDS, ME, OPPONENT, Table, engaged, sick
-from window import Window
+from window import NoScreen, Window
 
 from clash.cards import Zone
+from clash.client import layout
 from clash.client.board import Board
 from clash.client.card_faces import Face
 from clash.client.cursors import Cursor
 from clash.client.layout import OPPONENT_ZONES, OWN_ZONES, SCREEN, spread
 from clash.client.hidden_notices import HiddenNotices, Notice
+from clash.client.match_controls import MatchControls
 from clash.client.match_panels import AVATARS, avatars_for
+from clash.client.painter import Painter
 from clash.client.screens.match import MatchScreen
 from clash.protocol import messages as m
 from clash.rules import Phase, view_for
@@ -177,6 +180,33 @@ def test_raised_card_of_the_hand_stays_under_the_mouse_where_it_has_risen_to():
     assert window.screen._hovered == uid
     window.hover((position[0], 600))
     assert window.screen._hovered != uid
+
+
+class DrawingOrder(NoScreen):
+    """Keeps where everything was drawn, in the order it was drawn."""
+
+    def __init__(self):
+        super().__init__()
+        self.drawn = []
+
+    def draw(self, texture, center, size, *arguments):
+        self.drawn.append((tuple(round(value) for value in center), tuple(round(value) for value in size)))
+
+
+def test_raised_card_of_the_hand_lies_over_the_count_of_the_graveyard():
+    table = Table(mine={"hand": ["Zrul"] * 9, "graveyard": ["Flux", "Baraq"]})
+    board = Board(view_for(table.match, ME))
+    # the card at the right end of the hand rises over the graveyard
+    card = max((placed for placed in board.cards if placed.zone is Zone.HAND), key=lambda placed: placed.rect.right)
+    rising = layout.raised(card).rect
+    count = pygame.Rect(0, 0, 50, 30)
+    count.midbottom = OWN_ZONES[Zone.GRAVEYARD].centerx, OWN_ZONES[Zone.GRAVEYARD].bottom - 4
+    assert rising.colliderect(count)
+    screen = DrawingOrder()
+
+    board.draw(Painter(screen), MatchControls(CARDS, board.view, lambda request: None, lambda *question: None), card.view.uid)
+
+    assert screen.drawn.index((rising.center, rising.size)) > screen.drawn.index((count.center, count.size))
 
 
 def test_top_card_is_found_where_cards_overlap():
@@ -705,7 +735,7 @@ def test_cards_are_prepared_before_they_appear():
     display.texture = lambda surface, additive=False: made.append(surface.get_size())
 
     for card in CARDS.values():
-        for face, width in ((Face.COMPACT, 156), (Face.COMPACT, 94), (Face.MANA, 80), (Face.FULL, 176), (Face.FULL, 320), (Face.FULL, 124), (Face.FULL, 264), (Face.MANA, 44)):
+        for face, width in ((Face.COMPACT, 140), (Face.COMPACT, 94), (Face.MANA, 88), (Face.FULL, 156), (Face.FULL, 320), (Face.FULL, 124), (Face.FULL, 264), (Face.MANA, 48)):
             painter.card(card, face, (500, 500), (width, round(width * 1.4)))
 
     assert made == []

@@ -143,7 +143,7 @@ def _spot(zone: Zone, own: bool, card: int | None) -> _Pose:
     if zone in zones:
         center, width = zones[zone].center, layout.BACK_ROW_WIDTH
     else:
-        center, width = (layout.SCREEN.centerx, 0), layout.OPPONENT_HAND_WIDTH
+        center, width = (OPPONENT_ZONES[Zone.BATTLE].centerx, 0), layout.OPPONENT_HAND_WIDTH
     shown = card if zone is Zone.GRAVEYARD else None
     return _Pose(pygame.Vector2(center), layout.card_size(width), 0.0, shown, Face.COMPACT)
 
