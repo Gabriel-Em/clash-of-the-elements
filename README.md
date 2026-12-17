@@ -334,6 +334,11 @@ uv run python -m tools.gallery
 ```
 With `--save` and a folder, it saves the pages as images in three window sizes instead.
 
+Each artwork is cropped around a point of its own, kept in `clash/client/focal_points.json`. This tool sets it while showing the card at every size, with the arrow keys or the mouse:
+```
+uv run python -m tools.focal_points
+```
+
 #### Changing dependencies
 
 Dependencies are declared in `pyproject.toml`. After changing them, regenerate `requirements.txt`:

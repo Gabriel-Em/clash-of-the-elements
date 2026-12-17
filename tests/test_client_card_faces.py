@@ -1,5 +1,6 @@
 """Cards that are drawn from their artwork, frame and data."""
 
+import json
 import re
 from dataclasses import replace
 from pathlib import Path
@@ -11,6 +12,7 @@ from table import BY_NAME, CARDS
 from clash.cards import Card, CardType, Element
 from clash.client import assets, card_faces, typesetting
 from clash.client.card_faces import Face
+from tools import focal_points as focus_tool
 
 ROWS = re.findall(
     r"^\| `(\w+)` \| ([^|]+) \| (\w+) \| ([^|]+) \| (\d+) / ([^|]+) \| (.+) \|$",
@@ -180,6 +182,56 @@ def test_face_follows_the_focal_point_it_is_given():
     assert pixels(card_faces.render(zrul, Face.FULL, 320, focus=card_faces.focal_points()["fire_zrul"])) == pixels(
         card_faces.render(zrul, Face.FULL, 320)
     )
+
+
+@pytest.mark.parametrize(
+    ("point", "step", "expected"),
+    [((0.5, 0.5), (0.01, 0), (0.51, 0.5)), ((0.3, 0.3), (-0.01, 0.01), (0.29, 0.31)), ((0.98, 0.02), (0.05, -0.05), (1.0, 0.0))],
+)
+def test_focal_point_is_nudged_and_stays_on_the_artwork(point, step, expected):
+    assert focus_tool.nudge(point, *step) == expected
+
+
+def test_focal_point_follows_a_click_on_the_artwork():
+    area = pygame.Rect(100, 50, 600, 600)
+
+    assert focus_tool.point_at((400, 350), area) == (0.5, 0.5)
+    assert focus_tool.point_at((100, 50), area) == (0.0, 0.0)
+    assert focus_tool.point_at((900, 10), area) == (1.0, 0.0)
+
+
+def test_saved_focal_points_are_sorted_and_leave_out_the_middle():
+    saved = focus_tool.to_json({"fire_qroax": (0.5, 0.4), "air_baraq": (0.5, 0.5), "air_flux": (0.56, 0.38)})
+
+    assert saved == '{\n  "air_flux": [0.56, 0.38],\n  "fire_qroax": [0.5, 0.4]\n}\n'
+
+
+def test_editor_saves_the_point_that_was_nudged(tmp_path, monkeypatch):
+    file = tmp_path / "focal_points.json"
+    monkeypatch.setattr(card_faces, "FOCAL_POINTS_FILE", file)
+    editor = focus_tool.Editor()
+    first = editor.cards[0]
+    before = editor.point
+
+    for key in (pygame.K_RIGHT, pygame.K_DOWN, pygame.K_PAGEDOWN, pygame.K_s):
+        editor.draw(pygame.Surface(focus_tool.WINDOW))
+        assert editor.handle(pygame.Event(pygame.KEYDOWN, key=key, mod=0))
+
+    saved = json.loads(file.read_text(encoding="utf-8"))
+    assert saved[first.slug] == [round(before[0] + 0.01, 2), round(before[1] + 0.01, 2)]
+    assert editor.index == 1 and not editor.unsaved
+
+
+def test_editor_asks_before_quitting_with_unsaved_points():
+    editor = focus_tool.Editor()
+    editor.handle(pygame.Event(pygame.KEYDOWN, key=pygame.K_UP, mod=pygame.KMOD_SHIFT))
+
+    assert editor.handle(pygame.Event(pygame.KEYDOWN, key=pygame.K_ESCAPE, mod=0))
+    assert not editor.handle(pygame.Event(pygame.KEYDOWN, key=pygame.K_ESCAPE, mod=0))
+
+
+def test_saving_the_focal_points_unchanged_changes_nothing():
+    assert focus_tool.to_json(card_faces.focal_points()) == card_faces.FOCAL_POINTS_FILE.read_text(encoding="utf-8")
 
 
 # faces
