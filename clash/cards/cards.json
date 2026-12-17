@@ -10,8 +10,8 @@
     "race": "Elemental",
     "text": "When you summon this creature you can destroy one of your opponent's creatures of power 3000 or less. Whenever this creature attacks, destroy one of your opponent's creatures of power 3000 or less.",
     "effects": [
-      {"trigger": "play", "action": "destroy", "count": 1, "side": "opponent", "zone": "battle", "creatures_only": true, "max_power": 3000},
-      {"trigger": "attack", "action": "destroy", "count": 1, "side": "opponent", "zone": "battle", "creatures_only": true, "max_power": 3000}
+      {"trigger": "play", "action": "destroy", "count": 1, "side": "opponent", "zone": "battle", "card_type": "creature", "max_power": 3000},
+      {"trigger": "attack", "action": "destroy", "count": 1, "side": "opponent", "zone": "battle", "card_type": "creature", "max_power": 3000}
     ]
   },
   {
@@ -23,9 +23,9 @@
     "cost": 6,
     "text": "Send one of your opponent's creatures from the battlezone to his hand. Send one of your opponent's creatures from his mana zone to his hand. Destroy one of your opponent's creatures of power 3000 or less.",
     "effects": [
-      {"trigger": "play", "action": "move", "count": 1, "side": "opponent", "zone": "battle", "destination": "hand", "creatures_only": true},
-      {"trigger": "play", "action": "move", "count": 1, "side": "opponent", "zone": "mana", "destination": "hand", "creatures_only": true},
-      {"trigger": "play", "action": "destroy", "count": 1, "side": "opponent", "zone": "battle", "creatures_only": true, "max_power": 3000}
+      {"trigger": "play", "action": "move", "count": 1, "side": "opponent", "zone": "battle", "destination": "hand", "card_type": "creature"},
+      {"trigger": "play", "action": "move", "count": 1, "side": "opponent", "zone": "mana", "destination": "hand", "card_type": "creature"},
+      {"trigger": "play", "action": "destroy", "count": 1, "side": "opponent", "zone": "battle", "card_type": "creature", "max_power": 3000}
     ]
   },
   {
@@ -65,7 +65,7 @@
     "race": "Elemental",
     "text": "Whenever this creature attacks, destroy all other creatures of power 2000 or less.",
     "effects": [
-      {"trigger": "attack", "action": "destroy", "count": "all", "side": "both", "zone": "battle", "creatures_only": true, "max_power": 2000, "others_only": true}
+      {"trigger": "attack", "action": "destroy", "count": "all", "side": "both", "zone": "battle", "card_type": "creature", "max_power": 2000, "others_only": true}
     ]
   },
   {
@@ -78,7 +78,7 @@
     "text": "[Safeguard Active] (whenever this card would be sent to hand from your safeguard you may choose to summon it immediately instead). Send one of your opponent's creatures to his mana zone.",
     "abilities": ["safeguard_active"],
     "effects": [
-      {"trigger": "play", "action": "move", "count": 1, "side": "opponent", "zone": "battle", "destination": "mana", "creatures_only": true}
+      {"trigger": "play", "action": "move", "count": 1, "side": "opponent", "zone": "battle", "destination": "mana", "card_type": "creature"}
     ]
   },
   {
@@ -130,7 +130,7 @@
     "race": "Elemental",
     "text": "Give every creature on the battlezone: \"Whenever this creature would be destroyed its destination becomes your mana zone instead of your graveyard.\"",
     "effects": [
-      {"trigger": "play", "action": "grant_mana_on_destroy", "count": "all", "side": "both", "zone": "battle", "creatures_only": true}
+      {"trigger": "play", "action": "grant_mana_on_destroy", "count": "all", "side": "both", "zone": "battle", "card_type": "creature"}
     ]
   },
   {
@@ -154,7 +154,7 @@
     "cost": 5,
     "text": "Choose one of your opponent's creatures from his battle zone and send it to their graveyard.",
     "effects": [
-      {"trigger": "play", "action": "destroy", "count": 1, "side": "opponent", "zone": "battle", "creatures_only": true}
+      {"trigger": "play", "action": "destroy", "count": 1, "side": "opponent", "zone": "battle", "card_type": "creature"}
     ]
   },
   {
@@ -168,7 +168,7 @@
     "race": "Wizard",
     "text": "Send one creature from your graveyard to your battle zone.",
     "effects": [
-      {"trigger": "play", "action": "move", "count": 1, "side": "own", "zone": "graveyard", "destination": "battle", "creatures_only": true}
+      {"trigger": "play", "action": "move", "count": 1, "side": "own", "zone": "graveyard", "destination": "battle", "card_type": "creature"}
     ]
   },
   {
@@ -182,7 +182,7 @@
     "race": "Witch",
     "text": "When you play this creature you may bring 2 of your own creatures from your graveyard to your hand.",
     "effects": [
-      {"trigger": "play", "action": "move", "count": 2, "side": "own", "zone": "graveyard", "destination": "hand", "creatures_only": true}
+      {"trigger": "play", "action": "move", "count": 2, "side": "own", "zone": "graveyard", "destination": "hand", "card_type": "creature"}
     ]
   },
   {
@@ -206,7 +206,7 @@
     "cost": 5,
     "text": "Destroy one of your opponent's creatures that has power 6000 or less.",
     "effects": [
-      {"trigger": "play", "action": "destroy", "count": 1, "side": "opponent", "zone": "battle", "creatures_only": true, "max_power": 6000}
+      {"trigger": "play", "action": "destroy", "count": 1, "side": "opponent", "zone": "battle", "card_type": "creature", "max_power": 6000}
     ]
   },
   {
@@ -232,7 +232,7 @@
     "race": "Hell Guard",
     "text": "When you summon this creature destroy all creatures that have power 3000 or less.",
     "effects": [
-      {"trigger": "play", "action": "destroy", "count": "all", "side": "both", "zone": "battle", "creatures_only": true, "max_power": 3000, "others_only": true}
+      {"trigger": "play", "action": "destroy", "count": "all", "side": "both", "zone": "battle", "card_type": "creature", "max_power": 3000, "others_only": true}
     ]
   },
   {
@@ -283,7 +283,7 @@
     "text": "[Defender] (whenever an opponent's creature attacks, you can choose this creature to become the target of the attacker instead). When you summon this creature you must return a creature from your battlezone to your hand. Draw a card.",
     "abilities": ["defender"],
     "effects": [
-      {"trigger": "play", "action": "move", "count": 1, "side": "own", "zone": "battle", "destination": "hand", "creatures_only": true},
+      {"trigger": "play", "action": "move", "count": 1, "side": "own", "zone": "battle", "destination": "hand", "card_type": "creature"},
       {"trigger": "play", "action": "draw", "count": 1}
     ]
   },
@@ -312,7 +312,7 @@
     "race": "Elemental",
     "text": "When you summon this creature send all other creatures that have power 3000 or less to their graveyards.",
     "effects": [
-      {"trigger": "play", "action": "destroy", "count": "all", "side": "both", "zone": "battle", "creatures_only": true, "max_power": 3000, "others_only": true}
+      {"trigger": "play", "action": "destroy", "count": "all", "side": "both", "zone": "battle", "card_type": "creature", "max_power": 3000, "others_only": true}
     ]
   },
   {
@@ -336,7 +336,7 @@
     "cost": 5,
     "text": "Send all opponent's creatures to your opponent's hand.",
     "effects": [
-      {"trigger": "play", "action": "move", "count": "all", "side": "opponent", "zone": "battle", "destination": "hand", "creatures_only": true}
+      {"trigger": "play", "action": "move", "count": "all", "side": "opponent", "zone": "battle", "destination": "hand", "card_type": "creature"}
     ]
   }
 ]

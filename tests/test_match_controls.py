@@ -1,6 +1,7 @@
 import pytest
 from table import BY_NAME, CARDS, ME, OPPONENT, Table, engaged
 
+from clash.cards import Action, CardType, Effect, Side, State, Trigger, Zone
 from clash.client.match_controls import MatchControls
 from clash.client.match_texts import describe_effect
 from clash.protocol import messages as m
@@ -401,3 +402,35 @@ def test_player_can_try_again_after_a_refusal():
 def test_every_choice_is_described(card, index, text):
     effect = BY_NAME[card].effects[index]
     assert describe_effect(effect, effect.count) == text
+
+
+E = Trigger.PLAY
+
+
+@pytest.mark.parametrize(
+    ("effect", "count", "text"),
+    [
+        (Effect(E, Action.ENGAGE, count=1, side=Side.OPPONENT, zone=Zone.BATTLE, card_type=CardType.CREATURE), 1,
+         "Choose a creature of your opponent to engage."),
+        (Effect(E, Action.READY, count=1, side=Side.OWN, zone=Zone.BATTLE, card_type=CardType.CREATURE, lower_power=True), 1,
+         "Choose a creature of yours with less power to ready."),
+        (Effect(E, Action.DESTROY, count=1, side=Side.OPPONENT, zone=Zone.BATTLE, card_type=CardType.CREATURE, state=State.ENGAGED, max_power=3000), 1,
+         "Choose an engaged creature of your opponent with power 3000 or less to destroy."),
+        (Effect(E, Action.MODIFY_POWER, count=1, side=Side.OWN, zone=Zone.BATTLE, card_type=CardType.CREATURE, amount=1500), 1,
+         "Choose a creature of yours to give +1500 power until the end of the turn."),
+        (Effect(E, Action.PREVENT_BLOCKING, count=1, side=Side.OPPONENT, zone=Zone.BATTLE, card_type=CardType.CREATURE), 1,
+         "Choose a creature of your opponent to keep from blocking until the end of the turn."),
+        (Effect(E, Action.LOOK, count=2, side=Side.BOTH, zone=Zone.SAFEGUARDS), 2, "Choose 2 safeguards to look at."),
+        (Effect(E, Action.LOOK, count=1, side=Side.OPPONENT, zone=Zone.SAFEGUARDS), 1, "Choose a safeguard of your opponent to look at."),
+        (Effect(E, Action.SEARCH, count=1, side=Side.OWN, zone=Zone.DECK, card_type=CardType.SPELL), 1,
+         "Choose a spell in your deck to put into your hand."),
+        (Effect(E, Action.MOVE, count=1, side=Side.OPPONENT, zone=Zone.SAFEGUARDS, destination=Zone.GRAVEYARD), 1,
+         "Choose a safeguard of your opponent to put into their graveyard."),
+        (Effect(E, Action.MOVE, count=1, side=Side.OWN, zone=Zone.GRAVEYARD, destination=Zone.BATTLE, card_type=CardType.CREATURE, max_cost=3), 1,
+         "Choose a creature in your graveyard with cost 3 or less to move to your battle zone."),
+        (Effect(E, Action.MOVE, count=2, side=Side.OWN, zone=Zone.GRAVEYARD, destination=Zone.HAND, card_type=CardType.CREATURE, up_to=True), 2,
+         "Choose up to 2 creatures in your graveyard to return to your hand."),
+    ],
+)
+def test_every_kind_of_choice_is_described(effect, count, text):
+    assert describe_effect(effect, count) == text

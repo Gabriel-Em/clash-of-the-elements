@@ -9,14 +9,20 @@ from clash.rules import (
     AttackDeclared,
     AttackTarget,
     Blocked,
+    BlockingPrevented,
     CardMoved,
     CardsEngaged,
     CardsReadied,
     CardView,
     Event,
+    LookedAt,
     ManaOnDestroyGranted,
     MatchView,
     PhaseChanged,
+    PowerChanged,
+    ReadiedByEffect,
+    Revealed,
+    Shuffled,
     SideView,
     TurnStarted,
 )
@@ -43,6 +49,11 @@ def apply_event(view: MatchView, event: Event) -> MatchView:
             view = _change_cards(view, uids, engaged=False)
             side = view.own if view.active_player == view.player else view.opponent
             return _change_cards(view, [card.uid for card in side.battle], summoning_sick=False)
+        case ReadiedByEffect(uids=uids):
+            return _change_cards(view, uids, engaged=False)
+        case LookedAt(uids=uids, cards=cards) if cards:
+            known = dict(zip(uids, cards))
+            return replace(view, own=_reveal(view.own, known), opponent=_reveal(view.opponent, known))
         case _:
             return view
 
@@ -70,6 +81,11 @@ def _move_card(side: SideView, event: CardMoved, is_own: bool) -> SideView:
         safeguard_number=event.safeguard_number,
     )
     return replace(side, **{event.destination: (*getattr(side, event.destination), card)})
+
+
+def _reveal(side: SideView, known: Mapping[int, int]) -> SideView:
+    shown = tuple(replace(card, card=known.get(card.uid, card.card)) for card in side.safeguards)
+    return replace(side, safeguards=shown)
 
 
 def _change_cards(view: MatchView, uids, **changes) -> MatchView:
@@ -113,6 +129,27 @@ def describe_event(event: Event, view: MatchView, cards: Mapping[int, Card]) -> 
             return f"{'You attack' if own else 'Your opponent attacks'} {what} with {name(attacker)}."
         case Blocked(attacker=attacker, blocker=blocker):
             return f"{name(blocker)} blocks {name(attacker)}."
+        case Revealed(owner=owner, card=card):
+            return f"{'You reveal' if owner == view.player else 'Your opponent reveals'} {cards[card].name}."
+        case Shuffled(player=player):
+            return "You shuffle your deck." if player == view.player else "Your opponent shuffles their deck."
+        case LookedAt(player=player, uids=uids):
+            numbers = {card.uid: card.safeguard_number for side in (view.own, view.opponent) for card in side.safeguards}
+            own_side = {card.uid for card in view.own.safeguards}
+            looker = player == view.player
+            groups = []
+            for mine in (True, False):
+                looked = [numbers[uid] for uid in uids if (uid in own_side) == mine]
+                if looked:
+                    whose = "your" if mine else ("your opponent's" if looker else "their")
+                    groups.append(f"{whose} {list_safeguards(looked)}")
+            return f"{'You look' if looker else 'Your opponent looks'} at {' and '.join(groups)}."
+        case PowerChanged(uids=uids, amount=amount):
+            subject = name(uids[0]) + " gets" if len(uids) == 1 else f"{len(uids)} creatures get"
+            return f"{subject} {amount:+} power until the end of the turn."
+        case BlockingPrevented(uids=uids):
+            subject = name(uids[0]) if len(uids) == 1 else f"{len(uids)} creatures"
+            return f"{subject} can't block until the end of the turn."
         case _:
             return None
 

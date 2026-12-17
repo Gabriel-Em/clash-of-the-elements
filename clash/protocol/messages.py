@@ -7,15 +7,22 @@ from clash.rules import (
     AttackDeclared,
     BattleFought,
     Blocked,
+    BlockingPrevented,
     CardMoved,
     CardsEngaged,
     CardsReadied,
     DecisionNeeded,
     EndReason,
     GameOver,
+    LookedAt,
     ManaOnDestroyGranted,
     MatchView,
     PhaseChanged,
+    PowerChanged,
+    ReadiedByEffect,
+    Revealed,
+    Shuffled,
+    TurnEffectsEnded,
     TurnStarted,
 )
 
@@ -23,13 +30,20 @@ MatchEvent = (
     AttackDeclared
     | BattleFought
     | Blocked
+    | BlockingPrevented
     | CardMoved
     | CardsEngaged
     | CardsReadied
     | DecisionNeeded
     | GameOver
+    | LookedAt
     | ManaOnDestroyGranted
     | PhaseChanged
+    | PowerChanged
+    | ReadiedByEffect
+    | Revealed
+    | Shuffled
+    | TurnEffectsEnded
     | TurnStarted
 )
 

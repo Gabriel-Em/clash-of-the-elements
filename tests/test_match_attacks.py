@@ -490,7 +490,7 @@ def test_breaking_a_safeguard_is_not_winning_a_battle():
 
 SELF_DESTRUCTING = card(
     "Self-Destructing", power=1000,
-    effects=[{"trigger": "attack", "action": "destroy", "count": "all", "side": "both", "zone": "battle", "creatures_only": True, "max_power": 1000}],
+    effects=[{"trigger": "attack", "action": "destroy", "count": "all", "side": "both", "zone": "battle", "card_type": "creature", "max_power": 1000}],
 )
 
 
@@ -516,7 +516,7 @@ def test_creature_that_leaves_and_comes_back_during_an_attack_on_it_is_no_longer
     # destroyed by the attacker's trigger, then brought back by its own
     phoenix = card(
         "Phoenix", power=1000,
-        effects=[{"trigger": "destroyed", "action": "move", "count": 1, "side": "own", "zone": "graveyard", "destination": "battle", "creatures_only": True}],
+        effects=[{"trigger": "destroyed", "action": "move", "count": 1, "side": "own", "zone": "graveyard", "destination": "battle", "card_type": "creature"}],
     )
     table = attack_table(["Baraq"], [engaged(phoenix)])
     table.attack_creature("Baraq", "Phoenix")
@@ -552,3 +552,15 @@ def test_rebound_creature_that_left_and_came_back_during_its_attack_stays():
     table.attack_creature("Bouncer", "Zrul")
 
     assert bouncer_instance.zone == "hand"
+
+
+def test_attack_on_the_player_ends_when_they_gained_a_safeguard_meanwhile():
+    node = card("Node", power=2500, effects=[{"trigger": "destroyed", "action": "move", "count": 1, "side": "own", "zone": "deck", "destination": "safeguards"}])
+    table = attack_table(["Baraq"], [node], safeguards=[])
+    table.attack_player("Baraq")
+
+    events = table.choose(table.theirs("Node"))
+
+    assert table.match.result is None
+    assert table.names(OPPONENT, "safeguards") == ["Hulor"]
+    assert table.match.actions(ME).end_turn

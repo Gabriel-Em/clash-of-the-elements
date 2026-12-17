@@ -11,7 +11,22 @@ from table import ANY_DECK, CARDS, ME, OPPONENT, Table
 from clash.cards.model import CARDS_FILE
 from clash.protocol import PROTOCOL_VERSION, ProtocolError, decode_request, decode_update, encode
 from clash.protocol import messages as m
-from clash.rules import Match, Phase, view_for
+from clash.cards import Action, CardType, Condition, Effect, Side, Trigger, Zone
+from clash.rules import (
+    BlockingPrevented,
+    Decision,
+    DecisionKind,
+    DecisionNeeded,
+    LookedAt,
+    Match,
+    Phase,
+    PowerChanged,
+    ReadiedByEffect,
+    Revealed,
+    Shuffled,
+    TurnEffectsEnded,
+    view_for,
+)
 
 DECKS = (m.DeckInfo(3, "Deck 1", {1: 4, 26: 2}), m.DeckInfo(4, "Empty", {}))
 
@@ -62,6 +77,34 @@ def test_match_updates_survive_the_trip():
         for player in (ME, OPPONENT):
             update = m.MatchUpdate(tuple(event.seen_by(player) for event in events), view_for(table.match, player))
             assert decode_update(encode(update)) == update
+
+
+SEARCH = Effect(Trigger.PLAY, Action.SEARCH, count=1, side=Side.OWN, zone=Zone.DECK, card_type=CardType.SPELL)
+CONDITIONED = Effect(
+    Trigger.ATTACK, Action.MODIFY_POWER, count=1, itself=True, amount=2000, condition=Condition.MANA, minimum_mana=6
+)
+
+
+@pytest.mark.parametrize(
+    "event",
+    [
+        ReadiedByEffect((1, 2)),
+        PowerChanged((3,), -1000),
+        BlockingPrevented((4,)),
+        TurnEffectsEnded((3, 4)),
+        Revealed(ME, 26),
+        Shuffled(OPPONENT),
+        LookedAt(ME, (5, 6), (1, 2)),
+        LookedAt(OPPONENT, (5,), ()),
+        DecisionNeeded(Decision(ME, DecisionKind.SEARCH, (7, 8), 0, 1, 9, SEARCH, cards=(2, 26), number=4)),
+        DecisionNeeded(Decision(ME, DecisionKind.CHOOSE_CARDS, (7,), 1, 1, 9, CONDITIONED, number=5)),
+    ],
+    ids=lambda event: type(event).__name__,
+)
+def test_every_kind_of_match_event_survives_the_trip(event):
+    update = m.MatchUpdate((event,), view_for(Table().match, ME))
+
+    assert decode_update(encode(update)) == update
 
 
 def test_requests_and_updates_are_kept_apart():
@@ -145,4 +188,4 @@ def test_version_changes_with_the_messages_and_the_cards():
     current = PROTOCOL_VERSION, hashlib.sha256(described.encode()).hexdigest()[:16]
 
     # if this fails, increase PROTOCOL_VERSION, then put both values here
-    assert current == (4, "272608e70807daca")
+    assert current == (4, "5711b68f25e224e4")

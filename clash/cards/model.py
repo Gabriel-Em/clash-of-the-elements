@@ -64,6 +64,8 @@ class Ability(StrEnum):
     HUNTER = "hunter"
     # the card's effects and auras only work while its owner has another Circuit creature in the battle zone
     CIRCUIT = "circuit"
+    # its owner can't end the turn while it can attack
+    RECKLESS = "reckless"
 
 
 class Trigger(StrEnum):
@@ -88,6 +90,28 @@ class Action(StrEnum):
     MODIFY_POWER = "modify_power"
     # the creatures can't block until end of turn
     PREVENT_BLOCKING = "prevent_blocking"
+    ENGAGE = "engage"
+    READY = "ready"
+    # finds cards in its owner's deck, may find none, reveals them, puts them into the hand and shuffles the deck
+    SEARCH = "search"
+    # the effect's owner looks at face-down safeguards and keeps knowing them
+    LOOK = "look"
+
+
+class State(StrEnum):
+    ENGAGED = "engaged"
+    READY = "ready"
+
+
+class Condition(StrEnum):
+    """What has to be true when the effect resolves, or nothing happens."""
+
+    # the effect's owner has at least `minimum_mana` cards in the mana zone
+    MANA = "mana"
+    # the effect's owner has played a spell this turn
+    SPELL_PLAYED = "spell_played"
+    # one of the opponent's creatures is engaged
+    ENEMY_ENGAGED = "enemy_engaged"
 
 
 # actions whose effect lasts until the end of the turn
@@ -102,17 +126,28 @@ class Effect:
     # how many cards; None means every valid card
     count: int | None
     side: Side | None = None
+    # from the deck, the top cards are taken, without a choice
     zone: Zone | None = None
     destination: Zone | None = None
-    creatures_only: bool = False
-    # highest printed power that can be chosen
+    card_type: CardType | None = None
+    # highest power, as it is now, that can be chosen
     max_power: int | None = None
+    max_cost: int | None = None
+    state: State | None = None
+    # less power than the card that has the effect
+    lower_power: bool = False
     # the card that has the effect is not affected by it
     others_only: bool = False
     # only the card that has the effect is affected, without a choice
     itself: bool = False
+    # chosen by chance instead of by a player
+    at_random: bool = False
+    # the player may choose fewer, also none
+    up_to: bool = False
     # by how much power changes
     amount: int = 0
+    condition: Condition | None = None
+    minimum_mana: int = 0
 
     def __post_init__(self):
         if self.count is not None and self.count < 1:
@@ -132,9 +167,21 @@ class Effect:
 
         if (self.action is Action.MOVE) != (self.destination is not None):
             raise ValueError("a move effect needs a destination, and other effects cannot have one")
-        battle_only = (Action.DESTROY, Action.GRANT_MANA_ON_DESTROY, *UNTIL_END_OF_TURN)
+        battle_only = (Action.DESTROY, Action.GRANT_MANA_ON_DESTROY, Action.ENGAGE, Action.READY, *UNTIL_END_OF_TURN)
         if self.action in battle_only and not self.itself and self.zone is not Zone.BATTLE:
             raise ValueError(f"a {self.action} effect only applies to the battle zone")
+        if self.action is Action.SEARCH and (self.side is not Side.OWN or self.zone is not Zone.DECK):
+            raise ValueError("a search effect looks through its owner's deck")
+        if self.action is Action.LOOK and self.zone is not Zone.SAFEGUARDS:
+            raise ValueError("a look effect looks at safeguards")
+        if self.zone is Zone.DECK and self.action not in (Action.MOVE, Action.SEARCH):
+            raise ValueError("cards in a deck can only be moved, from the top, or searched for")
+        if self.at_random and (self.action is not Action.MOVE or self.zone is not Zone.HAND):
+            raise ValueError("only cards in a hand are chosen at random")
+        if self.up_to and self.count is None:
+            raise ValueError("an effect with up to needs a count")
+        if (self.condition is Condition.MANA) != bool(self.minimum_mana):
+            raise ValueError("a mana condition needs a number of mana, and other effects cannot have one")
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -237,7 +284,10 @@ def _parse_aura(entry: dict) -> Aura:
 
 
 def _parse_effect(entry: dict) -> Effect:
-    enums = {"trigger": Trigger, "action": Action, "side": Side, "zone": Zone, "destination": Zone}
+    enums = {
+        "trigger": Trigger, "action": Action, "side": Side, "zone": Zone, "destination": Zone,
+        "card_type": CardType, "state": State, "condition": Condition,
+    }
     values = {key: enums[key](value) if key in enums else value for key, value in entry.items()}
     if values["count"] == "all":
         values["count"] = None

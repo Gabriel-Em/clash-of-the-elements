@@ -531,7 +531,7 @@ def test_tsunami_returns_every_opposing_creature_but_no_spells():
 DRAW_WHEN_DESTROYED = card("Grave Imp", power=1000, effects=[{"trigger": "destroyed", "action": "draw", "count": 1}])
 DESTROY_WHEN_DESTROYED = card(
     "Spite Imp", power=1000,
-    effects=[{"trigger": "destroyed", "action": "destroy", "count": 1, "side": "opponent", "zone": "battle", "creatures_only": True}],
+    effects=[{"trigger": "destroyed", "action": "destroy", "count": 1, "side": "opponent", "zone": "battle", "card_type": "creature"}],
 )
 CIRCUIT_IMP = card("Circuit Imp", power=1000, abilities=["circuit"], effects=[{"trigger": "destroyed", "action": "draw", "count": 1}])
 
@@ -596,3 +596,329 @@ def test_spell_without_a_target_still_goes_to_the_graveyard():
     table.play("Tsunami")
 
     assert table.names(ME, "graveyard") == ["Tsunami"]
+
+
+# engaging and readying
+
+ENGAGE_ONE = card("Snarer", power=1000, effects=[{"trigger": "play", "action": "engage", "count": 1, "side": "opponent", "zone": "battle", "card_type": "creature"}])
+READY_ONE = card("Waker", power=1000, effects=[{"trigger": "play", "action": "ready", "count": 1, "side": "own", "zone": "battle", "card_type": "creature"}])
+ENGAGE_ALL_SMALL = card(
+    "Gust", power=None, cost=2,
+    effects=[{"trigger": "play", "action": "engage", "count": "all", "side": "opponent", "zone": "battle", "card_type": "creature", "max_power": 2500}],
+)
+
+
+def test_only_ready_creatures_can_be_engaged():
+    table = board(ENGAGE_ONE, theirs=["Zrul", engaged("Flux")])
+    table.play("Snarer")
+
+    assert table.option_names() == ["Zrul"]
+    table.choose(table.theirs("Zrul"))
+    assert table.find(OPPONENT, "Zrul").engaged
+
+
+def test_only_engaged_creatures_can_be_readied():
+    table = board(READY_ONE, mine=[engaged("Zrul"), "Flux"])
+    table.play("Waker")
+
+    assert table.option_names() == ["Zrul"]
+    table.choose(table.mine("Zrul"))
+    assert not table.find(ME, "Zrul").engaged
+
+
+def test_engaging_every_creature_up_to_a_power_needs_no_choice():
+    table = board(ENGAGE_ALL_SMALL, theirs=["Cyclonius", "Zrul", "Volta"])
+
+    table.play("Gust")
+
+    assert [instance.engaged for instance in table.match.zones[OPPONENT][Zone.BATTLE]] == [True, False, True]
+
+
+# conditions
+
+FIZZLE = card("Fizzle", power=None, cost=1, effects=[{"trigger": "play", "action": "draw", "count": 1}])
+
+
+def drawing_attacker(name, **condition):
+    return card(name, power=2500, effects=[{"trigger": "attack", "action": "draw", "count": 1} | condition])
+
+
+def draws_when_attacking(table, name):
+    before = len(table.names(ME, "hand"))
+    table.attack_safeguards(name, 1)
+    if table.match.decision:
+        table.choose()
+    return len(table.names(ME, "hand")) - before
+
+
+@pytest.mark.parametrize(("mana", "drawn"), [(5, 0), (6, 1)])
+def test_condition_on_the_number_of_mana(mana, drawn):
+    table = Table(Phase.ATTACK, {"battle": [drawing_attacker("Crusher", condition="mana", minimum_mana=6)], "mana": ["Zrul"] * mana})
+
+    assert draws_when_attacking(table, "Crusher") == drawn
+
+
+@pytest.mark.parametrize(("spell", "drawn"), [(False, 0), (True, 1)])
+def test_condition_on_a_spell_played_this_turn(spell, drawn):
+    table = Table(mine={"battle": [drawing_attacker("Weaver", condition="spell_played")], "hand": [FIZZLE]})
+    if spell:
+        table.play("Fizzle")
+    table.match.next_phase(ME)
+
+    assert draws_when_attacking(table, "Weaver") == drawn
+
+
+def test_spell_played_in_an_earlier_turn_doesnt_count():
+    table = Table(mine={"battle": [drawing_attacker("Weaver", condition="spell_played")], "hand": [FIZZLE]})
+    table.play("Fizzle")
+    table.match.next_phase(ME)
+    table.match.end_turn(ME)
+    table.match.next_phase(OPPONENT)
+    table.match.next_phase(OPPONENT)
+    table.match.end_turn(OPPONENT)
+    table.match.next_phase(ME)
+    table.match.next_phase(ME)
+
+    assert draws_when_attacking(table, "Weaver") == 0
+
+
+@pytest.mark.parametrize(("enemy", "drawn"), [("Zrul", 0), (engaged("Zrul"), 1)])
+def test_condition_on_an_engaged_enemy(enemy, drawn):
+    table = Table(Phase.ATTACK, {"battle": [drawing_attacker("Swarm", condition="enemy_engaged")]}, {"battle": [enemy]})
+
+    assert draws_when_attacking(table, "Swarm") == drawn
+
+
+# what can be chosen
+
+def test_creature_with_lower_power_than_the_source():
+    vane = card("Vane", power=5000, effects=[{"trigger": "play", "action": "ready", "count": 1, "side": "own", "zone": "battle", "card_type": "creature", "lower_power": True}])
+    table = board(vane, mine=[engaged("Zrul"), engaged("Jugguro, The Protector"), engaged(card("Twin", power=5000))])
+
+    table.play("Vane")
+
+    assert table.option_names() == ["Zrul"]
+
+
+def test_creature_with_a_cost_up_to_a_limit():
+    reviver = card("Reviver", power=500, effects=[{"trigger": "play", "action": "move", "count": 1, "side": "own", "zone": "graveyard", "destination": "battle", "card_type": "creature", "max_cost": 3}])
+    table = board(reviver, graveyard=["Zrul", "Ejzif", "Glynrid", "Tsunami"])
+
+    table.play("Reviver")
+
+    assert table.option_names() == ["Ejzif", "Zrul"]
+
+
+def test_engaged_creature_only():
+    stalker = card("Stalker", power=2500, effects=[{"trigger": "play", "action": "destroy", "count": 1, "side": "opponent", "zone": "battle", "card_type": "creature", "state": "engaged"}])
+    table = board(stalker, theirs=["Zrul", engaged("Flux")])
+
+    table.play("Stalker")
+
+    assert table.option_names() == ["Flux"]
+
+
+def test_up_to_lets_the_player_choose_fewer_or_none():
+    gatherer = card("Gatherer", power=2000, effects=[{"trigger": "play", "action": "move", "count": 2, "side": "own", "zone": "graveyard", "destination": "hand", "card_type": "creature", "up_to": True}])
+    table = board(gatherer, graveyard=["Zrul", "Flux", "Hulor"])
+    table.play("Gatherer")
+
+    assert (table.match.decision.minimum, table.match.decision.maximum) == (0, 2)
+    table.choose()
+    assert table.names(ME, "graveyard") == ["Zrul", "Flux", "Hulor"]
+
+
+# the deck
+
+def top_of_deck(destination, count=1):
+    return card("Digger", power=1000, effects=[{"trigger": "play", "action": "move", "count": count, "side": "own", "zone": "deck", "destination": destination}])
+
+
+def test_top_card_of_the_deck_goes_into_the_mana_zone_ready():
+    table = board(top_of_deck("mana"), deck=["Flux", "Zrul"])
+
+    table.play("Digger")
+
+    assert table.names(ME, "deck") == ["Zrul"]
+    flux = table.find(ME, "Flux", "mana")
+    assert not flux.engaged
+
+
+def test_top_cards_of_the_deck_go_into_the_graveyard_until_the_deck_is_empty():
+    table = board(top_of_deck("graveyard", count=3), deck=["Flux", "Zrul"])
+
+    table.play("Digger")
+
+    assert table.names(ME, "graveyard") == ["Flux", "Zrul"]
+    assert table.names(ME, "deck") == []
+
+
+def test_top_card_of_the_deck_becomes_a_face_down_safeguard_with_the_lowest_free_number():
+    table = board(top_of_deck("safeguards"), deck=["Flux"])
+    table.match.zones[ME][Zone.SAFEGUARDS].pop(1)
+
+    table.play("Digger")
+
+    added = table.find(ME, "Flux", "safeguards")
+    assert added.safeguard_number == 2
+    assert view_for(table.match, OPPONENT).opponent.safeguards[-1].card is None
+
+
+def test_clauses_resolve_in_order_so_a_card_just_put_into_the_graveyard_can_be_returned():
+    dredge = card(
+        "Dredge", power=None, cost=2,
+        effects=[
+            {"trigger": "play", "action": "move", "count": 3, "side": "own", "zone": "deck", "destination": "graveyard"},
+            {"trigger": "play", "action": "move", "count": 1, "side": "own", "zone": "graveyard", "destination": "hand", "card_type": "creature"},
+        ],
+    )
+    table = board(dredge, deck=["Zrul", "Tsunami", "Hulor", "Flux"])
+    table.play("Dredge")
+
+    assert table.option_names() == ["Hulor", "Zrul"]
+
+
+SEEKER = card("Seeker", element="Water", power=1500, effects=[{"trigger": "play", "action": "search", "count": 1, "side": "own", "zone": "deck", "card_type": "spell"}])
+
+
+def test_search_offers_the_matching_cards_of_the_deck_and_may_find_nothing():
+    table = board(SEEKER, deck=["Zrul", "Tsunami", "Hulor", "Black Plague"])
+    table.play("Seeker")
+
+    decision = table.match.decision
+    assert (decision.kind, decision.minimum, decision.maximum) == (DecisionKind.SEARCH, 0, 1)
+    assert table.option_names() == ["Black Plague", "Tsunami"]
+    table.choose()
+    assert sorted(table.names(ME, "deck")) == ["Black Plague", "Hulor", "Tsunami", "Zrul"]
+
+
+def test_found_card_is_revealed_and_the_deck_shuffled_with_new_numbers():
+    from clash.rules import Revealed, Shuffled
+    table = board(SEEKER, deck=["Zrul", "Tsunami", "Hulor", "Black Plague"])
+    table.play("Seeker")
+    before = {instance.uid for instance in table.match.zones[ME][Zone.DECK]}
+
+    events = table.choose(table.find(ME, "Tsunami", "deck").uid)
+
+    assert "Tsunami" in table.names(ME, "hand")
+    revealed = [event for event in events if isinstance(event, Revealed)]
+    assert [(event.owner, event.card) for event in revealed] == [(ME, BY_NAME["Tsunami"].id)]
+    assert revealed[0].seen_by(OPPONENT) == revealed[0]
+    assert [event.player for event in events if isinstance(event, Shuffled)] == [ME]
+    after = {instance.uid for instance in table.match.zones[ME][Zone.DECK]}
+    assert len(after) == 3 and not after & before
+
+
+def test_cards_at_random_are_chosen_by_the_match_and_an_empty_hand_is_skipped():
+    discard = card("Whisper", power=None, cost=2, effects=[{"trigger": "play", "action": "move", "count": 1, "side": "opponent", "zone": "hand", "destination": "graveyard", "at_random": True}])
+    full = Table(mine={"hand": [discard]}, theirs={"hand": ["Zrul", "Flux", "Hulor"]})
+    empty = Table(mine={"hand": [discard]})
+
+    full.play("Whisper")
+    empty.play("Whisper")
+
+    assert full.match.decision is None
+    assert len(full.names(OPPONENT, "hand")) == 2
+    assert len(full.names(OPPONENT, "graveyard")) == 1
+    assert empty.names(OPPONENT, "graveyard") == []
+
+
+# safeguards
+
+def test_safeguard_put_into_the_graveyard_by_an_effect_is_chosen_by_its_controller_and_not_revealed():
+    breach = card("Breach", power=None, cost=2, effects=[{"trigger": "play", "action": "move", "count": 1, "side": "opponent", "zone": "safeguards", "destination": "graveyard"}])
+    table = Table(mine={"hand": [breach]}, theirs={"safeguards": ["Decadence of Life", "Hulor"]})
+    table.play("Breach")
+
+    assert table.match.decision.player == ME
+    table.choose(table.find(OPPONENT, "Decadence of Life", "safeguards").uid)
+    assert table.match.decision is None
+    assert table.names(OPPONENT, "graveyard") == ["Decadence of Life"]
+
+
+SONAR = card("Sonar", element="Water", power=1500, effects=[{"trigger": "play", "action": "look", "count": 2, "side": "both", "zone": "safeguards"}])
+
+
+def test_safeguards_of_either_player_can_be_looked_at():
+    table = Table(mine={"hand": [SONAR], "safeguards": ["Hulor"]}, theirs={"safeguards": ["Zrul", "Flux"]})
+    table.play("Sonar")
+
+    decision = table.match.decision
+    assert (decision.kind, decision.minimum, decision.maximum) == (DecisionKind.LOOK, 2, 2)
+    assert len(decision.options) == 3
+
+
+def test_only_the_looker_learns_a_safeguard_and_keeps_knowing_it_while_both_see_which_one():
+    from clash.rules import LookedAt
+    table = Table(mine={"hand": [SONAR]}, theirs={"safeguards": ["Zrul", "Flux", "Hulor"]})
+    table.play("Sonar")
+    zrul, flux = (table.find(OPPONENT, name, "safeguards").uid for name in ("Zrul", "Flux"))
+
+    events = table.choose(zrul, flux)
+
+    [looked] = [event for event in events if isinstance(event, LookedAt)]
+    assert (looked.player, looked.uids, looked.cards) == (ME, (zrul, flux), (BY_NAME["Zrul"].id, BY_NAME["Flux"].id))
+    assert (looked.seen_by(OPPONENT).uids, looked.seen_by(OPPONENT).cards) == ((zrul, flux), ())
+    table.match.next_phase(ME)
+    table.match.end_turn(ME)
+    known = {view.uid: view.card for view in view_for(table.match, ME).opponent.safeguards}
+    assert known == {zrul: BY_NAME["Zrul"].id, flux: BY_NAME["Flux"].id, table.find(OPPONENT, "Hulor", "safeguards").uid: None}
+    assert all(view.card is None for view in view_for(table.match, OPPONENT).own.safeguards)
+
+
+# following the new effects on the client
+
+
+def follow(table, player, play):
+    """Plays, then answers each decision with its first options, and checks the events against the views."""
+    before = view_for(table.match, player)
+    events = list(play())
+    while table.match.decision:
+        decision = table.match.decision
+        events += table.choose(*decision.options[: decision.maximum])
+    shown = before
+    texts = []
+    for event in (event.seen_by(player) for event in events):
+        texts.append(describe_event(event, shown, {card.id: card for card in (*BY_NAME.values(), WAKER, SONAR, SEEKER)}))
+        shown = apply_event(shown, event)
+    after = view_for(table.match, player)
+    assert replace(shown, actions=after.actions, decision=after.decision) == after
+    return [text for text in texts if text]
+
+
+WAKER = card("Waker", power=1000, effects=[{"trigger": "play", "action": "ready", "count": 1, "side": "own", "zone": "battle", "card_type": "creature"}])
+
+
+@pytest.mark.parametrize("player", [ME, OPPONENT])
+def test_creature_readied_by_an_effect_is_followed_without_losing_summoning_sickness(player):
+    table = Table(mine={"hand": [WAKER, "Jollish"], "battle": [engaged("Zrul")]})
+    table.play("Jollish")
+
+    follow(table, player, lambda: table.play("Waker"))
+
+    assert not table.find(ME, "Zrul").engaged
+    view = view_for(table.match, player)
+    side = view.own if player == ME else view.opponent
+    # Zrul, then the two creatures summoned this turn
+    assert [card.summoning_sick for card in side.battle] == [False, True, True]
+
+
+@pytest.mark.parametrize("player", [ME, OPPONENT])
+def test_looked_at_safeguard_is_followed_by_both_players(player):
+    table = Table(mine={"hand": [SONAR], "safeguards": []}, theirs={"safeguards": ["Zrul", "Flux"]})
+
+    texts = follow(table, player, lambda: table.play("Sonar"))
+
+    expected = "You look at your opponent's safeguards 1 and 2." if player == ME else "Your opponent looks at your safeguards 1 and 2."
+    assert expected in texts
+
+
+@pytest.mark.parametrize("player", [ME, OPPONENT])
+def test_search_and_shuffle_are_followed_by_both_players(player):
+    table = Table(mine={"hand": [SEEKER], "deck": ["Zrul", "Tsunami"]})
+
+    texts = follow(table, player, lambda: table.play("Seeker"))
+
+    reveal = "You reveal Tsunami." if player == ME else "Your opponent reveals Tsunami."
+    shuffle = "You shuffle your deck." if player == ME else "Your opponent shuffles their deck."
+    assert reveal in texts and shuffle in texts

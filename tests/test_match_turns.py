@@ -2,10 +2,10 @@ import random
 from dataclasses import replace
 
 import pytest
-from table import ANY_DECK, BY_NAME, CARDS, ME, OPPONENT, Table, engaged, sick
+from table import ANY_DECK, BY_NAME, CARDS, ME, OPPONENT, Table, card, engaged, sick
 
 from clash.cards import Action, Effect, Side, Trigger, Zone
-from clash.rules import IllegalMove, Match, Phase
+from clash.rules import AttackDeclared, IllegalMove, Match, Phase
 
 
 def new_match(seed=1, first_player=None):
@@ -553,3 +553,57 @@ def test_decisions_are_numbered():
         numbers.append(table.match.decision.number)
 
     assert numbers == [1, 2, 3]
+
+
+# reckless creatures
+
+CHARGER = card("Charger", power=3000, abilities=["reckless"])
+
+
+def test_turn_cant_end_while_a_reckless_creature_can_attack():
+    table = Table(Phase.ATTACK, {"battle": [CHARGER, "Flux"]})
+
+    assert not table.match.actions(ME).end_turn
+    with pytest.raises(IllegalMove):
+        table.match.end_turn(ME)
+    table.attack_safeguards("Charger", 1)
+    table.choose()
+    assert table.match.actions(ME).end_turn
+
+
+@pytest.mark.parametrize("charger", [engaged(CHARGER), sick(CHARGER)])
+def test_reckless_creature_that_cant_attack_doesnt_hold_up_the_turn(charger):
+    table = Table(Phase.ATTACK, {"battle": [charger]})
+
+    assert table.match.actions(ME).end_turn
+    table.match.end_turn(ME)
+
+
+def test_reckless_creature_without_anything_to_attack_doesnt_hold_up_the_turn():
+    warden = card("Warden Charger", power=3000, abilities=["reckless", "warden"])
+    table = Table(Phase.ATTACK, {"battle": [warden]})
+
+    table.match.end_turn(ME)
+
+
+@pytest.mark.parametrize("phase", [Phase.MANA, Phase.SUMMON, Phase.ATTACK])
+def test_reckless_creature_attacks_a_random_legal_target_when_time_runs_out(phase):
+    table = Table(phase, {"battle": [CHARGER]}, {"battle": [engaged("Zrul")], "safeguards": []})
+
+    events = table.match.time_out(ME)
+
+    attacks = [event for event in events if isinstance(event, AttackDeclared)]
+    assert len(attacks) == 1 and attacks[0].attacker == table.find(ME, "Charger").uid
+    assert table.match.active_player == OPPONENT or table.match.result
+
+
+def test_turn_that_ran_out_waits_for_the_decisions_of_a_reckless_attack_and_then_ends():
+    table = Table(Phase.ATTACK, {"battle": [CHARGER]}, {"battle": ["Hulor"]})
+
+    table.match.time_out(ME)
+    # whether to block, then what to do with the broken safeguard
+    for _ in range(2):
+        assert table.match.decision.player == OPPONENT
+        table.choose()
+
+    assert table.match.active_player == OPPONENT

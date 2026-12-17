@@ -51,20 +51,24 @@ def view_for(match: Match, player: int) -> MatchView:
         turn=match.turn,
         active_player=match.active_player,
         phase=match.phase,
-        own=_side(match, player, own=True),
-        opponent=_side(match, 1 - player, own=False),
+        own=_side(match, player, player),
+        opponent=_side(match, 1 - player, player),
         decision=match.decision.seen_by(player) if match.decision else None,
         actions=match.actions(player),
         result=match.result,
     )
 
 
-def _side(match: Match, owner: int, own: bool) -> SideView:
+def _side(match: Match, owner: int, viewer: int) -> SideView:
+    own = owner == viewer
     visible = PUBLIC_ZONES | {Zone.HAND} if own else PUBLIC_ZONES
     zones = match.zones[owner]
 
     def show(zone: Zone) -> tuple[CardView, ...]:
-        return tuple(_card(match, instance, zone in visible) for instance in zones[zone])
+        # a face-down safeguard is known to whoever looked at it
+        return tuple(
+            _card(match, instance, zone in visible or match.knows(viewer, instance.uid)) for instance in zones[zone]
+        )
 
     return SideView(
         deck_count=len(zones[Zone.DECK]),

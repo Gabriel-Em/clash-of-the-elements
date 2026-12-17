@@ -46,6 +46,10 @@ class DecisionKind(StrEnum):
     ORDER_SAFEGUARDS = "order_safeguards"
     # look at the broken safeguard `source`: choose it to play it for free, or nothing to take it to hand
     REVEAL_SAFEGUARD = "reveal_safeguard"
+    # choose cards of your own deck for an effect of `source`, or none; the deck is shuffled afterwards
+    SEARCH = "search"
+    # choose face-down safeguards to look at for an effect of `source`
+    LOOK = "look"
 
 
 @dataclass(frozen=True)
@@ -63,14 +67,16 @@ class Decision:
     # what `source` attacks, while blocking is decided: the kind of target, and the attacked creature or safeguards
     attack_target: AttackTarget | None = None
     attacked: tuple[int, ...] = ()
+    # what the options are, when they lie face down: the cards found by a search
+    cards: tuple[int, ...] = ()
     # counts the decisions of the match, so that an answer can't be taken for the answer to another one
     number: int = 0
 
     def seen_by(self, player: int) -> Self:
         if player == self.player:
             return self
-        # the number of options would tell whether a revealed safeguard can be played
-        return replace(self, options=(), minimum=0, maximum=0, revealed_card=None)
+        # the number of options would tell whether a revealed safeguard can be played, or what a deck holds
+        return replace(self, options=(), minimum=0, maximum=0, revealed_card=None, cards=())
 
 
 @dataclass(frozen=True)
@@ -139,6 +145,61 @@ class CardsReadied(Event):
     """At the start of a turn. The player's creatures also lose summoning sickness."""
 
     uids: tuple[int, ...]
+
+
+@dataclass(frozen=True)
+class ReadiedByEffect(Event):
+    uids: tuple[int, ...]
+
+
+@dataclass(frozen=True)
+class PowerChanged(Event):
+    """Until the end of the turn, or until the creatures leave the battle zone."""
+
+    uids: tuple[int, ...]
+    amount: int
+
+
+@dataclass(frozen=True)
+class BlockingPrevented(Event):
+    """Until the end of the turn, or until the creatures leave the battle zone."""
+
+    uids: tuple[int, ...]
+
+
+@dataclass(frozen=True)
+class TurnEffectsEnded(Event):
+    """What effects changed until the end of the turn is over for these creatures."""
+
+    uids: tuple[int, ...]
+
+
+@dataclass(frozen=True)
+class Revealed(Event):
+    """A card found in a deck, shown to both players before it goes to its owner's hand."""
+
+    owner: int
+    card: int
+
+
+@dataclass(frozen=True)
+class Shuffled(Event):
+    """Every card in the deck has a new uid afterwards."""
+
+    player: int
+
+
+@dataclass(frozen=True)
+class LookedAt(Event):
+    """Both players see which safeguards were looked at; only the player who looked learns the cards."""
+
+    player: int
+    uids: tuple[int, ...]
+    # by uid; empty for the other player
+    cards: tuple[int, ...]
+
+    def seen_by(self, player: int) -> Self:
+        return self if player == self.player else replace(self, cards=())
 
 
 @dataclass(frozen=True)

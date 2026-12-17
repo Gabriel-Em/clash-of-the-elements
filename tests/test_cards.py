@@ -102,14 +102,14 @@ def test_no_card_of_the_collection_has_fortify_guardbreaker_or_an_aura_yet():
 def destroy(trigger, side, count, max_power=None, others_only=False):
     return Effect(
         trigger, Action.DESTROY, count=count, side=side, zone=Zone.BATTLE,
-        creatures_only=True, max_power=max_power, others_only=others_only,
+        card_type=CardType.CREATURE, max_power=max_power, others_only=others_only,
     )
 
 
 def move(side, zone, destination, count, creatures_only):
     return Effect(
         Trigger.PLAY, Action.MOVE, count=count, side=side, zone=zone,
-        destination=destination, creatures_only=creatures_only,
+        destination=destination, card_type=CardType.CREATURE if creatures_only else None,
     )
 
 
@@ -132,7 +132,7 @@ EFFECTS = {
     "Terrane": [
         Effect(
             Trigger.PLAY, Action.GRANT_MANA_ON_DESTROY, count=None,
-            side=Side.BOTH, zone=Zone.BATTLE, creatures_only=True,
+            side=Side.BOTH, zone=Zone.BATTLE, card_type=CardType.CREATURE,
         )
     ],
     "Black Plague": [destroy(Trigger.PLAY, Side.OPPONENT, 1)],

@@ -2,7 +2,7 @@
 
 from collections.abc import Sequence
 
-from clash.cards import Action, Effect, Side, Zone
+from clash.cards import Action, CardType, Effect, Side, Zone
 from clash.rules import DecisionKind, Phase
 
 WAITING = {
@@ -10,6 +10,8 @@ WAITING = {
     DecisionKind.BLOCK: "Your opponent is deciding whether to block.",
     DecisionKind.ORDER_SAFEGUARDS: "Your opponent is choosing the order of the broken safeguards.",
     DecisionKind.REVEAL_SAFEGUARD: "Your opponent is looking at a broken safeguard.",
+    DecisionKind.SEARCH: "Your opponent is searching their deck.",
+    DecisionKind.LOOK: "Your opponent is choosing safeguards to look at.",
 }
 
 IDLE = {
@@ -23,27 +25,53 @@ NOTHING_TO_DO = {
     Phase.ATTACK: "None of your creatures can attack.",
 }
 
-ZONES = {Zone.MANA: "mana zone", Zone.BATTLE: "battle zone", Zone.GRAVEYARD: "graveyard"}
+ZONES = {Zone.MANA: "mana zone", Zone.BATTLE: "battle zone", Zone.GRAVEYARD: "graveyard", Zone.DECK: "deck"}
 
 
 def describe_effect(effect: Effect, count: int) -> str:
     """What to choose for an effect, for example "Choose a creature of your opponent to destroy."."""
-    kind = "creature" if effect.creatures_only else "card"
-    amount = f"a {kind}" if count == 1 else f"{count} {kind}s"
-    own = effect.side is Side.OWN
-    if effect.zone is Zone.BATTLE:
-        where = "of yours" if own else "of your opponent"
+    nouns = {CardType.CREATURE: "creature", CardType.SPELL: "spell"}
+    noun = "safeguard" if effect.zone is Zone.SAFEGUARDS else nouns.get(effect.card_type, "card")
+    described = f"{effect.state} {noun}" if effect.state else noun
+    if effect.up_to:
+        amount = f"up to {count} {described}{'s' if count != 1 else ''}"
+    elif count == 1:
+        amount = f"{'an' if described[0] in 'aeiou' else 'a'} {described}"
     else:
-        where = f"in your {ZONES[effect.zone]}" if own else f"in your opponent's {ZONES[effect.zone]}"
-    limit = f" with power {effect.max_power} or less" if effect.max_power else ""
+        amount = f"{count} {described}s"
 
-    if effect.action is Action.DESTROY:
-        purpose = "destroy"
-    elif effect.destination is Zone.HAND:
-        purpose = f"return to {'your' if own else 'their'} hand"
+    own = effect.side is Side.OWN
+    if effect.zone in (Zone.BATTLE, Zone.SAFEGUARDS):
+        where = {Side.OWN: " of yours", Side.OPPONENT: " of your opponent"}.get(effect.side, "")
     else:
-        purpose = f"move to {'your' if own else 'their'} {ZONES[effect.destination]}"
-    return f"Choose {amount} {where}{limit} to {purpose}."
+        where = f" in your {ZONES[effect.zone]}" if own else f" in your opponent's {ZONES[effect.zone]}"
+    limits = ""
+    if effect.lower_power:
+        limits += " with less power"
+    if effect.max_power:
+        limits += f" with power {effect.max_power} or less"
+    if effect.max_cost:
+        limits += f" with cost {effect.max_cost} or less"
+
+    whose = "your" if own else "their"
+    purposes = {
+        Action.DESTROY: "destroy",
+        Action.ENGAGE: "engage",
+        Action.READY: "ready",
+        Action.MODIFY_POWER: f"give {effect.amount:+} power until the end of the turn",
+        Action.PREVENT_BLOCKING: "keep from blocking until the end of the turn",
+        Action.LOOK: "look at",
+        Action.SEARCH: "put into your hand",
+    }
+    if effect.action in purposes:
+        purpose = purposes[effect.action]
+    elif effect.destination is Zone.HAND:
+        purpose = f"return to {whose} hand"
+    elif effect.destination is Zone.GRAVEYARD:
+        purpose = f"put into {whose} graveyard"
+    else:
+        purpose = f"move to {whose} {ZONES[effect.destination]}"
+    return f"Choose {amount}{where}{limits} to {purpose}."
 
 
 def list_safeguards(numbers: Sequence[int]) -> str:
