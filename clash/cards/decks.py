@@ -2,10 +2,11 @@
 
 import json
 import re
+from collections import Counter
 from collections.abc import Mapping
 from pathlib import Path
 
-from clash.cards.model import Card
+from clash.cards.model import Ability, Card
 
 DECK_SIZE = 40
 MAX_COPIES = 4
@@ -14,6 +15,10 @@ MAX_NAME_LENGTH = 15
 PREMADE_DECKS_FILE = Path(__file__).parent / "premade_decks.json"
 # decks that put effects next to what triggers, stops or changes them, for testing; they don't have to be good
 TESTING_DECKS_FILE = Path(__file__).parent / "testing_decks.json"
+# copies of a card that follow each other when a testing deck is dealt in order
+DEALT_TOGETHER = 2
+# as many as a match deals from the top of the deck
+DEALT_AS_SAFEGUARDS = 5
 
 
 class InvalidDeck(ValueError):
@@ -53,13 +58,30 @@ def load_premade_decks(cards: Mapping[int, Card]) -> dict[str, dict[int, int]]:
 
 
 def load_testing_decks(cards: Mapping[int, Card]) -> dict[str, dict[int, int]]:
-    """Returns deck name -> deck, each in the order of the file, which is the order it is dealt in by `in_order`."""
+    """Returns deck name -> deck, each in the order of the file."""
     return _load(TESTING_DECKS_FILE, cards)
 
 
-def in_order(deck: Mapping[int, int]) -> list[int]:
-    """Every copy of every card, in the order of the deck: a deck that is dealt as it is, the first card on top."""
-    return [card_id for card_id, copies in deck.items() for _ in range(copies)]
+def in_order(deck: Mapping[int, int], cards: Mapping[int, Card]) -> list[int]:
+    """Every copy of every card, the first on top, so that trying cards out shows each of them early.
+
+    The safeguards are dealt first: every copy of a card with Safeguard Active, then the dearest cards. Then come two
+    copies of each card at a time, the cheapest first, round after round. Of the same cost, the deck's order counts.
+    """
+    copies = [card_id for card_id, count in deck.items() for _ in range(count)]
+    safeguards = sorted(
+        copies, key=lambda card_id: (Ability.SAFEGUARD_ACTIVE not in cards[card_id].abilities, -cards[card_id].cost)
+    )[:DEALT_AS_SAFEGUARDS]
+    place = {card_id: index for index, card_id in enumerate(deck)}
+    left = Counter(copies) - Counter(safeguards)
+    order = list(safeguards)
+    while left:
+        for card_id in sorted(left, key=lambda card_id: (cards[card_id].cost, place[card_id])):
+            dealt = min(DEALT_TOGETHER, left[card_id])
+            order += [card_id] * dealt
+            left[card_id] -= dealt
+        left = +left
+    return order
 
 
 def _load(path: Path, cards: Mapping[int, Card]) -> dict[str, dict[int, int]]:

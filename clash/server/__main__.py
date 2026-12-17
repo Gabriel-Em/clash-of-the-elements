@@ -27,17 +27,19 @@ def main():
     parser.add_argument("--database", type=Path, default=DEFAULT_DATABASE, help="default: %(default)s")
     parser.add_argument("--certificate", type=Path, help="encrypts the connections, together with --key")
     parser.add_argument("--key", type=Path, help="the private key of the certificate")
-    testing_decks = load_testing_decks(load_cards())
+    cards = load_cards()
+    testing_decks = load_testing_decks(cards)
     parser.add_argument(
         "--scenario",
         nargs=2,
         metavar=("FIRST", "SECOND"),
         choices=sorted(testing_decks),
-        help="starts every match with these testing decks, dealt in their order, the owner of the room first: "
+        help="starts every match with these testing decks, the dearest cards as safeguards and then the cheapest "
+        "first, the owner of the room first: "
         + ", ".join(sorted(testing_decks)),
     )
     arguments = parser.parse_args()
-    scenario = tuple(in_order(testing_decks[name]) for name in arguments.scenario) if arguments.scenario else None
+    scenario = tuple(in_order(testing_decks[name], cards) for name in arguments.scenario) if arguments.scenario else None
     if bool(arguments.certificate) != bool(arguments.key):
         parser.error("--certificate and --key are needed together")
     tls = None

@@ -2,8 +2,9 @@ from collections import Counter
 
 import pytest
 
-from clash.cards import load_cards
+from clash.cards import Ability, load_cards
 from clash.cards.decks import (
+    DEALT_AS_SAFEGUARDS,
     InvalidDeck,
     in_order,
     is_playable,
@@ -12,6 +13,7 @@ from clash.cards.decks import (
     validate_deck,
     validate_deck_name,
 )
+from clash.rules.match import STARTING_SAFEGUARDS
 
 CARDS = load_cards()
 FULL_DECK = {card_id: 4 for card_id in range(1, 11)}
@@ -94,6 +96,35 @@ def test_testing_decks_are_complete_and_together_hold_every_card():
     assert set().union(*decks.values()) == set(CARDS)
 
 
-def test_deck_in_order_lists_each_card_by_its_copies_in_the_order_of_the_deck():
-    assert in_order({5: 2, 3: 1, 9: 3}) == [5, 5, 3, 9, 9, 9]
-    assert in_order({}) == []
+def test_deck_in_order_puts_the_dearest_cards_into_the_safeguards_then_two_copies_at_a_time_the_cheapest_first():
+    # Baraq costs 7, Jollish 1, Flux and Murriephan 2; of the same cost, the deck's order counts
+    deck = {1: 4, 23: 3, 4: 4, 8: 1}
+
+    assert in_order(deck, CARDS) == [1, 1, 1, 1, 4, 23, 23, 4, 4, 8, 23, 4]
+    assert in_order({}, CARDS) == []
+
+
+def test_every_copy_of_a_card_with_safeguard_active_is_dealt_into_the_safeguards():
+    # Decadence of Life has Safeguard Active and costs 5, Eliondrox costs 9 and Jollish 1
+    deck = {23: 2, 17: 4, 6: 4}
+
+    assert in_order(deck, CARDS) == [6, 6, 6, 6, 17, 23, 23, 17, 17, 17]
+
+
+def test_a_match_deals_as_many_safeguards_as_in_order_fills():
+    assert DEALT_AS_SAFEGUARDS == STARTING_SAFEGUARDS
+
+
+@pytest.mark.parametrize("name", ["Deaths", "Graveyard", "Safeguards", "Blocking", "Mana"])
+def test_testing_deck_in_order_shows_its_safeguards_and_never_three_in_a_row_after_them(name):
+    deck = load_testing_decks(CARDS)[name]
+
+    order = in_order(deck, CARDS)
+    safeguards, rest = order[:DEALT_AS_SAFEGUARDS], order[DEALT_AS_SAFEGUARDS:]
+
+    assert Counter(order) == deck
+    active = [card_id for card_id in order if Ability.SAFEGUARD_ACTIVE in CARDS[card_id].abilities]
+    assert Counter(active) <= Counter(safeguards)
+    others = [card_id for card_id in safeguards if card_id not in active]
+    assert min((CARDS[card_id].cost for card_id in others), default=99) >= max(CARDS[card_id].cost for card_id in rest)
+    assert all(len({*rest[index : index + 3]}) > 1 for index in range(len(rest) - 2))

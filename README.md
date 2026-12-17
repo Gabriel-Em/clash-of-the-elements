@@ -343,7 +343,7 @@ Mouse cursors are drawn from `assets/cursors/cursor_<name>.png`. `assets/cursors
 
 #### Trying out cards
 
-`clash/cards/testing_decks.json` holds decks that put effects next to what triggers, stops or changes them. With `--scenario` and two of their names, the server deals every match from those decks in the order they are listed, the first card on top, and the owner of the room begins:
+`clash/cards/testing_decks.json` holds decks that put effects next to what triggers, stops or changes them. With `--scenario` and two of their names, the server deals every match from those decks in a fixed order. The five safeguards are every card with Safeguard Active and then the most expensive cards; after them come two copies of each card at a time, the cheapest first, then round again. The owner of the room begins:
 ```
 uv run python -m clash.server --scenario Deaths Blocking
 ```

@@ -623,7 +623,7 @@ async def test_move_that_fails_inside_the_engine_is_undone_and_the_match_goes_on
 @run_async
 async def test_scenario_starts_every_match_with_its_decks_in_their_order():
     decks = load_testing_decks(CARDS)
-    scenario = in_order(decks["Deaths"]), in_order(decks["Blocking"])
+    scenario = in_order(decks["Deaths"], CARDS), in_order(decks["Blocking"], CARDS)
     async with new_server(scenario=scenario) as server:
         await server.start()
 
