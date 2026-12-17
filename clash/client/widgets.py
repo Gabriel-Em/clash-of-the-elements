@@ -9,6 +9,7 @@ from pygame_gui.core import ObjectID, UIContainer
 from pygame_gui.elements import UIButton, UICheckBox, UILabel, UIPanel, UITextBox, UITextEntryLine, UIWindow
 
 from clash.cards import Card
+from clash.client.card_faces import ASPECT
 from clash.client.drawing import card_image, draw_panel
 from clash.client.look import GOLD, GREEN, LOGICAL_SIZE
 from clash.protocol.messages import ChatLine
@@ -122,7 +123,7 @@ class CardPreview:
     def __init__(self, ui: UIManager, rect: Sequence[int]):
         self._rect = pygame.Rect(rect)
         width = self._rect.width - 2 * self.PADDING
-        self._image_size = width, round(width * 500 / 362)
+        self._image_size = width, round(width * ASPECT)
         top = self._rect.top + self._image_size[1] + 2 * self.PADDING
         self.card: Card | None = None
         self._notes: Sequence[str] = ()

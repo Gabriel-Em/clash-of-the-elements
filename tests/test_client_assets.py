@@ -148,6 +148,8 @@ def test_package_contains_the_client_and_its_assets_but_neither_server_nor_audio
 
     assert {folder.name for folder in (tmp_path / "assets").iterdir()} == SHIPPED
     assert not (tmp_path / "clash" / "server").exists()
+    # the client draws the cards from their artwork
+    assert not (tmp_path / "clash" / "cards" / "images").exists()
     copied = [path for path in tmp_path.rglob("*") if path.is_file()]
     assert not [path for path in copied if path.name == ".gitkeep" or path.suffix in (".pyc", ".mp3", ".ogg")]
     for folder in SHIPPED:

@@ -3,7 +3,6 @@ import json
 import pytest
 
 from clash.cards import (
-    CARD_BACK_IMAGE,
     Ability,
     Action,
     CardType,
@@ -60,17 +59,17 @@ def test_cards_are_found_by_their_id():
 
 
 @pytest.mark.parametrize("card", CARDS.values(), ids=lambda card: card.name)
-def test_card_has_text_and_a_png_image(card):
+def test_card_has_text(card):
     assert card.text
-    # compared with the directory listing because some file systems ignore case
-    assert card.image_path.name in {path.name for path in card.image_path.parent.iterdir()}
-    assert card.image_path.read_bytes().startswith(b"\x89PNG")
 
 
-def test_every_image_belongs_to_a_card_or_is_the_card_back():
-    images = set(CARD_BACK_IMAGE.parent.iterdir())
+def test_cards_name_their_entries_in_the_card_list():
+    slugs = {card.name: card.slug for card in CARDS.values()}
 
-    assert images == {card.image_path for card in CARDS.values()} | {CARD_BACK_IMAGE}
+    assert len(set(slugs.values())) == 26
+    assert slugs["Zrul"] == "fire_zrul"
+    assert slugs["Murriephan, The Puny"] == "earth_murriephan_the_puny"
+    assert slugs["Siorvys, Protector of the Forest"] == "earth_siorvys_forest_aegis"
 
 
 def test_abilities():
@@ -162,10 +161,10 @@ def test_cards_cannot_be_changed():
 
 
 CREATURE = {
-    "id": 1, "name": "Golem", "type": "creature", "element": "Earth",
+    "id": 1, "slug": "earth_golem", "name": "Golem", "type": "creature", "element": "Earth",
     "cost": 1, "power": 1000, "race": "Giant", "text": "",
 }
-SPELL = {"id": 2, "name": "Spark", "type": "spell", "element": "Fire", "cost": 1, "text": ""}
+SPELL = {"id": 2, "slug": "fire_spark", "name": "Spark", "type": "spell", "element": "Fire", "cost": 1, "text": ""}
 MOVE = {"trigger": "play", "action": "move", "count": 1, "side": "own", "zone": "mana", "destination": "hand"}
 
 
@@ -195,6 +194,10 @@ def test_optional_fields_have_defaults(tmp_path):
         [CREATURE | {"race": None}],
         [SPELL | {"power": 1000}],
         [CREATURE | {"cost": 0}],
+        [CREATURE | {"slug": "fire_golem"}],
+        [CREATURE | {"slug": "earth_../golem"}],
+        [CREATURE | {"slug": ""}],
+        [CREATURE, SPELL | {"element": "Earth", "slug": "earth_golem"}],
         [CREATURE | {"element": "Wood"}],
         [CREATURE | {"type": "trap"}],
         [CREATURE | {"abilities": ["flying"]}],

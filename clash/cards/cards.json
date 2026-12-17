@@ -1,6 +1,7 @@
 [
   {
     "id": 1,
+    "slug": "air_baraq",
     "name": "Baraq",
     "type": "creature",
     "element": "Air",
@@ -15,6 +16,7 @@
   },
   {
     "id": 2,
+    "slug": "air_cataclysm",
     "name": "Cataclysm",
     "type": "spell",
     "element": "Air",
@@ -28,6 +30,7 @@
   },
   {
     "id": 3,
+    "slug": "air_cyclonius",
     "name": "Cyclonius",
     "type": "creature",
     "element": "Air",
@@ -41,6 +44,7 @@
   },
   {
     "id": 4,
+    "slug": "air_flux",
     "name": "Flux",
     "type": "creature",
     "element": "Air",
@@ -52,6 +56,7 @@
   },
   {
     "id": 5,
+    "slug": "air_volta",
     "name": "Volta",
     "type": "creature",
     "element": "Air",
@@ -65,6 +70,7 @@
   },
   {
     "id": 6,
+    "slug": "earth_decadence_of_life",
     "name": "Decadence of Life",
     "type": "spell",
     "element": "Earth",
@@ -77,6 +83,7 @@
   },
   {
     "id": 7,
+    "slug": "earth_jugguro_the_protector",
     "name": "Jugguro, The Protector",
     "type": "creature",
     "element": "Earth",
@@ -88,6 +95,7 @@
   },
   {
     "id": 8,
+    "slug": "earth_murriephan_the_puny",
     "name": "Murriephan, The Puny",
     "type": "creature",
     "element": "Earth",
@@ -101,6 +109,7 @@
   },
   {
     "id": 9,
+    "slug": "earth_siorvys_forest_aegis",
     "name": "Siorvys, Protector of the Forest",
     "type": "creature",
     "element": "Earth",
@@ -113,6 +122,7 @@
   },
   {
     "id": 10,
+    "slug": "earth_terrane",
     "name": "Terrane",
     "type": "creature",
     "element": "Earth",
@@ -126,6 +136,7 @@
   },
   {
     "id": 11,
+    "slug": "ether_araneidae",
     "name": "Araneidae",
     "type": "creature",
     "element": "Ether",
@@ -137,6 +148,7 @@
   },
   {
     "id": 12,
+    "slug": "ether_black_plague",
     "name": "Black Plague",
     "type": "spell",
     "element": "Ether",
@@ -148,6 +160,7 @@
   },
   {
     "id": 13,
+    "slug": "ether_ejzif",
     "name": "Ejzif",
     "type": "creature",
     "element": "Ether",
@@ -161,6 +174,7 @@
   },
   {
     "id": 14,
+    "slug": "ether_lydia_von_stein",
     "name": "Lydia Von Stein",
     "type": "creature",
     "element": "Ether",
@@ -174,6 +188,7 @@
   },
   {
     "id": 15,
+    "slug": "ether_rockoz",
     "name": "Rockoz",
     "type": "creature",
     "element": "Ether",
@@ -186,6 +201,7 @@
   },
   {
     "id": 16,
+    "slug": "fire_elemental_burn",
     "name": "Elemental Burn",
     "type": "spell",
     "element": "Fire",
@@ -197,6 +213,7 @@
   },
   {
     "id": 17,
+    "slug": "fire_eliondrox",
     "name": "Eliondrox",
     "type": "creature",
     "element": "Fire",
@@ -209,6 +226,7 @@
   },
   {
     "id": 18,
+    "slug": "fire_gulgurd",
     "name": "Gulgurd",
     "type": "creature",
     "element": "Fire",
@@ -222,6 +240,7 @@
   },
   {
     "id": 19,
+    "slug": "fire_hulor",
     "name": "Hulor",
     "type": "creature",
     "element": "Fire",
@@ -233,6 +252,7 @@
   },
   {
     "id": 20,
+    "slug": "fire_qroax",
     "name": "Qroax",
     "type": "creature",
     "element": "Fire",
@@ -244,6 +264,7 @@
   },
   {
     "id": 21,
+    "slug": "fire_zrul",
     "name": "Zrul",
     "type": "creature",
     "element": "Fire",
@@ -255,6 +276,7 @@
   },
   {
     "id": 22,
+    "slug": "water_glynrid",
     "name": "Glynrid",
     "type": "creature",
     "element": "Water",
@@ -270,6 +292,7 @@
   },
   {
     "id": 23,
+    "slug": "water_jollish",
     "name": "Jollish",
     "type": "creature",
     "element": "Water",
@@ -283,6 +306,7 @@
   },
   {
     "id": 24,
+    "slug": "water_june",
     "name": "June",
     "type": "creature",
     "element": "Water",
@@ -296,6 +320,7 @@
   },
   {
     "id": 25,
+    "slug": "water_orkallion",
     "name": "Orkallion",
     "type": "creature",
     "element": "Water",
@@ -307,6 +332,7 @@
   },
   {
     "id": 26,
+    "slug": "water_tsunami",
     "name": "Tsunami",
     "type": "spell",
     "element": "Water",

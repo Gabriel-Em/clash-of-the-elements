@@ -1,6 +1,7 @@
 """What a card is, and loading the card collection from cards.json."""
 
 import json
+import re
 from collections.abc import Mapping
 from dataclasses import KW_ONLY, dataclass
 from enum import StrEnum
@@ -8,8 +9,6 @@ from pathlib import Path
 from types import MappingProxyType
 
 CARDS_FILE = Path(__file__).parent / "cards.json"
-IMAGES_DIR = Path(__file__).parent / "images"
-CARD_BACK_IMAGE = IMAGES_DIR / "card_back.png"
 
 
 class CardType(StrEnum):
@@ -107,6 +106,8 @@ class Effect:
 @dataclass(frozen=True, kw_only=True)
 class Card:
     id: int
+    # names the card in the card list and its artwork, and begins with the element
+    slug: str
     name: str
     type: CardType
     element: Element
@@ -122,6 +123,8 @@ class Card:
     effects: tuple[Effect, ...] = ()
 
     def __post_init__(self):
+        if not re.fullmatch(rf"{self.element.lower()}_[a-z0-9_]+", self.slug):
+            raise ValueError(f"{self.name}: the slug must begin with the element, not be {self.slug!r}")
         if self.cost < 1:
             raise ValueError(f"{self.name}: the cost must be at least 1")
         if self.type is CardType.CREATURE:
@@ -130,22 +133,20 @@ class Card:
         elif self.power is not None or self.race is not None:
             raise ValueError(f"{self.name}: a spell has no power and no race")
 
-    @property
-    def image_path(self) -> Path:
-        return IMAGES_DIR / f"{self.name}.png"
-
 
 def load_cards(path: Path = CARDS_FILE) -> Mapping[int, Card]:
     """Returns the card collection as card id -> card, in the order of the file."""
     cards = {}
     names = set()
+    slugs = set()
 
     for entry in json.loads(path.read_text(encoding="utf-8")):
         card = _parse_card(entry)
-        if card.id in cards or card.name in names:
+        if card.id in cards or card.name in names or card.slug in slugs:
             raise ValueError(f"card {card.id} ({card.name}) is in the collection twice")
         cards[card.id] = card
         names.add(card.name)
+        slugs.add(card.slug)
 
     return MappingProxyType(cards)
 

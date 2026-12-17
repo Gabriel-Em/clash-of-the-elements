@@ -5,6 +5,7 @@ from pygame_gui import UI_CHECK_BOX_CHECKED, UI_CHECK_BOX_UNCHECKED, UI_TEXT_ENT
 from pygame_gui.elements import UIPanel
 
 from clash.cards import Element, load_cards
+from clash.client import card_faces
 from clash.client.connection import Connected
 from clash.client.screens.base import Screen
 from clash.client.screens.register import RegisterScreen
@@ -148,7 +149,7 @@ def _create_fan() -> pygame.Surface:
     pivot = pygame.Vector2(475, 1130)
     for index, name in enumerate(SHOWN_CARDS.values()):
         angle = (index - 2) * 10
-        image = pygame.image.load(cards[name].image_path).convert_alpha()
+        image = card_faces.render(cards[name], card_faces.Face.FULL, 362)
         # drawn at its full size, because rotating and shrinking at once looks best
         rotated = pygame.transform.rotozoom(image, -angle, 0.78)
         fan.blit(rotated, rotated.get_rect(center=pivot + pygame.Vector2(0, -690).rotate(angle)))

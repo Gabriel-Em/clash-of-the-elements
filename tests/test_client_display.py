@@ -157,6 +157,12 @@ def test_client_is_used_with_the_mouse_in_a_window_of_another_shape(shown, monke
     assert app.running
 
 
+def test_pre_rendered_card_images_are_not_used():
+    pattern = re.compile(r"image_path|CARD_BACK_IMAGE|IMAGES_DIR|cards/images")
+
+    assert not [path.name for path in CLIENT.rglob("*.py") if pattern.search(path.read_text(encoding="utf-8"))]
+
+
 def test_only_one_module_uses_the_experimental_renderer():
     users = [path.name for path in CLIENT.rglob("*.py") if re.search(r"_sdl2", path.read_text(encoding="utf-8"))]
 
@@ -178,7 +184,7 @@ def test_client_starts_without_a_display_from_set_mode():
         "from clash.client import drawing, look\n"
         "initialize()\n"
         "display = Display('Test', look.LOGICAL_SIZE, hidden=True, vsync=False)\n"
-        "display.canvas.blit(drawing.card_image(1, (181, 250)), (0, 0))\n"
+        "display.canvas.blit(drawing.card_image(1, (181, 253)).convert_alpha(), (0, 0))\n"
         "display.draw_canvas()\n"
         "display.present()\n"
         "import pygame\n"

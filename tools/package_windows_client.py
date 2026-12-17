@@ -83,7 +83,7 @@ def write_settings(folder: Path, server: str, certificate: Path | None) -> None:
 
 def add_program(program: Path) -> None:
     # the last pattern is for the marks that Windows puts on downloaded files
-    ignored = shutil.ignore_patterns("__pycache__", ".gitkeep", "*:Zone.Identifier")
+    ignored = shutil.ignore_patterns("__pycache__", ".gitkeep", "*:Zone.Identifier", "images")
     for part in CLIENT_PARTS:
         shutil.copytree(ROOT / "clash" / part, program / "clash" / part, ignore=ignored)
     shutil.copy(ROOT / "clash" / "__init__.py", program / "clash")

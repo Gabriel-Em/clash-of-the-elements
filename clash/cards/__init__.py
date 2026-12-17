@@ -1,7 +1,6 @@
-"""Card data and card images."""
+"""Card data."""
 
 from clash.cards.model import (
-    CARD_BACK_IMAGE,
     Ability,
     Action,
     Card,
@@ -15,7 +14,6 @@ from clash.cards.model import (
 )
 
 __all__ = [
-    "CARD_BACK_IMAGE",
     "Ability",
     "Action",
     "Card",

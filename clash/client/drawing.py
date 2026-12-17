@@ -6,7 +6,8 @@ from pathlib import Path
 import pygame
 import pygame_gui
 
-from clash.cards import CARD_BACK_IMAGE, load_cards
+from clash.cards import load_cards
+from clash.client import card_faces
 from clash.client.assets import ImageCache
 
 FONTS_DIR = Path(pygame_gui.__file__).parent / "data"
@@ -20,15 +21,20 @@ def font(size: int, bold: bool = False) -> pygame.Font:
     return pygame.Font(FONTS_DIR / f"NotoSans-{'Bold' if bold else 'Regular'}.ttf", size)
 
 
-@functools.cache
-def _full_card_image(card_id: int | None) -> pygame.Surface:
-    path = CARD_BACK_IMAGE if card_id is None else load_cards()[card_id].image_path
-    return pygame.image.load(path).convert_alpha()
+_cards = functools.cache(load_cards)
 
 
 def card_image(card_id: int | None, size: tuple[int, int]) -> pygame.Surface:
     """Without an id, the back of a card."""
-    return _scaled_cards.get((card_id, size), lambda: pygame.transform.smoothscale(_full_card_image(card_id), size))
+
+    def make() -> pygame.Surface:
+        if card_id is None:
+            image = card_faces.render_back(size[0])
+        else:
+            image = card_faces.render(_cards()[card_id], card_faces.Face.FULL, size[0])
+        return image if image.get_size() == size else pygame.transform.smoothscale(image, size)
+
+    return _scaled_cards.get((card_id, size), make)
 
 
 def draw_text(

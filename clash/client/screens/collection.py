@@ -20,7 +20,7 @@ NOT_IN_DECK = "Not in the deck"
 
 COLUMNS, ROWS = 5, 3
 CARDS_PER_PAGE = COLUMNS * ROWS
-CARD_SIZE = 144, 199
+CARD_SIZE = 142, 199
 GRID = pygame.Rect(360, 176, COLUMNS * 160 - 16, ROWS * 209 - 10)
 
 DECKS_PANEL = pygame.Rect(1164, 96, 396, 276)
@@ -121,7 +121,7 @@ class CollectionScreen(Screen):
         page = self._shown_cards[self._page * CARDS_PER_PAGE :][:CARDS_PER_PAGE]
         return {
             card.id: pygame.Rect(
-                GRID.left + index % COLUMNS * (CARD_SIZE[0] + 16),
+                GRID.left + index % COLUMNS * (CARD_SIZE[0] + 18),
                 GRID.top + index // COLUMNS * (CARD_SIZE[1] + 10),
                 *CARD_SIZE,
             )
