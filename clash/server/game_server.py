@@ -10,7 +10,7 @@ import math
 import random
 import sqlite3
 from collections import deque
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 
 from clash.cards import Card
@@ -106,13 +106,16 @@ class GameServer:
         rng: random.Random,
         loop: asyncio.AbstractEventLoop,
         limits: TimeLimits = TimeLimits(),
+        scenario: tuple[Sequence[int], Sequence[int]] | None = None,
     ):
-        """The loop tells the time and calls back when some has passed."""
+        """The loop tells the time and calls back when some has passed. A scenario replaces the decks of every match
+        with two lists of cards, dealt as they are, and the owner of the room begins: for trying out how cards meet."""
         self.db = db
         self.cards = cards
         self.rng = rng
         self.loop = loop
         self.limits = limits
+        self.scenario = scenario
         self._closed = False
         self.sessions: dict[int, Session] = {}
         self.rooms: dict[int, Room] = {}
@@ -396,7 +399,8 @@ class GameServer:
 
     def _start_match(self, room: Room) -> None:
         seats = room.owner, room.guest
-        recorded = RecordedMatch([seat.deck for seat in seats], self.cards, self.rng.getrandbits(SEED_BITS))
+        decks, first_player = (self.scenario, 0) if self.scenario else ([seat.deck for seat in seats], None)
+        recorded = RecordedMatch(decks, self.cards, self.rng.getrandbits(SEED_BITS), first_player)
         match = recorded.match
         ongoing = OngoingMatch(
             room,

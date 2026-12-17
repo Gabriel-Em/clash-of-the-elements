@@ -6,7 +6,7 @@ import logging
 import random
 import secrets
 import ssl
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from http import HTTPStatus
 from pathlib import Path
 
@@ -46,11 +46,13 @@ async def run_server(
     rng: random.Random | None = None,
     limits: TimeLimits = TimeLimits(),
     tls: ssl.SSLContext | None = None,
+    scenario: tuple[Sequence[int], Sequence[int]] | None = None,
 ) -> AsyncIterator[Server]:
-    """Accepts connections for as long as the context is active. They are only encrypted with `tls`."""
+    """Accepts connections for as long as the context is active. They are only encrypted with `tls`. A scenario is
+    described with GameServer."""
     cards = load_cards()
     with contextlib.closing(open_database(database, cards)) as db:
-        game = GameServer(db, cards, rng or secrets.SystemRandom(), asyncio.get_running_loop(), limits)
+        game = GameServer(db, cards, rng or secrets.SystemRandom(), asyncio.get_running_loop(), limits, scenario)
 
         async with serve(
             lambda connection: _serve_client(game, connection),

@@ -5,13 +5,17 @@ import logging
 import ssl
 from pathlib import Path
 
+from clash.cards import load_cards
+from clash.cards.decks import in_order, load_testing_decks
 from clash.protocol import DEFAULT_PORT
 from clash.server.app import load_server_certificate, run_server
 from clash.server.database import DEFAULT_DATABASE, DatabaseTooNew
 
 
-async def run(host: str, port: int, database: Path, tls: ssl.SSLContext | None) -> None:
-    async with run_server(host, port, database, tls=tls) as server:
+async def run(
+    host: str, port: int, database: Path, tls: ssl.SSLContext | None, scenario: tuple[list[int], list[int]] | None
+) -> None:
+    async with run_server(host, port, database, tls=tls, scenario=scenario) as server:
         print(f"Listening on {'wss' if tls else 'ws'}://{host}:{port}. Press Ctrl+C to stop.", flush=True)
         await server.serve_forever()
 
@@ -23,7 +27,17 @@ def main():
     parser.add_argument("--database", type=Path, default=DEFAULT_DATABASE, help="default: %(default)s")
     parser.add_argument("--certificate", type=Path, help="encrypts the connections, together with --key")
     parser.add_argument("--key", type=Path, help="the private key of the certificate")
+    testing_decks = load_testing_decks(load_cards())
+    parser.add_argument(
+        "--scenario",
+        nargs=2,
+        metavar=("FIRST", "SECOND"),
+        choices=sorted(testing_decks),
+        help="starts every match with these testing decks, dealt in their order, the owner of the room first: "
+        + ", ".join(sorted(testing_decks)),
+    )
     arguments = parser.parse_args()
+    scenario = tuple(in_order(testing_decks[name]) for name in arguments.scenario) if arguments.scenario else None
     if bool(arguments.certificate) != bool(arguments.key):
         parser.error("--certificate and --key are needed together")
     tls = None
@@ -36,9 +50,11 @@ def main():
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     if not tls and arguments.host not in ("127.0.0.1", "::1", "localhost"):
         logging.warning("Without --certificate and --key, passwords cross the network unencrypted.")
+    if scenario:
+        logging.warning("Every match is dealt from the testing decks %s and %s.", *arguments.scenario)
     try:
         with contextlib.suppress(KeyboardInterrupt):
-            asyncio.run(run(arguments.host, arguments.port, arguments.database, tls))
+            asyncio.run(run(arguments.host, arguments.port, arguments.database, tls, scenario))
     except DatabaseTooNew as error:
         parser.error(f"can't use {arguments.database}: {error}")
 

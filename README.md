@@ -341,6 +341,13 @@ uv run python -m tools.focal_points
 
 Mouse cursors are drawn from `assets/cursors/cursor_<name>.png`. `assets/cursors/cursors.json` describes each one, with its size, look and hotspot. A missing file is replaced by the default cursor, and without that by the system's.
 
+#### Trying out cards
+
+`clash/cards/testing_decks.json` holds decks that put effects next to what triggers, stops or changes them. With `--scenario` and two of their names, the server deals every match from those decks in the order they are listed, the first card on top, and the owner of the room begins:
+```
+uv run python -m clash.server --scenario Deaths Blocking
+```
+
 #### Changing dependencies
 
 Dependencies are declared in `pyproject.toml`. After changing them, regenerate `requirements.txt`:

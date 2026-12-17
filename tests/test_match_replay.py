@@ -98,3 +98,14 @@ def test_recorded_commands_cant_be_changed_afterwards():
     payment.append(12345)
 
     assert recorded.commands[-1] == Command("play_card", ME, (second, (first,)))
+
+
+def test_match_with_decks_in_a_fixed_order_is_played_again_the_same():
+    order = [card.id for card in CARDS.values()] + [23] * 14
+    recorded = RecordedMatch((order, order), CARDS, seed=11, first_player=OPPONENT)
+    recorded.run("next_phase", OPPONENT)
+
+    again = replay(recorded.decks, CARDS, 11, OPPONENT, recorded.commands)
+
+    assert views(again) == views(recorded.match)
+    assert [card.card.id for card in again.zones[ME]["safeguards"]] == order[:5]

@@ -35,7 +35,7 @@ class CommandFailed(Exception):
 class RecordedMatch:
     def __init__(
         self,
-        decks: Sequence[Mapping[int, int]],
+        decks: Sequence[Mapping[int, int] | Sequence[int]],
         cards: Mapping[int, Card],
         seed: int,
         first_player: int | None = None,
@@ -63,7 +63,7 @@ class RecordedMatch:
 
 
 def replay(
-    decks: Sequence[Mapping[int, int]],
+    decks: Sequence[Mapping[int, int] | Sequence[int]],
     cards: Mapping[int, Card],
     seed: int,
     first_player: int | None,

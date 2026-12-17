@@ -8,7 +8,7 @@ import pytest
 from table import CARDS, ME, OPPONENT
 
 from clash.cards import CardType, Zone
-from clash.cards.decks import DECK_SIZE, MAX_COPIES, load_premade_decks
+from clash.cards.decks import DECK_SIZE, MAX_COPIES, load_premade_decks, load_testing_decks
 from clash.client.match_events import apply_event
 from clash.rules import (
     CardMoved,
@@ -215,10 +215,10 @@ def try_illegal_commands(match, rng):
     assert (view_for(match, ME), view_for(match, OPPONENT)) == before
 
 
-def play_random_match(seed, started=lambda match: None, watch=lambda match, events: None):
-    """The functions are called when the match starts, and after every command."""
+def play_random_match(seed, started=lambda match: None, watch=lambda match, events: None, decks=None):
+    """The functions are called when the match starts, and after every command. Without decks, they are random."""
     rng = random.Random(seed)
-    match = Match((random_deck(rng), random_deck(rng)), CARDS, rng)
+    match = Match(decks or (random_deck(rng), random_deck(rng)), CARDS, rng)
     # in some matches nobody attacks much until a deck has run out
     patient = rng.random() < 0.3
     owned = [Counter((id(c), c.card.id) for zone in match.zones[p].values() for c in zone) for p in (ME, OPPONENT)]
@@ -283,3 +283,10 @@ def test_matches_go_on_with_empty_decks():
     assert match.result is None
     pass_turn()
     assert match.result.reason == "draw"
+
+
+def test_random_matches_with_the_testing_decks_keep_every_rule():
+    decks = list(load_testing_decks(CARDS).values())
+
+    for seed, pair in enumerate((first, second) for first in decks for second in decks):
+        assert play_random_match(seed, decks=pair).result

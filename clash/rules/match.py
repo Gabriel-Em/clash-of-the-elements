@@ -149,12 +149,13 @@ type Flow = Generator[Decision, list[CardInstance], None]
 class Match:
     def __init__(
         self,
-        decks: Sequence[Mapping[int, int]],
+        decks: Sequence[Mapping[int, int] | Sequence[int]],
         cards: Mapping[int, Card],
         rng: random.Random,
         first_player: int | None = None,
     ):
-        """The decks must be valid and complete. Without a first player, one is chosen at random.
+        """The decks must be valid and complete. Without a first player, one is chosen at random. A deck that maps
+        cards to copies is shuffled; a list of cards is dealt as it is, the first one on top.
 
         For players who could cheat, the rng must be unpredictable: it shuffles and makes the uids.
         """
@@ -183,9 +184,15 @@ class Match:
         # in a row, with both decks empty
         self._turns_without_progress = 0
 
-        shuffled_decks = [[cards[card_id] for card_id, copies in deck.items() for _ in range(copies)] for deck in decks]
-        for shuffled in shuffled_decks:
-            rng.shuffle(shuffled)
+        shuffled_decks = [
+            [cards[card_id] for card_id, copies in deck.items() for _ in range(copies)]
+            if isinstance(deck, Mapping)
+            else [cards[card_id] for card_id in deck]
+            for deck in decks
+        ]
+        for deck, shuffled in zip(decks, shuffled_decks):
+            if isinstance(deck, Mapping):
+                rng.shuffle(shuffled)
         # after all the shuffling, so that the deal of a seed doesn't depend on how uids are made
         for player, shuffled in enumerate(shuffled_decks):
             for card in shuffled:

@@ -3,7 +3,15 @@ from collections import Counter
 import pytest
 
 from clash.cards import load_cards
-from clash.cards.decks import InvalidDeck, is_playable, load_premade_decks, validate_deck, validate_deck_name
+from clash.cards.decks import (
+    InvalidDeck,
+    in_order,
+    is_playable,
+    load_premade_decks,
+    load_testing_decks,
+    validate_deck,
+    validate_deck_name,
+)
 
 CARDS = load_cards()
 FULL_DECK = {card_id: 4 for card_id in range(1, 11)}
@@ -74,3 +82,18 @@ def test_premade_decks_have_enough_mana_of_every_element_and_enough_cheap_cards(
     assert len(by_element) == elements
     assert min(by_element.values()) >= 8
     assert sum(copies for card_id, copies in deck.items() if CARDS[card_id].cost <= 3) >= 12
+
+
+def test_testing_decks_are_complete_and_together_hold_every_card():
+    decks = load_testing_decks(CARDS)
+
+    assert set(decks) == {"Deaths", "Graveyard", "Safeguards", "Blocking", "Mana"}
+    for deck in decks.values():
+        validate_deck(deck, CARDS)
+        assert is_playable(deck)
+    assert set().union(*decks.values()) == set(CARDS)
+
+
+def test_deck_in_order_lists_each_card_by_its_copies_in_the_order_of_the_deck():
+    assert in_order({5: 2, 3: 1, 9: 3}) == [5, 5, 3, 9, 9, 9]
+    assert in_order({}) == []

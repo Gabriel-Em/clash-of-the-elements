@@ -1,0 +1,62 @@
+{
+  "Deaths": {
+    "Rockoz": 4,
+    "Terrane": 4,
+    "Gulgurd": 4,
+    "Araneidae": 4,
+    "Black Plague": 4,
+    "Elemental Burn": 4,
+    "Baraq": 4,
+    "Ejzif": 4,
+    "Jollish": 4,
+    "Volta": 4
+  },
+  "Graveyard": {
+    "Ejzif": 4,
+    "Lydia Von Stein": 4,
+    "Rockoz": 4,
+    "Black Plague": 4,
+    "Elemental Burn": 4,
+    "Murriephan, The Puny": 4,
+    "Jollish": 4,
+    "Zrul": 4,
+    "Qroax": 4,
+    "Flux": 4
+  },
+  "Safeguards": {
+    "Decadence of Life": 4,
+    "Eliondrox": 4,
+    "Rockoz": 4,
+    "Siorvys, Forest Aegis": 4,
+    "Orkallion": 4,
+    "Zrul": 4,
+    "Flux": 4,
+    "Jollish": 4,
+    "Cyclonius": 4,
+    "Hulor": 4
+  },
+  "Blocking": {
+    "Hulor": 4,
+    "Jugguro, The Protector": 4,
+    "Siorvys, Forest Aegis": 4,
+    "Glynrid": 4,
+    "Orkallion": 4,
+    "Qroax": 4,
+    "Volta": 4,
+    "Zrul": 4,
+    "Flux": 4,
+    "Araneidae": 4
+  },
+  "Mana": {
+    "Murriephan, The Puny": 4,
+    "Cyclonius": 4,
+    "Cataclysm": 4,
+    "Decadence of Life": 4,
+    "Terrane": 4,
+    "June": 4,
+    "Tsunami": 4,
+    "Glynrid": 4,
+    "Jollish": 4,
+    "Zrul": 4
+  }
+}

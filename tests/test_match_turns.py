@@ -621,3 +621,15 @@ def test_turn_that_ran_out_waits_for_the_decisions_of_a_reckless_attack_and_then
         table.choose()
 
     assert table.match.active_player == OPPONENT
+
+
+# decks in a fixed order
+
+
+def test_deck_in_a_fixed_order_is_dealt_from_the_top_without_shuffling():
+    order = [card.id for card in CARDS.values()] + [1] * 14
+    match = Match((order, ANY_DECK), CARDS, random.Random(1), first_player=ME)
+
+    names = {zone: [instance.card.name for instance in match.zones[ME][zone]] for zone in (Zone.SAFEGUARDS, Zone.HAND, Zone.DECK)}
+    listed = [CARDS[card_id].name for card_id in order]
+    assert (names[Zone.SAFEGUARDS], names[Zone.HAND], names[Zone.DECK]) == (listed[:5], listed[5:10], listed[10:])

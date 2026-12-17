@@ -12,6 +12,8 @@ MAX_COPIES = 4
 MAX_NAME_LENGTH = 15
 
 PREMADE_DECKS_FILE = Path(__file__).parent / "premade_decks.json"
+# decks that put effects next to what triggers, stops or changes them, for testing; they don't have to be good
+TESTING_DECKS_FILE = Path(__file__).parent / "testing_decks.json"
 
 
 class InvalidDeck(ValueError):
@@ -47,7 +49,20 @@ def validate_deck_name(name: str) -> None:
 
 def load_premade_decks(cards: Mapping[int, Card]) -> dict[str, dict[int, int]]:
     """Returns deck name -> deck. The file lists cards by name."""
-    ids = {card.name: card.id for card in cards.values()}
-    decks = json.loads(PREMADE_DECKS_FILE.read_text(encoding="utf-8"))
+    return _load(PREMADE_DECKS_FILE, cards)
 
+
+def load_testing_decks(cards: Mapping[int, Card]) -> dict[str, dict[int, int]]:
+    """Returns deck name -> deck, each in the order of the file, which is the order it is dealt in by `in_order`."""
+    return _load(TESTING_DECKS_FILE, cards)
+
+
+def in_order(deck: Mapping[int, int]) -> list[int]:
+    """Every copy of every card, in the order of the deck: a deck that is dealt as it is, the first card on top."""
+    return [card_id for card_id, copies in deck.items() for _ in range(copies)]
+
+
+def _load(path: Path, cards: Mapping[int, Card]) -> dict[str, dict[int, int]]:
+    ids = {card.name: card.id for card in cards.values()}
+    decks = json.loads(path.read_text(encoding="utf-8"))
     return {name: {ids[card]: copies for card, copies in deck.items()} for name, deck in decks.items()}

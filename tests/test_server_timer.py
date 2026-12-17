@@ -12,6 +12,7 @@ from table import ANY_DECK, CARDS, ME, OPPONENT, Table, engaged
 from clash.protocol import messages as m
 from clash.rules import CardMoved, DecisionKind, Phase, TurnStarted, view_for
 from clash.server import accounts, deck_storage
+from clash.cards.decks import in_order, load_testing_decks
 from clash.server.clock import TimeLimits
 from clash.server.database import open_database
 from clash.server.game_server import GameServer, Session
@@ -79,10 +80,10 @@ class Player:
 
 
 class Server:
-    def __init__(self, db, seed, limits):
+    def __init__(self, db, seed, limits, scenario=None):
         self.time = FakeTime()
         self.db = db
-        self.game = GameServer(db, CARDS, random.Random(seed), self.time, limits)
+        self.game = GameServer(db, CARDS, random.Random(seed), self.time, limits, scenario)
         self.players = []
         for name in ("alice", "bobby"):
             user = accounts.create_user(db, name, name, f"{name}@example.com", "hash")
@@ -148,9 +149,9 @@ class Server:
 
 
 @contextlib.asynccontextmanager
-async def new_server(seed=1, limits=TimeLimits()):
+async def new_server(seed=1, limits=TimeLimits(), scenario=None):
     with contextlib.closing(open_database(":memory:", CARDS)) as db:
-        yield Server(db, seed, limits)
+        yield Server(db, seed, limits, scenario)
 
 
 # turns
@@ -617,3 +618,16 @@ async def test_move_that_fails_inside_the_engine_is_undone_and_the_match_goes_on
         assert view_for(server.active.session.match.match, server.first) == before
         await server.ask(server.active, m.EndTurn())
         assert server.active.session.match.match.active_player == 1 - server.first
+
+
+@run_async
+async def test_scenario_starts_every_match_with_its_decks_in_their_order():
+    decks = load_testing_decks(CARDS)
+    scenario = in_order(decks["Deaths"]), in_order(decks["Blocking"])
+    async with new_server(scenario=scenario) as server:
+        await server.start()
+
+        assert server.first == 0
+        for number, order in enumerate(scenario):
+            dealt = [card.card.id for zone in ("safeguards", "hand", "deck") for card in server.match.zones[number][zone]]
+            assert dealt == order
