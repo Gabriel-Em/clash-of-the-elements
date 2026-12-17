@@ -89,7 +89,7 @@ The player who goes first skips this step on their first turn, so **they don't d
 
 - Play as many cards from your hand as you can pay for (see [Mana and Costs](#mana-and-costs)).
 - Creatures enter the battle zone with summoning sickness.
-- Spells take effect immediately and go to the graveyard at the end of the turn.
+- Spells take effect immediately and go to the graveyard as soon as they have resolved.
 
 ![Putting a card into the mana zone, then summoning Zrul with Water, Fire and Air mana](docs/screenshots/summon.gif)
 
@@ -119,7 +119,7 @@ When one of your creatures or safeguards, or you yourself, are attacked, you may
 
 ### 5. End of Turn
 
-Spells in play go to the graveyard and your opponent's turn begins. There is no hand size limit.
+Your opponent's turn begins. There is no hand size limit.
 
 ## Mana and Costs
 
