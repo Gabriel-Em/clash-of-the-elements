@@ -42,17 +42,28 @@ class Side(StrEnum):
 
 
 class Ability(StrEnum):
+    """The keywords without an amount. Bloodthirst, Fortify and Guardbreaker are numbers of their own."""
+
     DEFENDER = "defender"
     CANNOT_ATTACK = "cannot_attack"
-    ONLY_ATTACKS_CREATURES = "only_attacks_creatures"
+    # can only attack creatures
+    WARDEN = "warden"
     UNBLOCKABLE = "unblockable"
-    ATTACKS_WHEN_SUMMONED = "attacks_when_summoned"
-    RETURNS_AFTER_ATTACK = "returns_after_attack"
-    DESTROYS_BOTH_IN_BATTLE = "destroys_both_in_battle"
+    # can attack the turn it is summoned
+    RUSH = "rush"
+    # returns to its owner's hand after it attacks
+    REBOUND = "rebound"
+    # destroys both creatures when it battles
+    BANE = "bane"
     # safeguards broken by this creature go to the graveyard
-    CRUSHES_SAFEGUARDS = "crushes_safeguards"
+    CRUSH = "crush"
     # can be played for free when revealed from a broken safeguard
     SAFEGUARD_ACTIVE = "safeguard_active"
+    DOUBLE_BREAKER = "double_breaker"
+    # can also attack ready enemy creatures with lower power
+    HUNTER = "hunter"
+    # the card's effects and auras only work while its owner has another Circuit creature in the battle zone
+    CIRCUIT = "circuit"
 
 
 class Trigger(StrEnum):
@@ -69,6 +80,14 @@ class Action(StrEnum):
     DRAW = "draw"
     # until it leaves the battle zone, the creature goes to its owner's mana zone when destroyed
     GRANT_MANA_ON_DESTROY = "grant_mana_on_destroy"
+    # changes power by the amount until end of turn
+    MODIFY_POWER = "modify_power"
+    # the creatures can't block until end of turn
+    PREVENT_BLOCKING = "prevent_blocking"
+
+
+# actions whose effect lasts until the end of the turn
+UNTIL_END_OF_TURN = frozenset({Action.MODIFY_POWER, Action.PREVENT_BLOCKING})
 
 
 @dataclass(frozen=True)
@@ -86,6 +105,10 @@ class Effect:
     max_power: int | None = None
     # the card that has the effect is not affected by it
     others_only: bool = False
+    # only the card that has the effect is affected, without a choice
+    itself: bool = False
+    # by how much power changes
+    amount: int = 0
 
     def __post_init__(self):
         if self.count is not None and self.count < 1:
@@ -94,13 +117,43 @@ class Effect:
         if self.action is Action.DRAW:
             if self.count is None or self.side or self.zone:
                 raise ValueError("a draw effect needs a number of cards and no target")
+        elif self.itself:
+            if self.side or self.zone or self.count != 1:
+                raise ValueError("an effect on itself has no other target")
         elif not self.side or not self.zone:
             raise ValueError(f"a {self.action} effect needs a side and a zone")
 
+        if (self.action is Action.MODIFY_POWER) != bool(self.amount):
+            raise ValueError("a power effect needs an amount, and other effects cannot have one")
+
         if (self.action is Action.MOVE) != (self.destination is not None):
             raise ValueError("a move effect needs a destination, and other effects cannot have one")
-        if self.action in (Action.DESTROY, Action.GRANT_MANA_ON_DESTROY) and self.zone is not Zone.BATTLE:
+        battle_only = (Action.DESTROY, Action.GRANT_MANA_ON_DESTROY, *UNTIL_END_OF_TURN)
+        if self.action in battle_only and not self.itself and self.zone is not Zone.BATTLE:
             raise ValueError(f"a {self.action} effect only applies to the battle zone")
+
+
+@dataclass(frozen=True, kw_only=True)
+class Aura:
+    """Changes its card's owner's other cards, and the card itself, while the card is in the battle zone.
+
+    Power and abilities apply to creatures in the battle zone; a cost applies to spells in the hand.
+    """
+
+    power: int = 0
+    abilities: frozenset[Ability] = frozenset()
+    bloodthirst: int = 0
+    # added to the cost of spells, which never falls below 1
+    cost: int = 0
+    # which of the owner's cards
+    element: Element | None = None
+    circuit_only: bool = False
+    others_only: bool = False
+
+    def __post_init__(self):
+        changes_creatures = bool(self.power or self.abilities or self.bloodthirst)
+        if changes_creatures == bool(self.cost):
+            raise ValueError("an aura changes either creatures or the cost of spells")
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -118,9 +171,13 @@ class Card:
     race: str | None = None
     abilities: frozenset[Ability] = frozenset()
     # power added while attacking
-    attack_bonus: int = 0
-    safeguards_broken: int = 1
+    bloodthirst: int = 0
+    # power added while blocking
+    fortify: int = 0
+    # creatures with this power or less can't block it
+    guardbreaker: int = 0
     effects: tuple[Effect, ...] = ()
+    auras: tuple[Aura, ...] = ()
 
     def __post_init__(self):
         if not re.fullmatch(rf"{self.element.lower()}_[a-z0-9_]+", self.slug):
@@ -132,6 +189,8 @@ class Card:
                 raise ValueError(f"{self.name}: a creature needs power and a race")
         elif self.power is not None or self.race is not None:
             raise ValueError(f"{self.name}: a spell has no power and no race")
+        if min(self.bloodthirst, self.fortify, self.guardbreaker) < 0:
+            raise ValueError(f"{self.name}: keywords can't have a negative amount")
 
 
 def load_cards(path: Path = CARDS_FILE) -> Mapping[int, Card]:
@@ -159,8 +218,18 @@ def _parse_card(entry: dict) -> Card:
             "element": Element(entry["element"]),
             "abilities": frozenset(Ability(ability) for ability in entry.get("abilities", ())),
             "effects": tuple(_parse_effect(effect) for effect in entry.get("effects", ())),
+            "auras": tuple(_parse_aura(aura) for aura in entry.get("auras", ())),
         }
     )
+
+
+def _parse_aura(entry: dict) -> Aura:
+    values = dict(entry)
+    if "abilities" in values:
+        values["abilities"] = frozenset(Ability(ability) for ability in values["abilities"])
+    if "element" in values:
+        values["element"] = Element(values["element"])
+    return Aura(**values)
 
 
 def _parse_effect(entry: dict) -> Effect:

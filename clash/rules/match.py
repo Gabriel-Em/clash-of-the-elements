@@ -9,9 +9,9 @@ match keeps the paused generator until `answer` is called.
 
 import random
 from collections.abc import Generator, Iterable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
-from clash.cards import Ability, Action, Card, CardType, Effect, Side, Trigger, Zone
+from clash.cards import Ability, Action, Aura, Card, CardType, Effect, Side, Trigger, Zone
 from clash.rules.events import (
     PUBLIC_ZONES,
     AttackDeclared,
@@ -47,6 +47,14 @@ class IllegalMove(Exception):
     """The message can be shown to the player."""
 
 
+@dataclass(frozen=True)
+class Modifier:
+    """What an effect changed about a creature until the end of the turn."""
+
+    power: int = 0
+    prevents_blocking: bool = False
+
+
 @dataclass(eq=False)
 class CardInstance:
     """One physical card in a match."""
@@ -62,13 +70,12 @@ class CardInstance:
     mana_on_destroy: bool = False
     # its place among the safeguards, which stays the same when others are broken
     safeguard_number: int | None = None
+    # until the end of the turn or until it leaves the battle zone
+    modifiers: list[Modifier] = field(default_factory=list)
 
     @property
     def is_creature(self) -> bool:
         return self.card.type is CardType.CREATURE
-
-    def has(self, ability: Ability) -> bool:
-        return ability in self.card.abilities
 
 
 @dataclass(frozen=True)
@@ -121,6 +128,9 @@ class Match:
 
         self._flow: Flow | None = None
         self._events: list[Event] = []
+        # while an attack goes on, for Bloodthirst and Fortify
+        self._attacker: CardInstance | None = None
+        self._blocker: CardInstance | None = None
         self._decisions_made = 0
         # a battle, or a safeguard leaving
         self._progress_this_turn = False
@@ -157,7 +167,7 @@ class Match:
             mana = [card for card in zones[Zone.MANA] if not card.engaged]
             elements = {card.card.element for card in mana}
             return Actions(
-                play=_uids(c for c in zones[Zone.HAND] if c.card.cost <= len(mana) and c.card.element in elements),
+                play=_uids(c for c in zones[Zone.HAND] if self.cost(c) <= len(mana) and c.card.element in elements),
                 ready_mana=_uids(mana),
                 next_phase=True,
             )
@@ -165,20 +175,27 @@ class Match:
         return Actions(attacks=tuple(attack for attack in attacks if attack), end_turn=True)
 
     def _possible_attack(self, attacker: CardInstance) -> Attack | None:
+        abilities = self.abilities(attacker)
         if (
             not attacker.is_creature
             or attacker.engaged
-            or attacker.summoning_sick
-            or attacker.has(Ability.CANNOT_ATTACK)
+            or (attacker.summoning_sick and Ability.RUSH not in abilities)
+            or Ability.CANNOT_ATTACK in abilities
         ):
             return None
 
         defending = self.zones[1 - attacker.owner]
-        creatures = _uids(card for card in defending[Zone.BATTLE] if card.is_creature and card.engaged)
-        if attacker.has(Ability.ONLY_ATTACKS_CREATURES):
+        hunts = Ability.HUNTER in abilities and self.power(attacker)
+        creatures = _uids(
+            card
+            for card in defending[Zone.BATTLE]
+            if card.is_creature and (card.engaged or (hunts and self.power(card) < hunts))
+        )
+        if Ability.WARDEN in abilities:
             safeguards, player = 0, False
         else:
-            safeguards = min(attacker.card.safeguards_broken, len(defending[Zone.SAFEGUARDS]))
+            breaks = 2 if Ability.DOUBLE_BREAKER in abilities else 1
+            safeguards = min(breaks, len(defending[Zone.SAFEGUARDS]))
             player = not defending[Zone.SAFEGUARDS]
 
         if not creatures and not safeguards and not player:
@@ -242,6 +259,7 @@ class Match:
             for instance in list(self.zones[owner][Zone.BATTLE]):
                 if not instance.is_creature:
                     self._move(instance, Zone.GRAVEYARD)
+                instance.modifiers = []
 
         if self._progress_this_turn or any(zones[Zone.DECK] for zones in self.zones):
             self._turns_without_progress = 0
@@ -261,9 +279,9 @@ class Match:
             raise IllegalMove("You can't play this card now.")
 
         instance = self._find(player, Zone.HAND, uid)
-        card = instance.card
-        if len(mana) != card.cost or len(set(mana)) != len(mana) or not set(mana) <= set(actions.ready_mana):
-            raise IllegalMove(f"You must choose {card.cost} ready mana.")
+        card, cost = instance.card, self.cost(instance)
+        if len(mana) != cost or len(set(mana)) != len(mana) or not set(mana) <= set(actions.ready_mana):
+            raise IllegalMove(f"You must choose {cost} ready mana.")
         payment = [self._find(player, Zone.MANA, mana_uid) for mana_uid in mana]
         if all(paid.card.element != card.element for paid in payment):
             raise IllegalMove(f"At least one mana must be of the {card.element} element.")
@@ -313,6 +331,7 @@ class Match:
             raise IllegalMove("The match is over.")
         self._flow = None
         self.decision = None
+        self._attacker = self._blocker = None
         self._finish(1 - player, EndReason.SURRENDER)
         return self._complete()
 
@@ -332,6 +351,54 @@ class Match:
             if attack.attacker == attacker:
                 return attack
         raise IllegalMove("This creature can't attack now.")
+
+    # what cards are now
+
+    def power(self, instance: CardInstance) -> int:
+        """Printed, changed by auras and effects, and by Bloodthirst or Fortify while attacking or blocking."""
+        power = instance.card.power + sum(aura.power for aura in self._auras_on(instance))
+        power += sum(modifier.power for modifier in instance.modifiers)
+        if instance is self._attacker:
+            power += self.bloodthirst(instance)
+        if instance is self._blocker:
+            power += instance.card.fortify
+        return power
+
+    def abilities(self, instance: CardInstance) -> frozenset[Ability]:
+        return instance.card.abilities.union(*(aura.abilities for aura in self._auras_on(instance)))
+
+    def bloodthirst(self, instance: CardInstance) -> int:
+        """Bloodthirst from every source adds up."""
+        return instance.card.bloodthirst + sum(aura.bloodthirst for aura in self._auras_on(instance))
+
+    def cost(self, instance: CardInstance) -> int:
+        if instance.card.type is not CardType.SPELL:
+            return instance.card.cost
+        lowered = sum(aura.cost for source, aura in self._working_auras(instance.owner) if aura.cost)
+        return max(1, instance.card.cost + lowered)
+
+    def _auras_on(self, instance: CardInstance) -> list[Aura]:
+        if instance.zone is not Zone.BATTLE or not instance.is_creature:
+            return []
+        return [
+            aura
+            for source, aura in self._working_auras(instance.owner)
+            if not aura.cost
+            and not (aura.others_only and source is instance)
+            and aura.element in (None, instance.card.element)
+            and (not aura.circuit_only or Ability.CIRCUIT in instance.card.abilities)
+        ]
+
+    def _working_auras(self, player: int) -> list[tuple[CardInstance, Aura]]:
+        battle = self.zones[player][Zone.BATTLE]
+        return [(source, aura) for source in battle if self._works(source) for aura in source.card.auras]
+
+    def _works(self, source: CardInstance) -> bool:
+        """A Circuit card's effects and auras need another Circuit creature beside it."""
+        if Ability.CIRCUIT not in source.card.abilities:
+            return True
+        battle = self.zones[source.owner][Zone.BATTLE]
+        return any(other is not source and Ability.CIRCUIT in other.card.abilities for other in battle)
 
     def _find(self, player: int, zone: Zone, uid: int) -> CardInstance:
         return next(card for card in self.zones[player][zone] if card.uid == uid)
@@ -372,17 +439,20 @@ class Match:
         if destination not in PUBLIC_ZONES:
             instance.uid = self._new_uid()
         instance.engaged = False
-        instance.summoning_sick = (
-            destination is Zone.BATTLE and instance.is_creature and not instance.has(Ability.ATTACKS_WHEN_SUMMONED)
-        )
+        instance.summoning_sick = destination is Zone.BATTLE and instance.is_creature
         instance.mana_on_destroy = False
         instance.safeguard_number = number
+        instance.modifiers = []
         self._events.append(
             CardMoved(
-                old_uid, instance.uid, instance.owner, source, destination, instance.card.id, instance.summoning_sick,
-                number,
+                old_uid, instance.uid, instance.owner, source, destination, instance.card.id,
+                self.is_sick(instance), number,
             )
         )
+
+    def is_sick(self, instance: CardInstance) -> bool:
+        """Whether summoning sickness keeps the creature from attacking now."""
+        return instance.summoning_sick and Ability.RUSH not in self.abilities(instance)
 
     def _free_safeguard_number(self, player: int) -> int:
         """The lowest number that none of the player's safeguards has."""
@@ -450,10 +520,13 @@ class Match:
                 self._draw(source.owner)
             return
 
-        targets = self._valid_targets(effect, source)
+        if effect.itself:
+            targets = [source] if source.zone is Zone.BATTLE else []
+        else:
+            targets = self._valid_targets(effect, source)
         if not targets:
             return
-        if effect.count is not None:
+        if effect.count is not None and not effect.itself:
             amount = min(effect.count, len(targets))
             targets = yield Decision(
                 source.owner, DecisionKind.CHOOSE_CARDS, _uids(targets), amount, amount, source.uid, effect
@@ -473,6 +546,12 @@ class Match:
                 for target in targets:
                     target.mana_on_destroy = True
                 self._events.append(ManaOnDestroyGranted(_uids(targets)))
+            case Action.MODIFY_POWER:
+                for target in targets:
+                    target.modifiers.append(Modifier(power=effect.amount))
+            case Action.PREVENT_BLOCKING:
+                for target in targets:
+                    target.modifiers.append(Modifier(prevents_blocking=True))
 
     def _valid_targets(self, effect: Effect, source: CardInstance) -> list[CardInstance]:
         owners = {
@@ -485,7 +564,7 @@ class Match:
             for owner in owners
             for card in self.zones[owner][effect.zone]
             if (card.is_creature or not effect.creatures_only)
-            and (effect.max_power is None or card.card.power <= effect.max_power)
+            and (effect.max_power is None or (card.is_creature and self.power(card) <= effect.max_power))
             and not (effect.others_only and card is source)
         ]
 
@@ -498,6 +577,7 @@ class Match:
 
     def _attack(self, attacker: CardInstance, target: AttackTarget, targets: list[CardInstance]) -> Flow:
         self._events.append(AttackDeclared(attacker.uid, target, _uids(targets)))
+        self._attacker = attacker
         self._engage([attacker])
         yield from self._trigger(attacker, Trigger.ATTACK)
 
@@ -506,6 +586,7 @@ class Match:
             blocker = yield from self._ask_for_blocker(attacker, target, targets)
             if blocker:
                 self._events.append(Blocked(attacker.uid, blocker.uid))
+                self._blocker = blocker
                 self._engage([blocker])
                 self._battle(attacker, blocker)
             elif target is AttackTarget.CREATURE:
@@ -516,16 +597,27 @@ class Match:
                 self._finish(attacker.owner, EndReason.ATTACK)
                 return
 
-        if attacker.has(Ability.RETURNS_AFTER_ATTACK) and attacker.zone is Zone.BATTLE:
+        if Ability.REBOUND in self.abilities(attacker) and attacker.zone is Zone.BATTLE:
             self._move(attacker, Zone.HAND)
+        self._attacker = self._blocker = None
 
     def _ask_for_blocker(
         self, attacker: CardInstance, target: AttackTarget, targets: list[CardInstance]
     ) -> Generator[Decision, list[CardInstance], CardInstance | None]:
-        if attacker.has(Ability.UNBLOCKABLE):
+        if Ability.UNBLOCKABLE in self.abilities(attacker):
             return None
         defender = 1 - attacker.owner
-        blockers = [c for c in self.zones[defender][Zone.BATTLE] if c.has(Ability.DEFENDER) and not c.engaged]
+        attacked = targets[0] if target is AttackTarget.CREATURE else None
+        blockers = [
+            card
+            for card in self.zones[defender][Zone.BATTLE]
+            if Ability.DEFENDER in self.abilities(card)
+            and not card.engaged
+            and not any(modifier.prevents_blocking for modifier in card.modifiers)
+            # before Fortify, as it isn't blocking yet
+            and self.power(card) > attacker.card.guardbreaker
+            and card is not attacked
+        ]
         if not blockers:
             return None
         chosen = yield Decision(
@@ -535,19 +627,18 @@ class Match:
         return chosen[0] if chosen else None
 
     def _battle(self, attacker: CardInstance, defender: CardInstance) -> None:
-        attacker_power = attacker.card.power + attacker.card.attack_bonus
-        defender_power = defender.card.power
+        attacker_power, defender_power = self.power(attacker), self.power(defender)
         self._events.append(BattleFought(attacker.uid, defender.uid, attacker_power, defender_power))
         self._progress_this_turn = True
 
-        both = attacker.has(Ability.DESTROYS_BOTH_IN_BATTLE) or defender.has(Ability.DESTROYS_BOTH_IN_BATTLE)
+        both = Ability.BANE in self.abilities(attacker) or Ability.BANE in self.abilities(defender)
         if both or attacker_power >= defender_power:
             self._destroy(defender)
         if both or defender_power >= attacker_power:
             self._destroy(attacker)
 
     def _break_safeguards(self, attacker: CardInstance, safeguards: list[CardInstance]) -> Flow:
-        if attacker.has(Ability.CRUSHES_SAFEGUARDS):
+        if Ability.CRUSH in self.abilities(attacker):
             for safeguard in safeguards:
                 self._move(safeguard, Zone.GRAVEYARD)
             return
@@ -561,7 +652,7 @@ class Match:
 
         for safeguard in safeguards:
             # asked for every card, so that the attacker can't tell which ones have Safeguard Active
-            options = (safeguard.uid,) if safeguard.has(Ability.SAFEGUARD_ACTIVE) else ()
+            options = (safeguard.uid,) if Ability.SAFEGUARD_ACTIVE in safeguard.card.abilities else ()
             play = yield Decision(
                 owner, DecisionKind.REVEAL_SAFEGUARD, options, 0, len(options), safeguard.uid,
                 revealed_card=safeguard.card.id,

@@ -3,6 +3,7 @@
 from clash.cards.model import (
     Ability,
     Action,
+    Aura,
     Card,
     CardType,
     Effect,
@@ -16,6 +17,7 @@ from clash.cards.model import (
 __all__ = [
     "Ability",
     "Action",
+    "Aura",
     "Card",
     "CardType",
     "Effect",

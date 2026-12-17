@@ -1,0 +1,255 @@
+"""Power, keywords and costs as they are now: printed, changed by auras, by effects until end of turn, and in battle."""
+
+import pytest
+from table import ME, OPPONENT, Table, card, engaged, sick
+
+from clash.cards import Ability, Zone
+from clash.rules import BattleFought, DecisionKind, Phase
+
+GOLEM = card("Golem", power=2000)
+FIRE_IMP = card("Fire Imp", power=1000)
+WATER_IMP = card("Water Imp", element="Water", power=1000)
+FIRE_LORD = card("Fire Lord", power=6000, auras=[{"power": 1000, "element": "Fire", "others_only": True}])
+CIRCUIT_DRONE = card("Circuit Drone", power=1000, abilities=["circuit"])
+# "Circuit: your Circuit creatures have Defender and +1000 power"
+CIRCUIT_RELAY = card(
+    "Circuit Relay", power=2000, abilities=["circuit"],
+    auras=[{"power": 1000, "abilities": ["defender"], "circuit_only": True}],
+)
+RAGER = card("Rager", power=2000, bloodthirst=1000)
+HORN_CALLER = card("Horn Caller", power=1000, auras=[{"bloodthirst": 500}])
+WALL = card("Wall", power=1500, abilities=["defender"], fortify=1500)
+SMALL_WALL = card("Small Wall", power=3000, abilities=["defender"])
+BIG_WALL = card("Big Wall", power=3500, abilities=["defender"])
+BREAKER = card("Breaker", power=5000, guardbreaker=3000)
+HUNTER = card("Hunter", power=4500, abilities=["hunter"])
+RUSH_GIVER = card("Rush Giver", power=1000, auras=[{"abilities": ["rush"]}])
+THINKER = card("Thinker", element="Water", power=2000, auras=[{"cost": -1}])
+SPARK = card("Spark", power=None, cost=3)
+WATER_SPELL = card("Water Spell", element="Water", power=None, cost=1)
+PULSE = card(
+    "Pulse", power=None, cost=2,
+    effects=[{"trigger": "play", "action": "modify_power", "count": "all", "side": "own", "zone": "battle", "amount": 1500}],
+)
+STOKER = card(
+    "Stoker", power=1000,
+    effects=[{"trigger": "attack", "action": "modify_power", "count": 1, "itself": True, "amount": 1500}],
+)
+FREEZE = card(
+    "Freeze", power=None, cost=2,
+    effects=[{"trigger": "play", "action": "prevent_blocking", "count": 1, "side": "opponent", "zone": "battle"}],
+)
+
+
+def power(table, player, name):
+    return table.match.power(table.find(player, name, "battle"))
+
+
+def battle_powers(events):
+    fought = next(event for event in events if isinstance(event, BattleFought))
+    return fought.attacker_power, fought.defender_power
+
+
+# auras
+
+
+def test_power_is_printed_while_nothing_changes_it():
+    table = Table(mine={"battle": [GOLEM]})
+
+    assert power(table, ME, "Golem") == 2000
+
+
+def test_aura_raises_the_power_of_its_owners_creatures_that_it_names():
+    table = Table(mine={"battle": [FIRE_LORD, FIRE_IMP, WATER_IMP]}, theirs={"battle": [FIRE_IMP]})
+
+    assert power(table, ME, "Fire Imp") == 2000
+    assert power(table, ME, "Fire Lord") == 6000
+    assert power(table, ME, "Water Imp") == 1000
+    assert power(table, OPPONENT, "Fire Imp") == 1000
+
+
+def test_auras_add_up_and_end_when_their_card_leaves():
+    table = Table(mine={"battle": [FIRE_LORD, FIRE_LORD, FIRE_IMP]})
+    assert power(table, ME, "Fire Imp") == 3000
+
+    table.match.zones[ME][Zone.BATTLE].pop(0)
+
+    assert power(table, ME, "Fire Imp") == 2000
+
+
+def test_circuit_aura_works_only_beside_another_circuit_creature_and_includes_its_source():
+    alone = Table(mine={"battle": [CIRCUIT_RELAY, GOLEM]})
+    linked = Table(mine={"battle": [CIRCUIT_RELAY, CIRCUIT_DRONE, GOLEM]})
+
+    assert power(alone, ME, "Circuit Relay") == 2000
+    assert Ability.DEFENDER not in alone.match.abilities(alone.find(ME, "Circuit Relay"))
+    assert power(linked, ME, "Circuit Relay") == 3000
+    assert power(linked, ME, "Circuit Drone") == 2000
+    assert Ability.DEFENDER in linked.match.abilities(linked.find(ME, "Circuit Drone"))
+    assert power(linked, ME, "Golem") == 2000
+
+
+def test_creature_given_defender_by_an_aura_can_block():
+    table = Table(Phase.ATTACK, {"battle": [GOLEM]}, {"battle": [CIRCUIT_RELAY, CIRCUIT_DRONE]})
+
+    table.attack_safeguards("Golem", 1)
+
+    assert table.match.decision.kind is DecisionKind.BLOCK
+    assert table.option_names() == ["Circuit Drone", "Circuit Relay"]
+
+
+def test_bloodthirst_counts_only_while_attacking_and_adds_up_with_granted_bloodthirst():
+    table = Table(Phase.ATTACK, {"battle": [RAGER, HORN_CALLER]}, {"battle": [engaged(card("Target", power=3500))]})
+    assert power(table, ME, "Rager") == 2000
+
+    events = table.attack_creature("Rager", "Target")
+
+    assert battle_powers(events) == (3500, 3500)
+    assert table.names(ME, "graveyard") == ["Rager"]
+
+
+# effects until end of turn
+
+
+def test_power_given_until_end_of_turn_reaches_only_the_creatures_present_and_ends_with_the_turn():
+    table = Table(mine={"hand": [PULSE, FIRE_IMP], "battle": [GOLEM], "mana": ["Zrul"] * 4})
+    table.play("Pulse")
+    table.play("Fire Imp")
+    assert power(table, ME, "Golem") == 3500
+    assert power(table, ME, "Fire Imp") == 1000
+
+    table.match.next_phase(ME)
+    table.match.end_turn(ME)
+
+    assert power(table, ME, "Golem") == 2000
+
+
+def test_creature_that_leaves_loses_what_it_was_given_until_end_of_turn():
+    table = Table(mine={"hand": [PULSE, "Glynrid"], "battle": [GOLEM], "mana": ["Zrul"] * 4 + ["June"] * 4})
+    table.play("Pulse")
+    table.play("Glynrid")
+    table.choose(table.mine("Golem"))
+
+    table.play("Golem")
+
+    assert power(table, ME, "Golem") == 2000
+
+
+def test_attack_trigger_can_raise_the_attackers_own_power_for_the_battle():
+    table = Table(Phase.ATTACK, {"battle": [STOKER]}, {"battle": [engaged(GOLEM)]})
+
+    events = table.attack_creature("Stoker", "Golem")
+
+    assert battle_powers(events) == (2500, 2000)
+    assert table.names(OPPONENT, "graveyard") == ["Golem"]
+
+
+def test_creature_that_was_prevented_from_blocking_cant_block_until_end_of_turn():
+    table = Table(mine={"hand": [FREEZE], "battle": [GOLEM]}, theirs={"battle": [SMALL_WALL, BIG_WALL]})
+    table.play("Freeze")
+    table.choose(table.theirs("Big Wall"))
+    table.match.next_phase(ME)
+
+    table.attack_safeguards("Golem", 1)
+
+    assert table.option_names() == ["Small Wall"]
+
+
+# keywords in battle
+
+
+def test_fortify_counts_while_blocking():
+    table = Table(Phase.ATTACK, {"battle": [card("Raider", power=2500)]}, {"battle": [WALL]})
+    table.attack_safeguards("Raider", 1)
+
+    events = table.choose(table.theirs("Wall"))
+
+    assert battle_powers(events) == (2500, 3000)
+    assert table.names(ME, "graveyard") == ["Raider"]
+    assert power(table, OPPONENT, "Wall") == 1500
+
+
+def test_guardbreaker_keeps_creatures_with_that_power_or_less_from_blocking_before_fortify():
+    table = Table(Phase.ATTACK, {"battle": [BREAKER]}, {"battle": [SMALL_WALL, BIG_WALL, card("Thick Wall", power=2000, abilities=["defender"], fortify=2000)]})
+
+    table.attack_safeguards("Breaker", 1)
+
+    assert table.option_names() == ["Big Wall"]
+
+
+def test_hunter_attacks_ready_creatures_with_lower_power_only():
+    weaker, equal = card("Weaker", power=4000), card("Equal", power=4500)
+    table = Table(Phase.ATTACK, {"battle": [HUNTER, GOLEM]}, {"battle": [weaker, equal, engaged(card("Giant", power=9000))]})
+
+    attacks = {attack.attacker: attack for attack in table.match.actions(ME).attacks}
+
+    hunted = {table.theirs("Weaker"), table.theirs("Giant")}
+    assert set(attacks[table.mine("Hunter")].creatures) == hunted
+    assert set(attacks[table.mine("Golem")].creatures) == {table.theirs("Giant")}
+
+
+def test_creature_attacked_by_a_hunter_cant_block_its_own_attack():
+    prey = card("Prey", power=3000, abilities=["defender"])
+    table = Table(Phase.ATTACK, {"battle": [HUNTER]}, {"battle": [prey, SMALL_WALL]})
+
+    table.attack_creature("Hunter", "Prey")
+
+    assert table.option_names() == ["Small Wall"]
+
+
+def test_double_breaker_breaks_two_safeguards():
+    table = Table(Phase.ATTACK, {"battle": [card("Smasher", power=5000, abilities=["double_breaker"])]})
+
+    (attack,) = table.match.actions(ME).attacks
+
+    assert attack.safeguards == 2
+
+
+def test_rush_given_by_an_aura_allows_attacking_only_while_it_is_given():
+    table = Table(Phase.ATTACK, {"battle": [RUSH_GIVER, sick(GOLEM)]})
+    golem = table.find(ME, "Golem")
+    assert golem.uid in [attack.attacker for attack in table.match.actions(ME).attacks]
+
+    table.match.zones[ME][Zone.BATTLE].remove(table.find(ME, "Rush Giver"))
+
+    assert golem.uid not in [attack.attacker for attack in table.match.actions(ME).attacks]
+
+
+# costs
+
+
+def test_spells_cost_less_while_an_aura_lowers_their_cost_but_never_less_than_1():
+    table = Table(mine={"battle": [THINKER], "hand": [SPARK, WATER_SPELL, GOLEM]})
+
+    assert table.match.cost(table.find(ME, "Spark", "hand")) == 2
+    assert table.match.cost(table.find(ME, "Water Spell", "hand")) == 1
+    assert table.match.cost(table.find(ME, "Golem", "hand")) == 1
+
+
+def test_cost_reductions_add_up():
+    table = Table(mine={"battle": [THINKER, THINKER], "hand": [SPARK]})
+
+    assert table.match.cost(table.find(ME, "Spark", "hand")) == 1
+
+
+def test_lowered_cost_is_what_is_paid_and_still_needs_mana_of_the_spells_element():
+    table = Table(mine={"battle": [THINKER], "hand": [SPARK], "mana": ["Zrul", "Zrul", "Volta"]})
+    spark = table.find(ME, "Spark", "hand")
+    assert spark.uid in table.match.actions(ME).play
+
+    table.match.play_card(ME, spark.uid, table.payment("Spark"))
+
+    assert sum(mana.engaged for mana in table.match.zones[ME][Zone.MANA]) == 2
+
+
+def test_cheaper_spell_still_needs_mana_of_its_element():
+    table = Table(mine={"battle": [THINKER, THINKER], "hand": [SPARK], "mana": ["Volta"]})
+
+    assert table.match.actions(ME).play == ()
+
+
+@pytest.mark.parametrize("cost", [-1, -3])
+def test_cost_auras_leave_creatures_alone(cost):
+    table = Table(mine={"battle": [card("Discounter", power=1000, auras=[{"cost": cost}])], "hand": [card("Ogre", cost=4)]})
+
+    assert table.match.cost(table.find(ME, "Ogre", "hand")) == 4

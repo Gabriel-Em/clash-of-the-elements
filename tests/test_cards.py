@@ -5,6 +5,7 @@ import pytest
 from clash.cards import (
     Ability,
     Action,
+    Aura,
     CardType,
     Effect,
     Element,
@@ -74,15 +75,15 @@ def test_cards_name_their_entries_in_the_card_list():
 
 def test_abilities():
     expected = {
-        "Flux": {Ability.RETURNS_AFTER_ATTACK},
+        "Flux": {Ability.REBOUND},
         "Decadence of Life": {Ability.SAFEGUARD_ACTIVE},
-        "Jugguro, The Protector": {Ability.DEFENDER, Ability.ONLY_ATTACKS_CREATURES},
-        "Siorvys, Protector of the Forest": {Ability.DEFENDER},
-        "Araneidae": {Ability.DESTROYS_BOTH_IN_BATTLE},
-        "Rockoz": {Ability.DEFENDER},
-        "Eliondrox": {Ability.CRUSHES_SAFEGUARDS},
+        "Jugguro, The Protector": {Ability.DEFENDER, Ability.WARDEN},
+        "Siorvys, Protector of the Forest": {Ability.DEFENDER, Ability.DOUBLE_BREAKER},
+        "Araneidae": {Ability.BANE},
+        "Rockoz": {Ability.DEFENDER, Ability.DOUBLE_BREAKER},
+        "Eliondrox": {Ability.CRUSH, Ability.DOUBLE_BREAKER},
         "Hulor": {Ability.DEFENDER, Ability.CANNOT_ATTACK},
-        "Zrul": {Ability.ATTACKS_WHEN_SUMMONED},
+        "Zrul": {Ability.RUSH},
         "Glynrid": {Ability.DEFENDER},
         "Orkallion": {Ability.UNBLOCKABLE},
     }
@@ -90,15 +91,12 @@ def test_abilities():
     assert {card.name: set(card.abilities) for card in CARDS.values() if card.abilities} == expected
 
 
-def test_only_qroax_has_an_attack_bonus():
-    assert {card.name: card.attack_bonus for card in CARDS.values() if card.attack_bonus} == {"Qroax": 1000}
+def test_only_qroax_has_bloodthirst():
+    assert {card.name: card.bloodthirst for card in CARDS.values() if card.bloodthirst} == {"Qroax": 1000}
 
 
-def test_number_of_safeguards_broken_by_one_attack():
-    breakers = {"Siorvys, Protector of the Forest", "Rockoz", "Eliondrox"}
-
-    for card in CARDS.values():
-        assert card.safeguards_broken == (2 if card.name in breakers else 1), card.name
+def test_no_card_of_the_collection_has_fortify_guardbreaker_or_an_aura_yet():
+    assert not [card.name for card in CARDS.values() if card.fortify or card.guardbreaker or card.auras]
 
 
 def destroy(trigger, side, count, max_power=None, others_only=False):
@@ -166,6 +164,7 @@ CREATURE = {
 }
 SPELL = {"id": 2, "slug": "fire_spark", "name": "Spark", "type": "spell", "element": "Fire", "cost": 1, "text": ""}
 MOVE = {"trigger": "play", "action": "move", "count": 1, "side": "own", "zone": "mana", "destination": "hand"}
+POWER = {"trigger": "attack", "action": "modify_power", "count": 1, "itself": True, "amount": 1500}
 
 
 def load_from(tmp_path, *entries):
@@ -180,7 +179,7 @@ def test_optional_fields_have_defaults(tmp_path):
     assert cards[1].type is CardType.CREATURE
     assert cards[1].element is Element.EARTH
     assert (cards[1].abilities, cards[1].effects) == (frozenset(), ())
-    assert (cards[1].attack_bonus, cards[1].safeguards_broken) == (0, 1)
+    assert (cards[1].bloodthirst, cards[1].fortify, cards[1].guardbreaker, cards[1].auras) == (0, 0, 0, ())
     assert (cards[2].power, cards[2].race) == (None, None)
 
 
@@ -207,6 +206,15 @@ def test_optional_fields_have_defaults(tmp_path):
         [CREATURE | {"effects": [MOVE | {"side": None}]}],
         [CREATURE | {"effects": [MOVE | {"action": "destroy"}]}],
         [CREATURE | {"effects": [{"trigger": "play", "action": "draw", "count": "all"}]}],
+        [CREATURE | {"bloodthirst": -500}],
+        [CREATURE | {"effects": [POWER | {"amount": 0}]}],
+        [CREATURE | {"effects": [MOVE | {"amount": 1000}]}],
+        [CREATURE | {"effects": [POWER | {"side": "own", "zone": "battle"}]}],
+        [CREATURE | {"effects": [POWER | {"count": 2}]}],
+        [CREATURE | {"auras": [{}]}],
+        [CREATURE | {"auras": [{"power": 1000, "cost": -1}]}],
+        [CREATURE | {"auras": [{"abilities": ["flying"]}]}],
+        [CREATURE | {"auras": [{"power": 1000, "element": "Wood"}]}],
     ],
 )
 def test_malformed_card_data_is_rejected(tmp_path, entries):
@@ -218,3 +226,20 @@ def test_well_formed_effect_is_accepted(tmp_path):
     cards = load_from(tmp_path, CREATURE | {"effects": [MOVE]})
 
     assert cards[1].effects == (move(Side.OWN, Zone.MANA, Zone.HAND, 1, creatures_only=False),)
+
+
+def test_auras_and_keywords_with_amounts_are_read(tmp_path):
+    aura = {"power": 1000, "abilities": ["defender"], "element": "Fire", "circuit_only": True}
+    cards = load_from(tmp_path, CREATURE | {"fortify": 1500, "guardbreaker": 3000, "auras": [aura, {"cost": -1}]})
+
+    assert (cards[1].fortify, cards[1].guardbreaker) == (1500, 3000)
+    assert cards[1].auras == (
+        Aura(power=1000, abilities=frozenset({Ability.DEFENDER}), element=Element.FIRE, circuit_only=True),
+        Aura(cost=-1),
+    )
+
+
+def test_effect_on_the_card_itself_is_read(tmp_path):
+    cards = load_from(tmp_path, CREATURE | {"effects": [POWER]})
+
+    assert cards[1].effects == (Effect(Trigger.ATTACK, Action.MODIFY_POWER, count=1, itself=True, amount=1500),)

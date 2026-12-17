@@ -13,6 +13,7 @@ class CardView:
     # id in the card collection, None for a face-down card
     card: int | None
     engaged: bool
+    # can't attack yet
     summoning_sick: bool
     mana_on_destroy: bool
     safeguard_number: int | None
@@ -63,7 +64,7 @@ def _side(match: Match, owner: int, own: bool) -> SideView:
     zones = match.zones[owner]
 
     def show(zone: Zone) -> tuple[CardView, ...]:
-        return tuple(_card(instance, zone in visible) for instance in zones[zone])
+        return tuple(_card(match, instance, zone in visible) for instance in zones[zone])
 
     return SideView(
         deck_count=len(zones[Zone.DECK]),
@@ -76,12 +77,12 @@ def _side(match: Match, owner: int, own: bool) -> SideView:
     )
 
 
-def _card(instance: CardInstance, visible: bool) -> CardView:
+def _card(match: Match, instance: CardInstance, visible: bool) -> CardView:
     return CardView(
         uid=instance.uid,
         card=instance.card.id if visible else None,
         engaged=instance.engaged,
-        summoning_sick=instance.summoning_sick,
+        summoning_sick=match.is_sick(instance),
         mana_on_destroy=instance.mana_on_destroy,
         safeguard_number=instance.safeguard_number,
     )

@@ -1,8 +1,10 @@
 """Sets up a match in the middle of play, with cards given by name, and plays it by card name."""
 
+import itertools
 import random
 
-from clash.cards import Zone, load_cards
+from clash.cards import Card, Zone, load_cards
+from clash.cards.model import _parse_card
 from clash.rules import CardInstance, Match, Phase
 
 CARDS = load_cards()
@@ -15,12 +17,26 @@ PLENTY_OF_MANA = ["Volta", "Volta", "Terrane", "Terrane", "Ejzif", "Ejzif", "Zru
 ME, OPPONENT = 0, 1
 
 
-def engaged(name):
-    return name, {"engaged": True}
+_test_card_ids = itertools.count(1000)
 
 
-def sick(name):
-    return name, {"summoning_sick": True}
+def card(name, element="Fire", cost=1, power=1000, **entry):
+    """A card that isn't in the collection, written as in cards.json. Without a power it is a spell."""
+    kind = {"type": "creature", "power": power, "race": "Giant"} if power else {"type": "spell"}
+    slug = f"{element.lower()}_{name.lower().replace(' ', '_').replace('-', '_')}"
+    return _parse_card(
+        {"id": next(_test_card_ids), "slug": slug, "name": name, "element": element, "cost": cost, "text": ""}
+        | kind
+        | entry
+    )
+
+
+def engaged(entry):
+    return entry, {"engaged": True}
+
+
+def sick(entry):
+    return entry, {"summoning_sick": True}
 
 
 class Table:
@@ -42,10 +58,12 @@ class Table:
             ]
 
     def _instance(self, player, zone, entry, number):
-        name, flags = entry if isinstance(entry, tuple) else (entry, {})
+        """An entry is a card or its name, alone or with flags of the instance."""
+        printed, flags = entry if isinstance(entry, tuple) else (entry, {})
+        printed = printed if isinstance(printed, Card) else BY_NAME[printed]
         self._next_uid += 1
         number = number if zone is Zone.SAFEGUARDS else None
-        return CardInstance(self._next_uid, BY_NAME[name], player, zone, safeguard_number=number, **flags)
+        return CardInstance(self._next_uid, printed, player, zone, safeguard_number=number, **flags)
 
     def names(self, player, zone):
         return [instance.card.name for instance in self.match.zones[player][zone]]
@@ -65,10 +83,10 @@ class Table:
         return self.find(OPPONENT, name, zone).uid
 
     def payment(self, name):
-        card = BY_NAME[name]
+        instance = self.find(ME, name, "hand")
         ready = [mana for mana in self.match.zones[ME][Zone.MANA] if not mana.engaged]
-        ready.sort(key=lambda mana: mana.card.element != card.element)
-        return [mana.uid for mana in ready[: card.cost]]
+        ready.sort(key=lambda mana: mana.card.element != instance.card.element)
+        return [mana.uid for mana in ready[: self.match.cost(instance)]]
 
     def play(self, name):
         return self.match.play_card(ME, self.mine(name, "hand"), self.payment(name))

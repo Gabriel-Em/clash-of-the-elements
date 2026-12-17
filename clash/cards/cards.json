@@ -52,7 +52,7 @@
     "power": 4000,
     "race": "Alien",
     "text": "Whenever this creature attacks, return it to your hand after the attack.",
-    "abilities": ["returns_after_attack"]
+    "abilities": ["rebound"]
   },
   {
     "id": 5,
@@ -91,7 +91,7 @@
     "power": 7000,
     "race": "Royal Beast",
     "text": "[Defender] (whenever an opponent's creature attacks, you can choose this creature to become the target of the attacker instead). This creature can't attack Summoners or Safeguards.",
-    "abilities": ["defender", "only_attacks_creatures"]
+    "abilities": ["defender", "warden"]
   },
   {
     "id": 8,
@@ -117,8 +117,7 @@
     "power": 5500,
     "race": "Ancient Dragon",
     "text": "[Defender] (whenever an opponent's creature attacks, you can choose this creature to become the target of the attacker instead). This creature can break 2 Safeguards at once.",
-    "abilities": ["defender"],
-    "safeguards_broken": 2
+    "abilities": ["defender", "double_breaker"]
   },
   {
     "id": 10,
@@ -144,7 +143,7 @@
     "power": 1000,
     "race": "Spider",
     "text": "Whenever this creature attacks or is attacked by another creature, both creatures are sent to their graveyards.",
-    "abilities": ["destroys_both_in_battle"]
+    "abilities": ["bane"]
   },
   {
     "id": 12,
@@ -196,8 +195,7 @@
     "power": 6000,
     "race": "Gargoyle",
     "text": "[Defender] (whenever an opponent's creature attacks, you can choose this creature to become the target of the attacker instead). This creature can break 2 safeguards at once.",
-    "abilities": ["defender"],
-    "safeguards_broken": 2
+    "abilities": ["defender", "double_breaker"]
   },
   {
     "id": 16,
@@ -221,8 +219,7 @@
     "power": 8000,
     "race": "Dragon",
     "text": "Whenever this creature breaks a Safeguard its destination becomes your opponent's graveyard instead of his hand. This creature can break 2 Safeguards at once.",
-    "abilities": ["crushes_safeguards"],
-    "safeguards_broken": 2
+    "abilities": ["crush", "double_breaker"]
   },
   {
     "id": 18,
@@ -260,7 +257,7 @@
     "power": 2000,
     "race": "Lizard",
     "text": "[Bloodthirst] (whenever this creature attacks, its power is increased to 3000).",
-    "attack_bonus": 1000
+    "bloodthirst": 1000
   },
   {
     "id": 21,
@@ -272,7 +269,7 @@
     "power": 3000,
     "race": "Lizard",
     "text": "This creature can attack during the same turn it was summoned.",
-    "abilities": ["attacks_when_summoned"]
+    "abilities": ["rush"]
   },
   {
     "id": 22,
