@@ -188,4 +188,4 @@ def test_version_changes_with_the_messages_and_the_cards():
     current = PROTOCOL_VERSION, hashlib.sha256(described.encode()).hexdigest()[:16]
 
     # if this fails, increase PROTOCOL_VERSION, then put both values here
-    assert current == (4, "fdb3277edc973246")
+    assert current == (5, "2e92bce1eeffb08d")

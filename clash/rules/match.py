@@ -715,8 +715,7 @@ class Match:
         elif targets and effect.count is not None and not effect.itself:
             amount = min(effect.count, len(targets))
             kind = DecisionKind.LOOK if effect.action is Action.LOOK else DecisionKind.CHOOSE_CARDS
-            minimum = 0 if effect.up_to else amount
-            targets = yield Decision(source.owner, kind, _uids(targets), minimum, amount, source.uid, effect)
+            targets = yield Decision(source.owner, kind, _uids(targets), amount, amount, source.uid, effect)
         if not targets:
             return
 

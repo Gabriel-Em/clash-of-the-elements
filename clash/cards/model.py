@@ -142,8 +142,6 @@ class Effect:
     itself: bool = False
     # chosen by chance instead of by a player
     at_random: bool = False
-    # the player may choose fewer, also none
-    up_to: bool = False
     # by how much power changes
     amount: int = 0
     condition: Condition | None = None
@@ -178,8 +176,6 @@ class Effect:
             raise ValueError("cards in a deck can only be moved, from the top, or searched for")
         if self.at_random and (self.action is not Action.MOVE or self.zone is not Zone.HAND):
             raise ValueError("only cards in a hand are chosen at random")
-        if self.up_to and self.count is None:
-            raise ValueError("an effect with up to needs a count")
         if (self.condition is Condition.MANA) != bool(self.minimum_mana):
             raise ValueError("a mana condition needs a number of mana, and other effects cannot have one")
 

@@ -394,13 +394,13 @@ def test_ejzif_brings_back_zrul_which_can_attack_at_once():
     table.attack_safeguards("Zrul", 1)
 
 
-def test_lydia_returns_up_to_two_creatures():
+def test_lydia_has_to_return_two_creatures_when_there_are_as_many():
     table = board("Lydia Von Stein", graveyard=["Flux", "Tsunami", "Zrul", "June"])
     table.play("Lydia Von Stein")
     flux, zrul = table.mine("Flux"), table.mine("Zrul", "graveyard")
 
-    assert (table.match.decision.minimum, table.match.decision.maximum) == (0, 2)
-    for wrong in ([flux, flux], [flux, table.mine("Tsunami")], [flux, zrul, table.mine("June")]):
+    assert (table.match.decision.minimum, table.match.decision.maximum) == (2, 2)
+    for wrong in ([], [flux], [flux, flux], [flux, table.mine("Tsunami")], [flux, zrul, table.mine("June")]):
         with pytest.raises(IllegalMove):
             table.choose(*wrong)
     table.choose(flux, zrul)
@@ -413,9 +413,22 @@ def test_lydia_returns_the_only_creature():
     table = board("Lydia Von Stein", graveyard=["Flux", "Tsunami"])
 
     table.play("Lydia Von Stein")
+    assert (table.match.decision.minimum, table.match.decision.maximum) == (1, 1)
+    with pytest.raises(IllegalMove):
+        table.choose()
     table.choose(table.mine("Flux"))
 
     assert table.names(ME, "hand") == ["Flux"]
+
+
+@pytest.mark.parametrize("graveyard", [[], ["Tsunami"]], ids=["empty", "only a spell"])
+def test_lydia_asks_for_nothing_without_a_creature_to_return(graveyard):
+    table = board("Lydia Von Stein", graveyard=graveyard)
+
+    table.play("Lydia Von Stein")
+
+    assert table.match.decision is None
+    assert table.match.actions(ME).next_phase
 
 
 def test_elemental_burn_power_limit_is_inclusive():
@@ -691,16 +704,6 @@ def test_engaged_creature_only():
     table.play("Stalker")
 
     assert table.option_names() == ["Flux"]
-
-
-def test_up_to_lets_the_player_choose_fewer_or_none():
-    gatherer = card("Gatherer", power=2000, effects=[{"trigger": "play", "action": "move", "count": 2, "side": "own", "zone": "graveyard", "destination": "hand", "card_type": "creature", "up_to": True}])
-    table = board(gatherer, graveyard=["Zrul", "Flux", "Hulor"])
-    table.play("Gatherer")
-
-    assert (table.match.decision.minimum, table.match.decision.maximum) == (0, 2)
-    table.choose()
-    assert table.names(ME, "graveyard") == ["Zrul", "Flux", "Hulor"]
 
 
 # the deck

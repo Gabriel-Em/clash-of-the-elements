@@ -33,9 +33,7 @@ def describe_effect(effect: Effect, count: int) -> str:
     nouns = {CardType.CREATURE: "creature", CardType.SPELL: "spell"}
     noun = "safeguard" if effect.zone is Zone.SAFEGUARDS else nouns.get(effect.card_type, "card")
     described = f"{effect.state} {noun}" if effect.state else noun
-    if effect.up_to:
-        amount = f"up to {count} {described}{'s' if count != 1 else ''}"
-    elif count == 1:
+    if count == 1:
         amount = f"{'an' if described[0] in 'aeiou' else 'a'} {described}"
     else:
         amount = f"{count} {described}s"

@@ -163,7 +163,7 @@ Each card's text describes exactly what it does.
 
 ### Choosing cards for an effect
 
-- If an effect asks for a card and a valid one exists, you **must** choose one, even if the text says "you can" or "you may". You can't do anything else in the match until you have.
+- If an effect asks for cards and valid ones exist, you **must** choose as many as it asks for, or all of them if there are fewer, even if the text says "up to", "you can" or "you may". You can't do anything else in the match until you have.
 - If no valid card exists, that effect is skipped. The card itself is still played.
 - An effect that says "creature" can only choose creatures, never spells.
 - A creature that another card puts into the battle zone counts as summoned, so its own effects happen too. For example, if Ejzif brings back Murriephan, you must return a card from your mana zone to your hand.

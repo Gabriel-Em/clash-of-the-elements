@@ -145,7 +145,7 @@ EFFECTS = {
     ],
     "Black Plague": [destroy(Trigger.PLAY, Side.OPPONENT, 1)],
     "Ejzif": [move(Side.OWN, Zone.GRAVEYARD, Zone.BATTLE, 1, creatures_only=True, max_cost=3)],
-    "Lydia Von Stein": [move(Side.OWN, Zone.GRAVEYARD, Zone.HAND, 2, creatures_only=True, up_to=True)],
+    "Lydia Von Stein": [move(Side.OWN, Zone.GRAVEYARD, Zone.HAND, 2, creatures_only=True)],
     "Rockoz": [move(Side.OWN, Zone.GRAVEYARD, Zone.BATTLE, 1, creatures_only=True, trigger=Trigger.DESTROYED, max_cost=5)],
     "Elemental Burn": [destroy(Trigger.PLAY, Side.OPPONENT, 1, max_power=5000)],
     "Gulgurd": [destroy(Trigger.PLAY, Side.BOTH, None, max_power=3000, others_only=True)],

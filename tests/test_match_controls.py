@@ -251,15 +251,15 @@ def test_choosing_a_card_for_an_effect_can_not_be_avoided():
     assert table.names(OPPONENT, "graveyard") == ["Volta"]
 
 
-def test_choosing_up_to_two_cards():
+def test_lydia_can_only_be_confirmed_with_two_creatures_when_there_are_as_many():
     player = Player(Table(mine={"hand": ["Lydia Von Stein"], "graveyard": ["Flux", "June", "Volta"]}))
     table = player.table
     table.play("Lydia Von Stein")
     player.look()
-    assert "Choose up to 2 creatures in your graveyard to return to your hand." in player.controls.prompt
+    assert "Choose 2 creatures in your graveyard to return to your hand." in player.controls.prompt
 
     player.click(table.mine("Flux"))
-    assert player.buttons() == {"Confirm": True}
+    assert player.buttons() == {"Confirm": False}
     player.click(table.mine("June", "graveyard"))
     player.press("Confirm")
 
@@ -428,8 +428,8 @@ E = Trigger.PLAY
          "Choose a safeguard of your opponent to put into their graveyard."),
         (Effect(E, Action.MOVE, count=1, side=Side.OWN, zone=Zone.GRAVEYARD, destination=Zone.BATTLE, card_type=CardType.CREATURE, max_cost=3), 1,
          "Choose a creature in your graveyard with cost 3 or less to move to your battle zone."),
-        (Effect(E, Action.MOVE, count=2, side=Side.OWN, zone=Zone.GRAVEYARD, destination=Zone.HAND, card_type=CardType.CREATURE, up_to=True), 2,
-         "Choose up to 2 creatures in your graveyard to return to your hand."),
+        (Effect(E, Action.MOVE, count=2, side=Side.OWN, zone=Zone.GRAVEYARD, destination=Zone.HAND, card_type=CardType.CREATURE), 2,
+         "Choose 2 creatures in your graveyard to return to your hand."),
     ],
 )
 def test_every_kind_of_choice_is_described(effect, count, text):
