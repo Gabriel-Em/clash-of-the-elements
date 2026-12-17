@@ -206,7 +206,9 @@ def _draw_card(
     if card.safeguard_number:
         # the number in the middle is covered where safeguards overlap, or turned face up
         if is_revealed or placed.crowded:
-            badge = placed.rect.left + 15, placed.rect.top + 15
+            # at the left, which still shows where they overlap. Face up, the cost is in the corner
+            down = placed.rect.centery if shown is not None else placed.rect.top + 15
+            badge = placed.rect.left + 15, down
             _draw_badge(painter, badge, str(card.safeguard_number), style.CYAN, 28)
     if controls.choice and controls.choice.ordered and card.uid in controls.selected:
         _draw_badge(painter, center, str(controls.selected.index(card.uid) + 1), style.GOLD, 58)

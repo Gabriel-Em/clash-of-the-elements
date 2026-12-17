@@ -11,11 +11,12 @@ from clash.client.cursors import Cursor
 from clash.client.layout import OPPONENT_ZONES, OWN_ZONES, SCREEN, spread
 from clash.client.hidden_notices import HiddenNotices, Notice
 from clash.client.match_controls import MatchControls
+from clash.client.match_events import apply_event
 from clash.client.match_panels import AVATARS, avatars_for
 from clash.client.painter import Painter
 from clash.client.screens.match import MatchScreen
 from clash.protocol import messages as m
-from clash.rules import Phase, view_for
+from clash.rules import LookedAt, Phase, view_for
 
 PROFILE = m.Profile("alice", "Alice", "alice@example.com", 0, 0)
 AREA = pygame.Rect(100, 50, 400, 100)
@@ -223,6 +224,49 @@ def test_raised_card_of_the_hand_lies_over_the_count_of_the_graveyard():
     board.draw(Painter(screen), MatchControls(CARDS, board.view, lambda request: None, lambda *question: None), card.view.uid)
 
     assert screen.drawn.index((rising.center, rising.size)) > screen.drawn.index((count.center, count.size))
+
+
+def numbers_drawn_on(board, view, safeguard):
+    """The badges with the number of this safeguard, relative to it. Those of its neighbors begin at other places."""
+    screen = DrawingOrder()
+    board.draw(Painter(screen), MatchControls(CARDS, view, lambda request: None, lambda *question: None), None)
+    badges = []
+    for center, size in screen.drawn:
+        if size == (28, 28) and center[0] == safeguard.rect.left + 15 and safeguard.rect.collidepoint(center):
+            badge = pygame.Rect((0, 0), size)
+            badge.center = center[0] - safeguard.rect.left, center[1] - safeguard.rect.top
+            badges.append(badge)
+    return badges
+
+
+# of a safeguard, which is 94 by 132: the cost, the element and the plate with the power
+PRINTED_CORNERS = [pygame.Rect(0, 0, 30, 30), pygame.Rect(64, 0, 30, 30), pygame.Rect(20, 112, 54, 20)]
+
+
+@pytest.mark.parametrize("count", [5, 12, 35])
+def test_number_of_a_revealed_safeguard_covers_nothing_that_is_printed_on_it(count):
+    table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"safeguards": ["Decadence of Life"] + ["Hulor"] * (count - 1)})
+    table.attack_safeguards("Zrul", 1)
+    view = view_for(table.match, OPPONENT)
+    board = Board(view)
+    revealed = next(placed for placed in board.cards if placed.view.uid == view.decision.source)
+
+    [badge] = numbers_drawn_on(board, view, revealed)
+
+    assert badge.collidelist(PRINTED_CORNERS) == -1
+
+
+def test_number_of_a_crowded_safeguard_that_was_looked_at_covers_nothing_that_is_printed_on_it():
+    table = Table(theirs={"safeguards": ["Decadence of Life"] + ["Hulor"] * 11})
+    uid = table.safeguards(1)[0]
+    looked_at = LookedAt(ME, (uid,), (BY_NAME["Decadence of Life"].id,))
+    view = apply_event(view_for(table.match, ME), looked_at)
+    board = Board(view)
+    known = next(placed for placed in board.cards if placed.view.uid == uid)
+
+    [badge] = numbers_drawn_on(board, view, known)
+
+    assert badge.collidelist(PRINTED_CORNERS) == -1
 
 
 @pytest.mark.parametrize(("count", "top"), [(0, (0, 0)), (1, (-3, -2)), (10, (-3, -2)), (11, (-6, -4)), (21, (-9, -6)), (40, (-9, -6))])
