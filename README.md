@@ -326,6 +326,14 @@ uv run pytest
 ```
 The tests don't open a window, so they also run on a machine without a screen.
 
+#### Judging the look
+
+The gallery shows every card of `docs/cards.md` at every size, and boards in every state. The arrow keys turn the pages:
+```
+uv run python -m tools.gallery
+```
+With `--save` and a folder, it saves the pages as images in three window sizes instead.
+
 #### Changing dependencies
 
 Dependencies are declared in `pyproject.toml`. After changing them, regenerate `requirements.txt`:
