@@ -26,6 +26,7 @@ from clash.rules.events import (
     DecisionKind,
     DecisionNeeded,
     EndReason,
+    EngagedByEffect,
     Event,
     GameOver,
     LookedAt,
@@ -653,7 +654,9 @@ class Match:
                     target.modifiers.append(Modifier(prevents_blocking=True))
                 self._events.append(BlockingPrevented(_uids(targets)))
             case Action.ENGAGE:
-                self._engage(targets)
+                for target in targets:
+                    target.engaged = True
+                self._events.append(EngagedByEffect(_uids(targets)))
             case Action.READY:
                 for target in targets:
                     target.engaged = False

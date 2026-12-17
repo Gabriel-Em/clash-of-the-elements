@@ -9,6 +9,7 @@ from pygame_gui.core import ObjectID, UIContainer
 from pygame_gui.elements import UIButton, UICheckBox, UILabel, UIPanel, UITextBox, UITextEntryLine, UIWindow
 
 from clash.cards import Card
+from clash.client import typesetting
 from clash.client.card_faces import ASPECT
 from clash.client.drawing import card_image, draw_panel
 from clash.client.look import GOLD, GREEN
@@ -115,6 +116,13 @@ def _to_html(line: ChatLine) -> str:
     return f'<font color="{GOLD}"><b>{html.escape(line.sender)}</b></font>: {html.escape(line.text)}<br>'
 
 
+def _rules_html(text: str) -> str:
+    """As printed on the card: keywords in bold, and their explanations left to the tooltips."""
+    spans = typesetting.without_reminders(typesetting.parse(text))
+    bold = typesetting.Style.KEYWORD
+    return "".join(f"<b>{html.escape(span.text)}</b>" if span.style is bold else html.escape(span.text) for span in spans)
+
+
 class CardPreview:
     """A large image of one card, and everything that is printed on it as text."""
 
@@ -147,7 +155,7 @@ class CardPreview:
         if card.race:
             lines.append(f"<b>Race:</b> {html.escape(card.race)}")
         self._text.clear()
-        lines += ["", html.escape(card.text)]
+        lines += ["", _rules_html(card.text)]
         if notes:
             lines += ["", *(f'<font color="{GREEN}">{html.escape(note)}</font>' for note in notes)]
         self._text.append_html_text("<br>".join(lines))

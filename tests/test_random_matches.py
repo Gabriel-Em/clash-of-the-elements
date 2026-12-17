@@ -15,11 +15,13 @@ from clash.rules import (
     CardsEngaged,
     CardsReadied,
     DecisionNeeded,
+    EngagedByEffect,
     GameOver,
     IllegalMove,
     ManaOnDestroyGranted,
     Match,
     PhaseChanged,
+    ReadiedByEffect,
     TurnStarted,
     view_for,
 )
@@ -94,8 +96,10 @@ class Spectator:
                     self.granted.discard(uid)
                 case CardsEngaged(uids=uids):
                     self.engaged.update(uids)
-                case CardsReadied(uids=uids):
+                case CardsReadied(uids=uids) | ReadiedByEffect(uids=uids):
                     self.engaged.difference_update(uids)
+                case EngagedByEffect(uids=uids):
+                    self.engaged.update(uids)
                 case ManaOnDestroyGranted(uids=uids):
                     self.granted.update(uids)
                 case TurnStarted(player=player, turn=turn):

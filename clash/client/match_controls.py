@@ -256,7 +256,7 @@ class MatchControls:
         match decision.kind:
             case DecisionKind.CHOOSE_CARDS:
                 source = self._card(decision.source)
-                prompt = f"{source.name}: {texts.describe_effect(decision.effect, decision.minimum)}"
+                prompt = f"{source.name}: {texts.describe_effect(decision.effect, decision.maximum)}"
                 confirm = "Confirm"
             case DecisionKind.BLOCK:
                 prompt = f"{self._describe_attack()} Choose a creature to block it with, or don't block."

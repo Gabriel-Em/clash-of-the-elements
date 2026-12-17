@@ -37,7 +37,7 @@ def test_filter_by_type_and_element():
 def test_filter_by_cost():
     assert names(cost=1) == ["Jollish"]
     assert names(cost=1, cost_comparison="<=") == ["Jollish"]
-    assert names(cost=7, cost_comparison=">=") == ["Baraq", "Siorvys, Protector of the Forest", "Rockoz", "Eliondrox"]
+    assert names(cost=7, cost_comparison=">=") == ["Baraq", "Siorvys, Forest Aegis", "Rockoz", "Eliondrox"]
     assert names(cost=8) == []
 
 
@@ -420,7 +420,10 @@ def test_card_under_the_mouse_is_shown_large(window):
     screen = window.app.screen
     pygame.mouse.set_pos(screen.card_rects()[4].center)
     window.frames()
-    assert window.shows("Whenever this creature attacks, return it to your hand after the attack.")
+    # as printed on the card: the keyword, without its marks or its explanation
+    assert window.shows("Rebound")
+    assert not window.shows("*")
+    assert not window.shows("After this creature attacks")
 
     pygame.mouse.set_pos(screen.contents.rect_of(CYCLONIUS).center)
     window.frames()

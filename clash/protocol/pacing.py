@@ -10,8 +10,10 @@ from clash.rules import (
     CardMoved,
     CardsEngaged,
     CardsReadied,
+    EngagedByEffect,
     Event,
     ManaOnDestroyGranted,
+    ReadiedByEffect,
     TurnStarted,
 )
 from clash.rules.match import STARTING_HAND, STARTING_SAFEGUARDS
@@ -47,7 +49,9 @@ def _seconds(event: Event) -> float:
             return MOVE_TIME
         case CardsEngaged(uids=uids) if len(uids) > 1:
             return len(uids) * PAY_TIME
-        case CardsEngaged(uids=uids) | CardsReadied(uids=uids):
+        case (
+            CardsEngaged(uids=uids) | CardsReadied(uids=uids) | EngagedByEffect(uids=uids) | ReadiedByEffect(uids=uids)
+        ):
             return ROTATE_TIME if uids else 0.0
         case AttackDeclared() | Blocked():
             return ATTACK_TIME

@@ -81,9 +81,9 @@ def test_creatures_that_return_together_move_together():
 
     steps = [step for step in steps_for(before, table.play("Tsunami"), CARDS) if isinstance(step, Glide)]
 
-    # paying with five mana, playing the card, one step for all three creatures, and the spell leaving
-    assert len(steps) == 8
-    assert len(steps[6]._moves) == 3
+    # paying with six mana, playing the card, one step for all three creatures, and the spell leaving
+    assert len(steps) == 9
+    assert len(steps[7]._moves) == 3
 
 
 def test_mana_is_engaged_one_card_after_the_other_from_left_to_right():

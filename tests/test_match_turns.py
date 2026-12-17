@@ -522,14 +522,28 @@ def test_target_is_random_and_valid_when_time_runs_out():
 
 
 def test_as_many_targets_as_needed_are_chosen_when_time_runs_out():
-    table = Table(mine={"hand": ["Lydia Von Stein"], "graveyard": ["Flux", "Tsunami", "June", "Zrul"]})
-    table.play("Lydia Von Stein")
+    collector = card(
+        "Collector", power=1000,
+        effects=[{"trigger": "play", "action": "move", "count": 2, "side": "own", "zone": "graveyard", "destination": "hand", "card_type": "creature"}],
+    )
+    table = Table(mine={"hand": [collector], "graveyard": ["Flux", "Tsunami", "June", "Zrul"]})
+    table.play("Collector")
 
     table.match.time_out(ME)
 
     returned = table.names(ME, "hand")
     assert len(set(returned)) == 2
     assert set(returned) <= {"Flux", "June", "Zrul"}
+
+
+def test_nothing_is_chosen_for_up_to_when_time_runs_out():
+    table = Table(mine={"hand": ["Lydia Von Stein"], "graveyard": ["Flux", "June"]})
+    table.play("Lydia Von Stein")
+
+    table.match.time_out(ME)
+
+    assert table.names(ME, "hand") == []
+    assert table.match.decision is None
 
 
 def test_only_the_player_who_is_to_act_can_run_out_of_time():

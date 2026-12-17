@@ -286,15 +286,15 @@ def test_choosing_for_an_effect_on_the_board():
 
 
 def test_blocking():
-    table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"battle": ["Hulor", "Rockoz"]})
+    table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"battle": ["Hulor", "Jugguro, The Protector"]})
     table.attack_safeguards("Zrul", 3)
     window = MatchWindow(table, OPPONENT)
     assert window.shows("Your opponent attacks your safeguard 3 with Zrul.")
 
-    window.click_card(table.theirs("Hulor"), table.theirs("Rockoz"))
+    window.click_card(table.theirs("Hulor"), table.theirs("Jugguro, The Protector"))
     window.click("Block")
 
-    assert window.sent == [m.Answer((table.theirs("Rockoz"),), 1)]
+    assert window.sent == [m.Answer((table.theirs("Jugguro, The Protector"),), 1)]
 
 
 def test_revealed_safeguard_is_shown_and_other_cards_can_still_be_looked_at():
@@ -510,8 +510,8 @@ def test_effects_of_creatures_that_come_back_are_chosen_one_after_the_other():
     window = MatchWindow(table)
 
     steps = (
-        ("graveyard", "Ejzif", "Choose a creature in your graveyard to move to your battle zone."),
-        ("graveyard", "Murriephan, The Puny", "Choose a creature in your graveyard to move to your battle zone."),
+        ("graveyard", "Ejzif", "Choose a creature in your graveyard with cost 3 or less to move to your battle zone."),
+        ("graveyard", "Murriephan, The Puny", "Choose a creature in your graveyard with cost 3 or less to move to your battle zone."),
         ("mana", "June", "Choose a card in your mana zone to return to your hand."),
     )
     for number, (zone, name, prompt) in enumerate(steps, start=1):

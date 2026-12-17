@@ -257,7 +257,8 @@ def test_unversioned_database_keeps_accounts_logins_and_decks(unversioned):
     assert rows("remembered_logins") == [(3, 7, "token-hash")]
     assert rows("decks") == [(4, 7, "My deck")]
     assert rows("deck_cards") == [(4, 9, 3)]
-    assert (9, "Siorvys, Protector of the Forest") in rows("cards")
+    # the names follow the card data
+    assert (9, "Siorvys, Forest Aegis") in rows("cards")
     assert db.execute("PRAGMA foreign_key_check").fetchall() == []
     db.close()
 

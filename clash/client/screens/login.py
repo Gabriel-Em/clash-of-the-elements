@@ -18,7 +18,7 @@ HIDDEN_PASSWORD = "\ue000" * 8
 # one card of every element, shown as a hand of cards
 SHOWN_CARDS = {
     Element.AIR: "Baraq",
-    Element.EARTH: "Siorvys, Protector of the Forest",
+    Element.EARTH: "Siorvys, Forest Aegis",
     Element.FIRE: "Eliondrox",
     Element.WATER: "June",
     Element.ETHER: "Rockoz",

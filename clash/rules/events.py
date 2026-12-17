@@ -148,6 +148,13 @@ class CardsReadied(Event):
 
 
 @dataclass(frozen=True)
+class EngagedByEffect(Event):
+    """All at once, unlike mana that pays for a card."""
+
+    uids: tuple[int, ...]
+
+
+@dataclass(frozen=True)
 class ReadiedByEffect(Event):
     uids: tuple[int, ...]
 

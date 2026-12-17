@@ -1,4 +1,6 @@
 import json
+import re
+from pathlib import Path
 
 import pytest
 
@@ -28,14 +30,14 @@ PRINTED = [
     (6, "Decadence of Life", "spell", "Earth", 5, None, None),
     (7, "Jugguro, The Protector", "creature", "Earth", 5, 7000, "Royal Beast"),
     (8, "Murriephan, The Puny", "creature", "Earth", 2, 3000, "Royal Beast"),
-    (9, "Siorvys, Protector of the Forest", "creature", "Earth", 7, 5500, "Ancient Dragon"),
+    (9, "Siorvys, Forest Aegis", "creature", "Earth", 7, 6000, "Ancient Dragon"),
     (10, "Terrane", "creature", "Earth", 5, 3000, "Elemental"),
     (11, "Araneidae", "creature", "Ether", 3, 1000, "Spider"),
     (12, "Black Plague", "spell", "Ether", 5, None, None),
     (13, "Ejzif", "creature", "Ether", 3, 500, "Wizard"),
     (14, "Lydia Von Stein", "creature", "Ether", 4, 2000, "Witch"),
     (15, "Rockoz", "creature", "Ether", 7, 6000, "Gargoyle"),
-    (16, "Elemental Burn", "spell", "Fire", 5, None, None),
+    (16, "Elemental Burn", "spell", "Fire", 4, None, None),
     (17, "Eliondrox", "creature", "Fire", 9, 8000, "Dragon"),
     (18, "Gulgurd", "creature", "Fire", 6, 4000, "Hell Guard"),
     (19, "Hulor", "creature", "Fire", 2, 3000, "Giant"),
@@ -45,7 +47,7 @@ PRINTED = [
     (23, "Jollish", "creature", "Water", 1, 1000, "Alien"),
     (24, "June", "creature", "Water", 5, 3000, "Elemental"),
     (25, "Orkallion", "creature", "Water", 4, 3000, "Fish"),
-    (26, "Tsunami", "spell", "Water", 5, None, None),
+    (26, "Tsunami", "spell", "Water", 6, None, None),
 ]
 
 
@@ -70,7 +72,7 @@ def test_cards_name_their_entries_in_the_card_list():
     assert len(set(slugs.values())) == 26
     assert slugs["Zrul"] == "fire_zrul"
     assert slugs["Murriephan, The Puny"] == "earth_murriephan_the_puny"
-    assert slugs["Siorvys, Protector of the Forest"] == "earth_siorvys_forest_aegis"
+    assert slugs["Siorvys, Forest Aegis"] == "earth_siorvys_forest_aegis"
 
 
 def test_abilities():
@@ -78,9 +80,9 @@ def test_abilities():
         "Flux": {Ability.REBOUND},
         "Decadence of Life": {Ability.SAFEGUARD_ACTIVE},
         "Jugguro, The Protector": {Ability.DEFENDER, Ability.WARDEN},
-        "Siorvys, Protector of the Forest": {Ability.DEFENDER, Ability.DOUBLE_BREAKER},
+        "Siorvys, Forest Aegis": {Ability.DEFENDER, Ability.DOUBLE_BREAKER},
         "Araneidae": {Ability.BANE},
-        "Rockoz": {Ability.DEFENDER, Ability.DOUBLE_BREAKER},
+        "Rockoz": {Ability.DOUBLE_BREAKER},
         "Eliondrox": {Ability.CRUSH, Ability.DOUBLE_BREAKER},
         "Hulor": {Ability.DEFENDER, Ability.CANNOT_ATTACK},
         "Zrul": {Ability.RUSH},
@@ -95,8 +97,9 @@ def test_only_qroax_has_bloodthirst():
     assert {card.name: card.bloodthirst for card in CARDS.values() if card.bloodthirst} == {"Qroax": 1000}
 
 
-def test_no_card_of_the_collection_has_fortify_guardbreaker_or_an_aura_yet():
-    assert not [card.name for card in CARDS.values() if card.fortify or card.guardbreaker or card.auras]
+def test_only_siorvys_has_fortify_and_no_card_of_the_collection_has_guardbreaker_or_an_aura_yet():
+    assert {card.name: card.fortify for card in CARDS.values() if card.fortify} == {"Siorvys, Forest Aegis": 1500}
+    assert not [card.name for card in CARDS.values() if card.guardbreaker or card.auras]
 
 
 def destroy(trigger, side, count, max_power=None, others_only=False):
@@ -106,10 +109,10 @@ def destroy(trigger, side, count, max_power=None, others_only=False):
     )
 
 
-def move(side, zone, destination, count, creatures_only):
+def move(side, zone, destination, count, creatures_only, trigger=Trigger.PLAY, **selection):
     return Effect(
-        Trigger.PLAY, Action.MOVE, count=count, side=side, zone=zone,
-        destination=destination, card_type=CardType.CREATURE if creatures_only else None,
+        trigger, Action.MOVE, count=count, side=side, zone=zone,
+        destination=destination, card_type=CardType.CREATURE if creatures_only else None, **selection,
     )
 
 
@@ -122,27 +125,33 @@ EFFECTS = {
     ],
     "Cataclysm": [
         move(Side.OPPONENT, Zone.BATTLE, Zone.HAND, 1, creatures_only=True),
-        move(Side.OPPONENT, Zone.MANA, Zone.HAND, 1, creatures_only=True),
+        move(Side.OPPONENT, Zone.MANA, Zone.HAND, 1, creatures_only=False),
         destroy(Trigger.PLAY, Side.OPPONENT, 1, max_power=3000),
     ],
     "Cyclonius": [move(Side.OPPONENT, Zone.MANA, Zone.HAND, 1, creatures_only=False)],
-    "Volta": [destroy(Trigger.ATTACK, Side.BOTH, None, max_power=2000, others_only=True)],
+    "Volta": [
+        Effect(
+            Trigger.ATTACK, Action.ENGAGE, count=None, side=Side.OPPONENT, zone=Zone.BATTLE,
+            card_type=CardType.CREATURE, max_power=2500,
+        )
+    ],
     "Decadence of Life": [move(Side.OPPONENT, Zone.BATTLE, Zone.MANA, 1, creatures_only=True)],
     "Murriephan, The Puny": [move(Side.OWN, Zone.MANA, Zone.HAND, 1, creatures_only=False)],
     "Terrane": [
         Effect(
             Trigger.PLAY, Action.GRANT_MANA_ON_DESTROY, count=None,
-            side=Side.BOTH, zone=Zone.BATTLE, card_type=CardType.CREATURE,
+            side=Side.OWN, zone=Zone.BATTLE, card_type=CardType.CREATURE,
         )
     ],
     "Black Plague": [destroy(Trigger.PLAY, Side.OPPONENT, 1)],
-    "Ejzif": [move(Side.OWN, Zone.GRAVEYARD, Zone.BATTLE, 1, creatures_only=True)],
-    "Lydia Von Stein": [move(Side.OWN, Zone.GRAVEYARD, Zone.HAND, 2, creatures_only=True)],
-    "Elemental Burn": [destroy(Trigger.PLAY, Side.OPPONENT, 1, max_power=6000)],
+    "Ejzif": [move(Side.OWN, Zone.GRAVEYARD, Zone.BATTLE, 1, creatures_only=True, max_cost=3)],
+    "Lydia Von Stein": [move(Side.OWN, Zone.GRAVEYARD, Zone.HAND, 2, creatures_only=True, up_to=True)],
+    "Rockoz": [move(Side.OWN, Zone.GRAVEYARD, Zone.BATTLE, 1, creatures_only=True, trigger=Trigger.DESTROYED, max_cost=5)],
+    "Elemental Burn": [destroy(Trigger.PLAY, Side.OPPONENT, 1, max_power=5000)],
     "Gulgurd": [destroy(Trigger.PLAY, Side.BOTH, None, max_power=3000, others_only=True)],
     "Glynrid": [move(Side.OWN, Zone.BATTLE, Zone.HAND, 1, creatures_only=True), DRAW_ONE],
     "Jollish": [DRAW_ONE],
-    "June": [destroy(Trigger.PLAY, Side.BOTH, None, max_power=3000, others_only=True)],
+    "June": [move(Side.BOTH, Zone.BATTLE, Zone.HAND, None, creatures_only=True, max_power=3000, others_only=True)],
     "Tsunami": [move(Side.OPPONENT, Zone.BATTLE, Zone.HAND, None, creatures_only=True)],
 }
 
@@ -243,3 +252,20 @@ def test_effect_on_the_card_itself_is_read(tmp_path):
     cards = load_from(tmp_path, CREATURE | {"effects": [POWER]})
 
     assert cards[1].effects == (Effect(Trigger.ATTACK, Action.MODIFY_POWER, count=1, itself=True, amount=1500),)
+
+
+CARD_LIST = re.findall(
+    r"^\| `(\w+)` \| ([^|]+) \| (\w+) \| ([^|]+) \| (\d+) / ([^|]+) \| (.+) \|$",
+    (Path(__file__).parent.parent / "docs" / "cards.md").read_text(encoding="utf-8"),
+    re.MULTILINE,
+)
+
+
+@pytest.mark.parametrize("card", CARDS.values(), ids=lambda card: card.slug)
+def test_card_is_printed_as_in_the_card_list(card):
+    [row] = [row for row in CARD_LIST if row[0] == card.slug]
+    slug, name, element, kind, cost, power, text = (part.strip() for part in row)
+
+    race = f" ({card.race})" if card.race else ""
+    printed = card.name, card.element, f"{card.type.title()}{race}", str(card.cost), str(card.power or "—"), card.text
+    assert printed == (name, element, kind, cost, power, text)

@@ -39,6 +39,7 @@ from clash.rules import (
     CardMoved,
     CardsEngaged,
     CardsReadied,
+    EngagedByEffect,
     Event,
     ManaOnDestroyGranted,
     MatchView,
@@ -329,7 +330,9 @@ def _step_for(group: Sequence[Event], before: MatchView, after: MatchView, text:
     match group[0]:
         case CardMoved():
             return Glide(after, MOVE_TIME, text, group)
-        case CardsEngaged(uids=uids) | CardsReadied(uids=uids) | ReadiedByEffect(uids=uids):
+        case (
+            CardsEngaged(uids=uids) | CardsReadied(uids=uids) | EngagedByEffect(uids=uids) | ReadiedByEffect(uids=uids)
+        ):
             return Glide(after, ROTATE_TIME if uids else 0.0)
         case AttackDeclared(attacker=attacker, target=target, uids=uids):
             return Arrow(after, text, attacker, () if target is AttackTarget.PLAYER else uids, own_turn)

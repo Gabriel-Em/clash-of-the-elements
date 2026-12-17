@@ -289,26 +289,26 @@ def test_both_players_see_what_is_being_attacked_while_blocking_is_decided():
 
 
 def test_blocker_takes_over_an_attack_on_safeguards():
-    table = attack_table(["Zrul"], ["Rockoz", "Flux"])
+    table = attack_table(["Zrul"], ["Jugguro, The Protector", "Flux"])
 
     table.attack_safeguards("Zrul", 1)
     assert table.match.decision.kind is DecisionKind.BLOCK
     assert table.match.decision.player == OPPONENT
-    assert table.option_names() == ["Rockoz"]
-    table.choose(table.theirs("Rockoz"))
+    assert table.option_names() == ["Jugguro, The Protector"]
+    table.choose(table.theirs("Jugguro, The Protector"))
 
-    assert survivors(table) == ([], ["Rockoz", "Flux"])
-    assert table.find(OPPONENT, "Rockoz").engaged
+    assert survivors(table) == ([], ["Jugguro, The Protector", "Flux"])
+    assert table.find(OPPONENT, "Jugguro, The Protector").engaged
     assert len(table.names(OPPONENT, "safeguards")) == 5
 
 
 def test_blocker_takes_over_an_attack_on_a_creature():
-    table = attack_table(["Zrul"], [engaged("Ejzif"), "Rockoz"])
+    table = attack_table(["Zrul"], [engaged("Ejzif"), "Jugguro, The Protector"])
 
     table.attack_creature("Zrul", "Ejzif")
-    table.choose(table.theirs("Rockoz"))
+    table.choose(table.theirs("Jugguro, The Protector"))
 
-    assert survivors(table) == ([], ["Ejzif", "Rockoz"])
+    assert survivors(table) == ([], ["Ejzif", "Jugguro, The Protector"])
 
 
 def test_blocker_takes_over_an_attack_on_the_player():
@@ -322,7 +322,7 @@ def test_blocker_takes_over_an_attack_on_the_player():
 
 
 def test_attack_continues_when_the_player_does_not_block():
-    table = attack_table(["Zrul"], ["Rockoz"], safeguards=[])
+    table = attack_table(["Zrul"], ["Jugguro, The Protector"], safeguards=[])
 
     table.attack_player("Zrul")
     table.choose()
@@ -331,7 +331,7 @@ def test_attack_continues_when_the_player_does_not_block():
 
 
 def test_unblockable_creature_is_not_offered_for_blocking():
-    table = attack_table(["Orkallion"], ["Rockoz"], safeguards=[])
+    table = attack_table(["Orkallion"], ["Jugguro, The Protector"], safeguards=[])
 
     table.attack_player("Orkallion")
 
@@ -339,7 +339,7 @@ def test_unblockable_creature_is_not_offered_for_blocking():
 
 
 def test_engaged_defender_cannot_block():
-    table = attack_table(["Zrul"], [engaged("Rockoz")], safeguards=[])
+    table = attack_table(["Zrul"], [engaged("Jugguro, The Protector")], safeguards=[])
 
     table.attack_player("Zrul")
 
@@ -347,18 +347,18 @@ def test_engaged_defender_cannot_block():
 
 
 def test_defender_can_block_on_the_turn_after_it_was_summoned():
-    table = attack_table(["Zrul"], [sick("Rockoz")], safeguards=[])
+    table = attack_table(["Zrul"], [sick("Jugguro, The Protector")], safeguards=[])
 
     table.attack_player("Zrul")
 
-    assert table.option_names() == ["Rockoz"]
+    assert table.option_names() == ["Jugguro, The Protector"]
 
 
 def test_defender_blocks_only_once():
-    table = attack_table(["Zrul", "Volta"], ["Rockoz"], safeguards=[])
+    table = attack_table(["Zrul", "Volta"], ["Jugguro, The Protector"], safeguards=[])
 
     table.attack_player("Zrul")
-    table.choose(table.theirs("Rockoz"))
+    table.choose(table.theirs("Jugguro, The Protector"))
     table.attack_player("Volta")
 
     assert table.match.result.winner == ME

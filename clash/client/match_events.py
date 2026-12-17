@@ -14,6 +14,7 @@ from clash.rules import (
     CardsEngaged,
     CardsReadied,
     CardView,
+    EngagedByEffect,
     Event,
     LookedAt,
     ManaOnDestroyGranted,
@@ -51,6 +52,8 @@ def apply_event(view: MatchView, event: Event) -> MatchView:
             return _change_cards(view, [card.uid for card in side.battle], summoning_sick=False)
         case ReadiedByEffect(uids=uids):
             return _change_cards(view, uids, engaged=False)
+        case EngagedByEffect(uids=uids):
+            return _change_cards(view, uids, engaged=True)
         case LookedAt(uids=uids, cards=cards) if cards:
             known = dict(zip(uids, cards))
             return replace(view, own=_reveal(view.own, known), opponent=_reveal(view.opponent, known))

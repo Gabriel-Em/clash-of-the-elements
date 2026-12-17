@@ -20,6 +20,7 @@ from clash.rules.events import (
     Result,
     TurnStarted,
     BlockingPrevented,
+    EngagedByEffect,
     LookedAt,
     PowerChanged,
     ReadiedByEffect,
@@ -32,6 +33,7 @@ from clash.rules.view import CardView, MatchView, SideView, view_for
 
 __all__ = [
     "BlockingPrevented",
+    "EngagedByEffect",
     "LookedAt",
     "PowerChanged",
     "ReadiedByEffect",

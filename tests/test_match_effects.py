@@ -153,13 +153,13 @@ def test_sixth_safeguard_has_to_be_broken_before_the_player_can_be_attacked():
 
 
 def test_baraq_destroys_before_the_opponent_can_block():
-    table = Table(Phase.ATTACK, {"battle": ["Baraq"]}, {"battle": ["Hulor", "Rockoz"]})
+    table = Table(Phase.ATTACK, {"battle": ["Baraq"]}, {"battle": ["Hulor", "Jugguro, The Protector"]})
 
     table.attack_safeguards("Baraq", 1)
     assert (table.match.decision.player, table.option_names()) == (ME, ["Hulor"])
     table.choose(table.theirs("Hulor"))
 
-    assert (table.match.decision.kind, table.option_names()) == (DecisionKind.BLOCK, ["Rockoz"])
+    assert (table.match.decision.kind, table.option_names()) == (DecisionKind.BLOCK, ["Jugguro, The Protector"])
 
 
 def test_attack_ends_when_its_target_is_destroyed_by_the_attackers_effect():
@@ -182,7 +182,7 @@ def test_cataclysm_resolves_its_effects_in_order():
     table.play("Cataclysm")
     assert table.option_names() == ["Flux", "Zrul"]
     table.choose(table.theirs("Flux"))
-    assert table.option_names() == ["June"]  # a spell in the mana zone is not a creature
+    assert table.option_names() == ["June", "Tsunami"]  # any card of the mana zone
     table.choose(table.theirs("June"))
     assert table.option_names() == ["Zrul"]
     table.choose(table.theirs("Zrul"))
@@ -194,7 +194,7 @@ def test_cataclysm_resolves_its_effects_in_order():
 
 
 def test_cataclysm_skips_only_the_effects_without_a_valid_card():
-    table = Table(mine={"hand": ["Cataclysm"]}, theirs={"battle": ["Zrul"], "mana": ["Tsunami"]})
+    table = Table(mine={"hand": ["Cataclysm"]}, theirs={"battle": ["Zrul"], "mana": []})
 
     table.play("Cataclysm")
     table.choose(table.theirs("Zrul"))
@@ -213,30 +213,28 @@ def test_cyclonius_can_return_any_mana_card():
     assert table.names(OPPONENT, "hand") == ["Tsunami"]
 
 
-def test_volta_destroys_small_creatures_on_both_sides_except_itself():
+def test_volta_engages_enemy_creatures_up_to_2500_when_it_attacks():
     table = Table(
         Phase.ATTACK,
-        {"battle": ["Volta", "Volta", "Jollish", "Cyclonius"]},
-        {"battle": ["Qroax", "Cyclonius", "Araneidae"]},
+        {"battle": ["Volta", "Jollish"]},
+        {"battle": ["Qroax", "Cyclonius", "Zrul", "Araneidae"]},
     )
 
     table.attack_safeguards("Volta", 1)
 
-    assert table.names(ME, "battle") == ["Volta", "Cyclonius"]
-    assert table.names(OPPONENT, "battle") == ["Cyclonius"]
-    assert sorted(table.names(ME, "graveyard")) == ["Jollish", "Volta"]
-    assert sorted(table.names(OPPONENT, "graveyard")) == ["Araneidae", "Qroax"]
+    assert [card.engaged for card in table.match.zones[OPPONENT][Zone.BATTLE]] == [True, True, False, True]
+    assert not table.find(ME, "Jollish").engaged
     assert table.match.decision.kind is DecisionKind.REVEAL_SAFEGUARD
 
 
-def test_volta_removing_its_own_target_ends_the_attack():
-    table = Table(Phase.ATTACK, {"battle": ["Volta"]}, {"battle": [engaged("Ejzif"), "Rockoz"]})
+def test_creature_engaged_by_volta_can_then_be_attacked():
+    table = Table(Phase.ATTACK, {"battle": ["Volta", "Zrul"]}, {"battle": ["Cyclonius"]})
+    table.attack_safeguards("Volta", 1)
+    table.choose()
 
-    table.attack_creature("Volta", "Ejzif")
+    table.attack_creature("Zrul", "Cyclonius")
 
-    assert table.match.decision is None
-    assert table.names(ME, "battle") == ["Volta"]
-    assert table.names(OPPONENT, "battle") == ["Rockoz"]
+    assert table.names(OPPONENT, "graveyard") == ["Cyclonius"]
 
 
 def test_decadence_of_life_played_from_hand():
@@ -260,19 +258,20 @@ def test_murriephan_returns_a_mana_card_even_one_used_to_pay_for_it():
     assert not table.find(ME, "Tsunami").engaged
 
 
-def test_terrane_sends_destroyed_creatures_of_both_players_to_mana():
+def test_terrane_sends_only_its_owners_destroyed_creatures_to_mana():
     table = Table(
-        mine={"hand": ["Terrane", "June"], "battle": ["Zrul"], "mana": ["June"] * 5 + ["Terrane"] * 5},
+        mine={"hand": ["Terrane", "Gulgurd"], "battle": ["Zrul"], "mana": ["Zrul"] * 6 + ["Terrane"] * 5},
         theirs={"battle": ["Volta", "Rockoz"]},
     )
     table.play("Terrane")
 
-    table.play("June")
+    table.play("Gulgurd")
 
-    assert table.names(ME, "battle") == ["June"]
-    assert table.names(ME, "mana")[10:] == ["Zrul", "Terrane"]
-    assert table.names(OPPONENT, "mana") == ["Volta"]
-    assert table.names(ME, "graveyard") == table.names(OPPONENT, "graveyard") == []
+    assert table.names(ME, "battle") == ["Gulgurd"]
+    assert table.names(ME, "mana")[11:] == ["Zrul", "Terrane"]
+    assert table.names(ME, "graveyard") == []
+    assert table.names(OPPONENT, "graveyard") == ["Volta"]
+    assert not table.find(OPPONENT, "Rockoz").mana_on_destroy
 
 
 def test_terrane_does_not_affect_creatures_that_arrive_later():
@@ -285,13 +284,14 @@ def test_terrane_does_not_affect_creatures_that_arrive_later():
 
 
 def test_creature_loses_terranes_ability_when_it_leaves_the_battle_zone():
-    table = Table(mine={"hand": ["Terrane", "Tsunami"]}, theirs={"battle": ["Flux"]})
+    table = Table(mine={"hand": ["Terrane", "Glynrid"], "battle": ["Flux"], "mana": ["Terrane"] * 5 + ["June"] * 4})
     table.play("Terrane")
-    assert table.find(OPPONENT, "Flux").mana_on_destroy
+    assert table.find(ME, "Flux").mana_on_destroy
 
-    table.play("Tsunami")
+    table.play("Glynrid")
+    table.choose(table.mine("Flux"))
 
-    assert not table.find(OPPONENT, "Flux", "hand").mana_on_destroy
+    assert not table.find(ME, "Flux", "hand").mana_on_destroy
 
 
 def test_terrane_works_in_battles():
@@ -302,7 +302,7 @@ def test_terrane_works_in_battles():
     table.attack_creature("Orkallion", "Zrul")
 
     assert "Orkallion" in table.names(ME, "mana")
-    assert table.names(OPPONENT, "mana") == ["Zrul"]
+    assert table.names(OPPONENT, "graveyard") == ["Zrul"]
 
 
 def test_black_plague_destroys_a_creature_of_any_power_but_not_a_spell():
@@ -350,13 +350,12 @@ def test_ejzif_brings_back_murriephan_which_returns_a_mana_card():
     assert table.names(ME, "battle") == ["Ejzif", "Murriephan, The Puny"]
 
 
-def test_ejzif_brings_back_baraq_which_destroys_a_creature():
-    table = revive("Baraq", theirs={"battle": ["Zrul", "Volta", "Flux"]})
+def test_ejzif_brings_back_only_creatures_that_cost_3_or_less():
+    table = board("Ejzif", graveyard=["Baraq", "Terrane", "Lydia Von Stein", "Glynrid", "Zrul", "Flux", "Ejzif"])
 
-    assert table.option_names() == ["Volta", "Zrul"]
-    table.choose(table.theirs("Zrul"))
+    table.play("Ejzif")
 
-    assert table.names(OPPONENT, "graveyard") == ["Zrul"]
+    assert table.option_names() == ["Ejzif", "Flux", "Zrul"]
 
 
 def test_ejzif_brings_back_cyclonius_which_returns_an_opposing_mana_card():
@@ -366,13 +365,6 @@ def test_ejzif_brings_back_cyclonius_which_returns_an_opposing_mana_card():
     table.choose(table.theirs("June"))
 
     assert table.names(OPPONENT, "hand") == ["June"]
-
-
-def test_ejzif_brings_back_terrane_which_protects_every_creature():
-    table = revive("Terrane", mine=["Zrul"], theirs={"battle": ["Volta"]})
-
-    assert all(table.find(ME, name, "battle").mana_on_destroy for name in ("Zrul", "Ejzif", "Terrane"))
-    assert table.find(OPPONENT, "Volta").mana_on_destroy
 
 
 def test_ejzif_brings_back_another_ejzif_which_brings_back_a_third_creature():
@@ -386,35 +378,6 @@ def test_ejzif_brings_back_another_ejzif_which_brings_back_a_third_creature():
     assert table.match.decision is None
     assert table.names(ME, "battle") == ["Ejzif", "Ejzif", "Murriephan, The Puny"]
     assert table.names(ME, "hand") == ["June"]
-
-
-def test_ejzif_brings_back_lydia_which_returns_two_creatures():
-    table = revive("Lydia Von Stein", graveyard=["Flux", "Tsunami", "Baraq"])
-
-    assert table.option_names() == ["Baraq", "Flux"]
-    table.choose(table.mine("Flux"), table.mine("Baraq"))
-
-    assert table.names(ME, "hand") == ["Flux", "Baraq"]
-
-
-@pytest.mark.parametrize("creature", ["Gulgurd", "June"])
-def test_ejzif_is_destroyed_by_the_creature_it_brings_back(creature):
-    table = revive(creature, mine=["Flux"], theirs={"battle": ["Volta", "Rockoz"]})
-
-    assert table.match.decision is None
-    assert table.names(ME, "battle") == ["Flux", creature]
-    assert table.names(ME, "graveyard") == ["Ejzif"]
-    assert table.names(OPPONENT, "battle") == ["Rockoz"]
-
-
-def test_ejzif_brings_back_glynrid_which_can_return_ejzif_and_draws():
-    table = revive("Glynrid", deck=["Baraq", "Hulor"])
-
-    assert table.option_names() == ["Ejzif", "Glynrid"]
-    table.choose(table.mine("Ejzif", "battle"))
-
-    assert table.names(ME, "battle") == ["Glynrid"]
-    assert table.names(ME, "hand") == ["Ejzif", "Baraq"]
 
 
 def test_ejzif_brings_back_jollish_which_draws():
@@ -431,12 +394,13 @@ def test_ejzif_brings_back_zrul_which_can_attack_at_once():
     table.attack_safeguards("Zrul", 1)
 
 
-def test_lydia_returns_two_creatures():
+def test_lydia_returns_up_to_two_creatures():
     table = board("Lydia Von Stein", graveyard=["Flux", "Tsunami", "Zrul", "June"])
     table.play("Lydia Von Stein")
     flux, zrul = table.mine("Flux"), table.mine("Zrul", "graveyard")
 
-    for wrong in ([flux], [flux, flux], [flux, table.mine("Tsunami")]):
+    assert (table.match.decision.minimum, table.match.decision.maximum) == (0, 2)
+    for wrong in ([flux, flux], [flux, table.mine("Tsunami")], [flux, zrul, table.mine("June")]):
         with pytest.raises(IllegalMove):
             table.choose(*wrong)
     table.choose(flux, zrul)
@@ -455,21 +419,32 @@ def test_lydia_returns_the_only_creature():
 
 
 def test_elemental_burn_power_limit_is_inclusive():
-    table = board("Elemental Burn", theirs=["Rockoz", "Jugguro, The Protector"])
+    table = board("Elemental Burn", theirs=[card("Pillar", power=5000), card("Tower", power=5500)])
 
     table.play("Elemental Burn")
 
-    assert table.option_names() == ["Rockoz"]  # 6000 and 7000
+    assert table.option_names() == ["Pillar"]
 
 
-def test_gulgurd_and_june_destroy_other_creatures_up_to_3000():
-    for name in ("Gulgurd", "June"):
-        table = board(name, mine=["Zrul", "Flux", "Cataclysm"], theirs=["June", "Baraq", "Decadence of Life"])
+def test_gulgurd_destroys_other_creatures_up_to_3000():
+    table = board("Gulgurd", mine=["Zrul", "Flux", "Cataclysm"], theirs=["June", "Baraq", "Decadence of Life"])
 
-        table.play(name)
+    table.play("Gulgurd")
 
-        assert table.names(ME, "battle") == ["Flux", "Cataclysm", name]
-        assert table.names(OPPONENT, "battle") == ["Baraq", "Decadence of Life"]
+    assert table.names(ME, "battle") == ["Flux", "Cataclysm", "Gulgurd"]
+    assert table.names(OPPONENT, "battle") == ["Baraq", "Decadence of Life"]
+    assert (table.names(ME, "graveyard"), table.names(OPPONENT, "graveyard")) == (["Zrul"], ["June"])
+
+
+def test_june_returns_other_creatures_up_to_3000_to_their_owners_hands():
+    table = board("June", mine=["Zrul", "Flux", "Cataclysm"], theirs=["June", "Baraq", "Decadence of Life"])
+
+    table.play("June")
+
+    assert table.names(ME, "battle") == ["Flux", "Cataclysm", "June"]
+    assert table.names(OPPONENT, "battle") == ["Baraq", "Decadence of Life"]
+    assert (table.names(ME, "hand"), table.names(OPPONENT, "hand")) == (["Zrul"], ["June"])
+    assert table.names(ME, "graveyard") == table.names(OPPONENT, "graveyard") == []
 
 
 def test_glynrid_returns_a_creature_but_never_a_spell_and_then_draws():
@@ -541,9 +516,9 @@ def moves(events, source, destination):
 
 
 def test_creatures_destroyed_together_all_leave_before_any_of_their_triggers():
-    table = board("June", mine=[DRAW_WHEN_DESTROYED, DRAW_WHEN_DESTROYED], theirs=[DRAW_WHEN_DESTROYED])
+    table = board("Gulgurd", mine=[DRAW_WHEN_DESTROYED, DRAW_WHEN_DESTROYED], theirs=[DRAW_WHEN_DESTROYED])
 
-    events = table.play("June")
+    events = table.play("Gulgurd")
 
     left = [index for index, event in enumerate(events) if event in moves(events, "battle", "graveyard")]
     drawn = [index for index, event in enumerate(events) if event in moves(events, "deck", "hand")]
@@ -552,9 +527,9 @@ def test_creatures_destroyed_together_all_leave_before_any_of_their_triggers():
 
 
 def test_triggers_of_cards_destroyed_together_resolve_for_the_active_player_first_and_from_left_to_right():
-    table = board("June", mine=[DESTROY_WHEN_DESTROYED, DRAW_WHEN_DESTROYED], theirs=[DRAW_WHEN_DESTROYED, "Baraq"])
+    table = board("Gulgurd", mine=[DESTROY_WHEN_DESTROYED, DRAW_WHEN_DESTROYED], theirs=[DRAW_WHEN_DESTROYED, "Baraq"])
 
-    events = table.play("June")
+    events = table.play("Gulgurd")
 
     # the left one's choice comes first, so neither draw has happened yet
     assert table.match.decision.source == table.mine("Spite Imp", "graveyard")
@@ -564,11 +539,11 @@ def test_triggers_of_cards_destroyed_together_resolve_for_the_active_player_firs
 
 
 def test_trigger_of_a_circuit_creature_checks_circuit_just_before_it_leaves():
-    together = board("June", mine=[CIRCUIT_IMP, CIRCUIT_IMP])
-    alone = board("June", mine=[CIRCUIT_IMP])
+    together = board("Gulgurd", mine=[CIRCUIT_IMP, CIRCUIT_IMP])
+    alone = board("Gulgurd", mine=[CIRCUIT_IMP])
 
-    assert len(moves(together.play("June"), "deck", "hand")) == 2
-    assert moves(alone.play("June"), "deck", "hand") == []
+    assert len(moves(together.play("Gulgurd"), "deck", "hand")) == 2
+    assert moves(alone.play("Gulgurd"), "deck", "hand") == []
 
 
 def test_creature_that_goes_to_mana_instead_of_the_graveyard_still_counts_as_destroyed():

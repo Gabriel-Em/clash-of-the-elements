@@ -251,15 +251,15 @@ def test_choosing_a_card_for_an_effect_can_not_be_avoided():
     assert table.names(OPPONENT, "graveyard") == ["Volta"]
 
 
-def test_choosing_two_cards():
+def test_choosing_up_to_two_cards():
     player = Player(Table(mine={"hand": ["Lydia Von Stein"], "graveyard": ["Flux", "June", "Volta"]}))
     table = player.table
     table.play("Lydia Von Stein")
     player.look()
-    assert "Choose 2 creatures in your graveyard to return to your hand." in player.controls.prompt
+    assert "Choose up to 2 creatures in your graveyard to return to your hand." in player.controls.prompt
 
     player.click(table.mine("Flux"))
-    assert player.buttons() == {"Confirm": False}
+    assert player.buttons() == {"Confirm": True}
     player.click(table.mine("June", "graveyard"))
     player.press("Confirm")
 
@@ -389,13 +389,13 @@ def test_player_can_try_again_after_a_refusal():
     ("card", "index", "text"),
     [
         ("Cataclysm", 0, "Choose a creature of your opponent to return to their hand."),
-        ("Cataclysm", 1, "Choose a creature in your opponent's mana zone to return to their hand."),
+        ("Cataclysm", 1, "Choose a card in your opponent's mana zone to return to their hand."),
         ("Cyclonius", 0, "Choose a card in your opponent's mana zone to return to their hand."),
         ("Decadence of Life", 0, "Choose a creature of your opponent to move to their mana zone."),
         ("Murriephan, The Puny", 0, "Choose a card in your mana zone to return to your hand."),
         ("Black Plague", 0, "Choose a creature of your opponent to destroy."),
-        ("Ejzif", 0, "Choose a creature in your graveyard to move to your battle zone."),
-        ("Elemental Burn", 0, "Choose a creature of your opponent with power 6000 or less to destroy."),
+        ("Ejzif", 0, "Choose a creature in your graveyard with cost 3 or less to move to your battle zone."),
+        ("Elemental Burn", 0, "Choose a creature of your opponent with power 5000 or less to destroy."),
         ("Glynrid", 0, "Choose a creature of yours to return to your hand."),
     ],
 )

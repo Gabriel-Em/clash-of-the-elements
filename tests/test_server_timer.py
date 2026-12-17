@@ -300,7 +300,7 @@ async def test_own_decisions_are_made_at_once_when_the_turn_runs_out():
 @run_async
 async def test_turn_that_ran_out_ends_after_the_other_players_decision():
     async with new_server() as server:
-        table = Table(Phase.ATTACK, {"battle": ["Baraq"]}, {"battle": ["Zrul", "Rockoz"]})
+        table = Table(Phase.ATTACK, {"battle": ["Baraq"]}, {"battle": ["Zrul", "Jugguro, The Protector"]})
         await server.start(table)
         await attack_first_safeguard(server, table, "Baraq")
         assert server.match.decision.kind is DecisionKind.CHOOSE_CARDS
