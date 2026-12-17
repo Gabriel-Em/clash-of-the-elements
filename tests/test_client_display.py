@@ -11,6 +11,7 @@ from table import ME, Table
 from window import FakeConnection, NoLogins, NoScreen
 
 from clash.client import cursors, render_check
+from clash.client import painter as painter_module
 from clash.client.app import App
 from clash.client.card_faces import Face
 from clash.client.cursors import Cursor
@@ -102,6 +103,52 @@ def test_first_window_fits_the_screen(screen, window):
 )
 def test_background_fills_windows_of_every_shape(window, expected):
     assert tuple(cover((2560, 1440), window)) == expected
+
+
+@pytest.mark.parametrize(
+    "window",
+    [(1920, 1080), (2560, 1440), (1280, 720), (1920, 1009), (1920, 1200), (2560, 1080), (3440, 1440), (1280, 1024), (960, 1400)],
+)
+def test_middle_of_the_board_in_the_background_stays_on_the_middle_of_the_board(window):
+    # the middle of the board is at 472 of 1080
+    covering = cover((2560, 1440), window, 472 / 1080)
+    board = fit((1920, 1080), window)
+
+    assert abs((covering.top + 472 * covering.height / 1080) - (board.top + 472 * board.height / 1080)) <= 1.5
+    assert abs(covering.centerx - window[0] / 2) <= 1
+    assert covering.left <= 0 and covering.top <= 0 and covering.right >= window[0] and covering.bottom >= window[1]
+    assert covering.width / covering.height == pytest.approx(16 / 9, abs=0.01)
+
+
+@pytest.mark.parametrize("window", [(0, 0), (0, 500), (500, 0), (1, 1)])
+def test_minimized_window_still_has_a_background(window):
+    covering = cover((2560, 1440), window, 472 / 1080)
+
+    assert covering.width >= 1 and covering.height >= 1
+
+
+@pytest.mark.parametrize("size", [(1920, 1200), (2560, 1080), (1920, 1009)])
+def test_match_draws_the_line_of_its_background_where_the_middle_of_the_board_is(size, monkeypatch):
+    picture = pygame.Surface((2560, 1440))
+    # a line at 472 of 1080, which is 629 of 1440
+    picture.fill("red", (0, 621, 2560, 17))
+    source = painter_module._source
+    monkeypatch.setattr(painter_module, "_source", lambda name: picture if name == "backgrounds/match.jpg" else source(name))
+    display = Display("Test", CANVAS, size=size, hidden=True, vsync=False)
+    try:
+        app = App(display, FakeConnection, NoLogins(), HiddenNotices(None))
+        app.profile = m.Profile("alice", "Alice", "alice@example.com", 0, 0)
+        app.show(MatchScreen, m.MatchState("Bobby", view_for(Table().match, ME), (), None))
+        app.screen._stage.advance(60)
+
+        app.draw()
+
+        board = fit((1920, 1080), size)
+        # between the inspector and the ribbon, where nothing covers it
+        x, y = board.left + 366 * board.width // 1920, board.top + 472 * board.height // 1080
+        assert display.pixel((x, y))[0] > 150
+    finally:
+        display.close()
 
 
 def test_canvas_is_shown_between_black_bars(shown):

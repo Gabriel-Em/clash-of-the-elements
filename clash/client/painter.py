@@ -93,10 +93,11 @@ class Painter:
 
     # shapes and images
 
-    def background(self, name: str) -> None:
-        """Fills the whole window, also beside the design."""
+    def background(self, name: str, middle: float = 0.5) -> None:
+        """Fills the whole window, also beside the design. What is this far down the image, as a fraction, stays as
+        far down the design in windows of every shape."""
         source = _source(f"backgrounds/{name}.jpg")
-        area = cover(source.get_size(), self._window)
+        area = cover(source.get_size(), self._window, middle)
         texture = self._texture((name, area.size), lambda: pygame.transform.smoothscale(source, area.size))
         self._display.draw(texture, area.center, area.size)
 

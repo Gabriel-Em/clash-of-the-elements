@@ -331,7 +331,7 @@ class MatchScreen(Screen):
 
     def draw_natively(self, painter: Painter) -> None:
         mouse = self.mouse_position()
-        painter.background("match")
+        painter.background("match", layout.RIBBON.centery / layout.SCREEN.height)
 
         def draw_board(board: Board, hidden: frozenset[int]) -> None:
             board.draw(painter, self.controls, None if self._graveyards else self._hovered, hidden)

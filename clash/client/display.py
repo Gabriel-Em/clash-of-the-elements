@@ -46,12 +46,18 @@ def fit(content: Point, container: Point) -> pygame.Rect:
     return fitted
 
 
-def cover(content: Point, container: Point) -> pygame.Rect:
-    """The smallest rectangle with the proportions of the content that fills the container, in the same middle."""
+def cover(content: Point, container: Point, middle: float = 0.5) -> pygame.Rect:
+    """The smallest rectangle with the proportions of the content that fills the container and has the same middle as
+    `fit`. The middle is how far down the content that lies, as a fraction, and across it is always half of it."""
     width, height = max(1, container[0]), max(1, container[1])
-    scale = max(width / content[0], height / content[1])
+    fitted = fit(content, container)
+    at = fitted.top + middle * fitted.height
+    # enough to reach both edges from there
+    tall = max(at / middle, (height - at) / (1 - middle))
+    scale = max(width / content[0], tall / content[1])
     covering = pygame.Rect(0, 0, max(width, round(content[0] * scale)), max(height, round(content[1] * scale)))
-    covering.topleft = (width - covering.width) // 2, (height - covering.height) // 2
+    top = round(at - middle * covering.height)
+    covering.topleft = (width - covering.width) // 2, max(height - covering.height, min(0, top))
     return covering
 
 
