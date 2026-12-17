@@ -5,7 +5,7 @@ from window import NoScreen, Window
 
 from clash.cards import Zone
 from clash.client import layout
-from clash.client.board import Board
+from clash.client.board import CLICKABLE, SELECTED, Board, dims, glowing_zone, highlights
 from clash.client.card_faces import Face
 from clash.client.cursors import Cursor
 from clash.client.layout import OPPONENT_ZONES, OWN_ZONES, SCREEN, spread
@@ -284,6 +284,57 @@ def test_count_of_a_deck_lies_on_its_top_card(count, top, player):
     assert labels == [(deck.centerx + top[0], deck.bottom - 19 + top[1])]
 
 
+class Colors(NoScreen):
+    """Keeps the color that everything was drawn in, and where."""
+
+    def __init__(self):
+        super().__init__()
+        self.drawn = []
+
+    def draw(self, texture, center, size, angle=0.0, opacity=1.0, color="white"):
+        self.drawn.append((tuple(round(value) for value in center), max(pygame.Color(color)[:3])))
+
+
+def colors_drawn(table):
+    view = view_for(table.match, ME)
+    board = Board(view)
+    screen = Colors()
+    board.draw(Painter(screen), MatchControls(CARDS, view, lambda request: None, lambda *question: None), None)
+    return board, screen.drawn
+
+
+def test_whatever_can_not_be_chosen_steps_back_with_all_that_is_on_it():
+    sleepy = ("Orkallion", {"summoning_sick": True, "mana_on_destroy": True})
+    table = Table(
+        mine={"hand": ["Black Plague"], "battle": [sleepy], "graveyard": ["June"]},
+        theirs={"battle": ["Baraq"], "hand": ["Flux"] * 3},
+    )
+    table.play("Black Plague")
+    board, drawn = colors_drawn(table)
+    orkallion = next(placed.rect for placed in board.cards if placed.view.uid == table.mine("Orkallion", "battle"))
+    places = {
+        "own deck": OWN_ZONES[Zone.DECK],
+        "opponent's deck": OPPONENT_ZONES[Zone.DECK],
+        "count of the graveyard": pygame.Rect(OWN_ZONES[Zone.GRAVEYARD].centerx - 5, OWN_ZONES[Zone.GRAVEYARD].bottom - 26, 10, 14),
+        "opponent's hand": layout.opponent_hand(3)[1][0].clip(SCREEN),
+        "creature and its marks": orkallion,
+    }
+
+    for name, place in places.items():
+        brightness = [bright for center, bright in drawn if place.collidepoint(center) or (name == "opponent's hand" and center[1] < 40)]
+        assert brightness, name
+        # the dimmed color of cards is #56606e
+        assert max(brightness) <= 0x6e, name
+
+
+def test_nothing_steps_back_while_there_is_nothing_to_choose():
+    board, drawn = colors_drawn(Table(theirs={"hand": ["Flux"] * 3}))
+
+    for zones in (OWN_ZONES, OPPONENT_ZONES):
+        assert max(bright for center, bright in drawn if zones[Zone.DECK].collidepoint(center)) == 255
+    assert max(bright for center, bright in drawn if center[1] < 40) == 255
+
+
 def test_top_card_is_found_where_cards_overlap():
     table = Table(mine={"hand": ["Flux"] * 20})
     board = Board(view_for(table.match, ME))
@@ -380,6 +431,39 @@ def test_hidden_question_that_can_not_be_saved_says_so_and_lasts_while_the_clien
     # not asked again, and nothing more to tell
     assert window.app.dialog is None
     assert window.shows("Choose 4 mana to pay for Elemental Burn.")
+
+
+def test_while_paying_the_mana_zone_glows_and_of_the_mana_only_the_chosen():
+    table = Table(mine={"hand": ["Orkallion"], "mana": ["June", "Zrul", "Zrul", "Zrul", "Zrul", "Flux"]})
+    window = MatchWindow(table)
+    window.click_card(table.mine("Orkallion"))
+    assert glowing_zone(window.screen.controls) is None
+    window.click("Play card")
+    controls = window.screen.controls
+    mana = [card.uid for card in table.match.zones[ME][Zone.MANA]]
+
+    assert glowing_zone(controls) is Zone.MANA
+    lit = highlights(controls)
+    assert {uid: lit[uid] for uid in mana if uid in lit} == {uid: SELECTED for uid in controls.selected}
+    # the others can still be chosen, so they don't step back
+    assert not any(dims(controls, uid, None) for uid in mana)
+
+    window.click("Cancel")
+    assert glowing_zone(controls) is None
+
+
+def test_other_choices_light_up_what_can_be_chosen():
+    table = Table(Phase.ATTACK, {"battle": ["Rockoz"]})
+    window = MatchWindow(table)
+    window.click_card(table.mine("Rockoz"))
+    window.click("Attack safeguards")
+    controls = window.screen.controls
+
+    assert glowing_zone(controls) is None
+    assert {highlights(controls)[uid] for uid in table.safeguards(1, 2, 3, 4, 5)} == {CLICKABLE}
+    # what can't be chosen steps back
+    own_safeguard = table.safeguards(1, player=ME)[0]
+    assert dims(controls, own_safeguard, highlights(controls).get(own_safeguard))
 
 
 def test_attacking_safeguards():

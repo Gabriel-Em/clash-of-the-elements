@@ -73,24 +73,21 @@ class Board:
         return any(zones[Zone.GRAVEYARD].collidepoint(position) for zones in (OPPONENT_ZONES, OWN_ZONES))
 
     def draw(
-        self,
-        painter: Painter,
-        controls: MatchControls,
-        hovered: int | None,
-        hidden: frozenset[int] = frozenset(),
-        pointer: tuple[int, int] | None = None,
+        self, painter: Painter, controls: MatchControls, hovered: int | None, hidden: frozenset[int] = frozenset()
     ) -> None:
-        """Hidden cards are left out, because something else draws them. The pointer is the mouse, where the board
-        can be clicked."""
+        """Hidden cards are left out, because something else draws them."""
+        # none of what is drawn apart from the cards can be chosen
+        shade = DIMMED if controls.choice else "white"
         for rect, angle in layout.opponent_hand(self.view.opponent.hand_count):
-            painter.card(None, layout.Face.COMPACT, rect.center, rect.size, angle)
+            painter.card(None, layout.Face.COMPACT, rect.center, rect.size, angle, color=shade)
+        zone = glowing_zone(controls)
+        if zone:
+            rect = OWN_ZONES[zone]
+            strength = 0.6 + 0.4 * pulse()
+            painter.halo(rect.center, rect.size, CLICKABLE.color, CLICKABLE.reach, strength=strength, hollow=True)
         for side, zones in ((self.view.opponent, OPPONENT_ZONES), (self.view.own, OWN_ZONES)):
-            # a graveyard opens on a click even while it is empty
-            if pointer and zones[Zone.GRAVEYARD].collidepoint(pointer):
-                rect = zones[Zone.GRAVEYARD]
-                painter.halo(rect.center, rect.size, style.TEXT, 16, strength=1.0, hollow=True)
             _draw_places(painter, zones)
-            _draw_deck(painter, zones[Zone.DECK], side.deck_count)
+            _draw_deck(painter, zones[Zone.DECK], side.deck_count, shade)
 
         shown = [placed for placed in self.cards if placed.view.uid not in hidden]
         # a card of the hand that the mouse raises comes over everything of the board, the counts too
@@ -98,7 +95,7 @@ class Board:
         draw_cards(painter, [placed for placed in shown if placed not in rising], controls, hovered)
         for side, zones in ((self.view.opponent, OPPONENT_ZONES), (self.view.own, OWN_ZONES)):
             if side.graveyard:
-                _draw_count(painter, zones[Zone.GRAVEYARD], len(side.graveyard))
+                _draw_count(painter, zones[Zone.GRAVEYARD], len(side.graveyard), shade)
         draw_cards(painter, rising, controls, hovered)
 
 
@@ -138,36 +135,43 @@ def _draw_places(painter: Painter, zones: Mapping[Zone, pygame.Rect]) -> None:
         painter.image(f"icons/{icon}.png", mark, opacity=0.18)
 
 
-def _draw_deck(painter: Painter, rect: pygame.Rect, count: int) -> None:
+def _draw_deck(painter: Painter, rect: pygame.Rect, count: int, shade: str) -> None:
     size = layout.card_size(layout.BACK_ROW_WIDTH)
     top_card = layout.deck_top(rect, count)
     for card in layout.deck_pile(rect, count):
         # the bottom of the pile is darker
         color = "white" if card == top_card else "#606a78"
-        painter.card(None, layout.Face.COMPACT, card.center, size, color=color)
-    _draw_count(painter, top_card, count)
+        painter.card(None, layout.Face.COMPACT, card.center, size, color=_shaded(color, shade))
+    _draw_count(painter, top_card, count, shade)
 
 
-def _draw_count(painter: Painter, rect: pygame.Rect, count: int) -> None:
+def _draw_count(painter: Painter, rect: pygame.Rect, count: int, shade: str) -> None:
     label = pygame.Rect(0, 0, 50, 30)
     label.midbottom = rect.centerx, rect.bottom - 4
-    painter.nine_slice("tooltip_9slice", label, 10)
-    painter.number(str(count), label.center, style.BODY, style.TEXT, Typeface.DISPLAY)
+    painter.nine_slice("tooltip_9slice", label, 10, color=shade)
+    painter.number(str(count), label.center, style.BODY, _shaded(style.TEXT, shade), Typeface.DISPLAY)
 
 
 def draw_cards(painter: Painter, cards: Sequence[PlacedCard], controls: MatchControls, hovered: int | None) -> None:
-    highlights = _highlights(controls)
+    lit = highlights(controls)
     # the card under the mouse comes to the front, so that it can be seen among overlapping ones
     for placed in sorted(cards, key=lambda placed: placed.view.uid == hovered):
-        _draw_card(painter, placed, controls, highlights.get(placed.view.uid), placed.view.uid == hovered)
+        _draw_card(painter, placed, controls, lit.get(placed.view.uid), placed.view.uid == hovered)
 
 
-def _highlights(controls: MatchControls) -> Mapping[int, Highlight]:
+def glowing_zone(controls: MatchControls) -> Zone | None:
+    """The player's own zone that the cards to choose lie in, when the zone lights up instead of each of them."""
+    return Zone.MANA if controls.choice and controls.choice.pays and controls.clickable else None
+
+
+def highlights(controls: MatchControls) -> Mapping[int, Highlight]:
     """By uid."""
     if controls.busy:
         return {}
     highlights = {controls.choice.source: ATTACKER} if controls.choice else {}
-    highlights |= {uid: CLICKABLE for uid in controls.clickable}
+    if not glowing_zone(controls):
+        # where cards are crowded, a light on every one would hide which are chosen
+        highlights |= {uid: CLICKABLE for uid in controls.clickable}
     decision = controls.view.decision
     if decision and decision.attack_target:
         highlights |= {uid: ATTACKED for uid in decision.attacked} | {decision.source: ATTACKER}
@@ -190,14 +194,14 @@ def _draw_card(
     elif hovered:
         painter.halo(center, size, style.TEXT, 10, placed.angle, 0.4)
 
-    color = DIMMED if controls.choice and not highlight and not is_raised else "white"
+    color = DIMMED if not is_raised and dims(controls, card.uid, highlight) else "white"
     is_revealed = controls.revealed_card is not None and card.uid == controls.choice.source
     shown = controls.revealed_card if is_revealed else card.card
     if shown is not None:
         printed = collection()[shown]
         painter.card(printed, placed.face, center, size, placed.angle, color=color)
         if placed.zone is Zone.BATTLE:
-            _draw_marks(painter, placed, printed)
+            _draw_marks(painter, placed, printed, color)
     elif card.safeguard_number:
         painter.safeguard(card.safeguard_number, center, size, color=color)
     else:
@@ -209,19 +213,32 @@ def _draw_card(
             # at the left, which still shows where they overlap. Face up, the cost is in the corner
             down = placed.rect.centery if shown is not None else placed.rect.top + 15
             badge = placed.rect.left + 15, down
-            _draw_badge(painter, badge, str(card.safeguard_number), style.CYAN, 28)
+            _draw_badge(painter, badge, str(card.safeguard_number), style.CYAN, 28, color)
     if controls.choice and controls.choice.ordered and card.uid in controls.selected:
         _draw_badge(painter, center, str(controls.selected.index(card.uid) + 1), style.GOLD, 58)
 
 
-def _draw_badge(painter: Painter, center: tuple[int, int], text: str, color: str, side: int) -> None:
+def dims(controls: MatchControls, uid: int, highlight: Highlight | None) -> bool:
+    """While the player chooses, what can't be chosen steps back."""
+    return bool(controls.choice) and not highlight and uid not in controls.clickable
+
+
+@functools.cache
+def _shaded(color: str, shade: str) -> pygame.Color:
+    """The color as the shade dims it, as it does to the colors of images."""
+    return pygame.Color([channel * by // 255 for channel, by in zip(pygame.Color(color), pygame.Color(shade))])
+
+
+def _draw_badge(
+    painter: Painter, center: tuple[int, int], text: str, color: str, side: int, shade: str = "white"
+) -> None:
     rect = pygame.Rect(0, 0, side, side)
     rect.center = center
-    painter.image("ui/icon_button.png", rect)
-    painter.text(text, center, round(side * 0.56), color, Typeface.DISPLAY, "center")
+    painter.image("ui/icon_button.png", rect, color=shade)
+    painter.text(text, center, round(side * 0.56), _shaded(color, shade), Typeface.DISPLAY, "center")
 
 
-def _draw_marks(painter: Painter, placed: PlacedCard, printed: Card) -> None:
+def _draw_marks(painter: Painter, placed: PlacedCard, printed: Card, shade: str) -> None:
     card, rect = placed.view, placed.rect
     for index, keyword in enumerate(keywords_of(printed)[:MOST_MARKS]):
         mark = pygame.Rect(0, 0, MARK_SIDE, MARK_SIDE)
@@ -229,15 +246,15 @@ def _draw_marks(painter: Painter, placed: PlacedCard, printed: Card) -> None:
             mark.bottomleft = rect.left + 14 + index * (MARK_SIDE + 2), rect.bottom - 4
         else:
             mark.topright = rect.right - 4, rect.top + 46 + index * (MARK_SIDE + 2)
-        painter.image("ui/icon_button.png", mark)
-        painter.image(f"icons/{keyword.icon}.png", mark.inflate(-10, -10), color=style.KEYWORD)
+        painter.image("ui/icon_button.png", mark, color=shade)
+        painter.image(f"icons/{keyword.icon}.png", mark.inflate(-10, -10), color=_shaded(style.KEYWORD, shade))
     if card.summoning_sick:
         sleep = pygame.Rect(0, 0, 54, 54)
         sleep.center = rect.center
-        painter.image("ui/icon_button.png", sleep, opacity=0.85)
-        painter.image("icons/icon_summoning_sickness.png", sleep.inflate(-18, -18), color="#c9b8ff")
+        painter.image("ui/icon_button.png", sleep, opacity=0.85, color=shade)
+        painter.image("icons/icon_summoning_sickness.png", sleep.inflate(-18, -18), color=_shaded("#c9b8ff", shade))
     if card.mana_on_destroy:
         grant = pygame.Rect(0, 0, 38, 38)
         grant.bottomright = rect.right - 2, rect.bottom - 34
-        painter.image("ui/icon_button.png", grant)
-        painter.image("icons/icon_mana_on_destroy.png", grant.inflate(-12, -12), color=style.GOOD)
+        painter.image("ui/icon_button.png", grant, color=shade)
+        painter.image("icons/icon_mana_on_destroy.png", grant.inflate(-12, -12), color=_shaded(style.GOOD, shade))

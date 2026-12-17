@@ -206,7 +206,7 @@ def test_cards_that_do_something_are_paid_for_without_asking(zones):
     player.press("Play card")
 
     assert player.asked == []
-    assert player.controls.choice.confirm == "Pay"
+    assert player.controls.choice.pays
 
 
 def test_paying_can_be_cancelled():

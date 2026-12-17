@@ -334,10 +334,7 @@ class MatchScreen(Screen):
         painter.background("match")
 
         def draw_board(board: Board, hidden: frozenset[int]) -> None:
-            if self._graveyards:
-                board.draw(painter, self.controls, None, hidden)
-            else:
-                board.draw(painter, self.controls, self._hovered, hidden, mouse)
+            board.draw(painter, self.controls, None if self._graveyards else self._hovered, hidden)
             # under whatever moves or flashes
             if not self._stage.shows_banner:
                 self._draw_ribbon(painter)

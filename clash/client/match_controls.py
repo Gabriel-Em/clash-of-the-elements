@@ -32,6 +32,8 @@ class Choice:
     cancellable: bool = False
     # the order of the chosen cards matters
     ordered: bool = False
+    # mana to pay with, whose zone lights up instead of every card in it
+    pays: bool = False
     is_valid: Callable[[Sequence[int]], bool] = lambda chosen: True
 
 
@@ -209,6 +211,7 @@ class MatchControls:
                 lambda mana: m.PlayCard(uid, mana),
                 uid,
                 cancellable=True,
+                pays=True,
                 is_valid=lambda mana: any(self._card(paid).element == card.element for paid in mana),
             ),
             self._suggest_payment(card),
