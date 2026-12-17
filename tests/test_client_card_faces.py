@@ -345,6 +345,67 @@ def test_face_shows_the_data_of_its_card(change):
     )
 
 
+def power_ink(printed, face, width):
+    """Where the power is printed, faint edges and all, in the units of a card 750 wide: the pixels that change with
+    the power, since every digit is as high as the others."""
+    first, second = card_faces.render(printed, face, width), card_faces.render(replace(printed, power=1), face, width)
+    changed = [
+        (x, y)
+        for y in range(width, first.get_height())
+        for x in range(width)
+        if first.get_at((x, y)) != second.get_at((x, y))
+    ]
+    xs, ys = [x for x, _ in changed], [y for _, y in changed]
+    scale = 750 / width
+    return (min(xs) * scale, min(ys) * scale, (max(xs) + 1) * scale, (max(ys) + 1) * scale)
+
+
+# the sizes of the battle zone, the hand, the raised card of the hand and the inspector
+@pytest.mark.parametrize(
+    ("face", "width"), [
+        (Face.COMPACT, 100),
+        (Face.COMPACT, 140),
+        (Face.COMPACT, 750),
+        (Face.FULL, 156),
+        (Face.FULL, 264),
+        (Face.FULL, 320),
+        (Face.FULL, 750),
+    ],
+)
+@pytest.mark.parametrize("power", [8000, 500])
+def test_power_lies_in_the_middle_of_its_plate_at_every_size(face, width, power):
+    left, top, right, bottom = power_ink(replace(BY_NAME["Zrul"], power=power), face, width)
+
+    # one pixel of the card, for rounding
+    pixel = 750 / width
+    # measured on the frames: the bright borders of the plate end at y 925 and begin again at y 1005
+    assert 925 < top and bottom < 1005
+    # on full cards the eye goes by the dark inside of the plate, whose bevel is thicker at the top
+    middle = 968 if face is Face.FULL else 965
+    assert abs((top + bottom) / 2 - middle) <= pixel / 2 + 0.5
+    if face is Face.COMPACT:
+        # measured on the compact frames: the plate spans x 211 to 539
+        assert 211 < left and right < 539
+        assert abs((left + right) / 2 - 375) <= pixel + 1
+
+
+# the inspector in windows from 720 to 1440 pixels high, and the whole frame
+@pytest.mark.parametrize("width", [213, 267, 299, 320, 356, 374, 427, 750])
+@pytest.mark.parametrize("name", ["Zrul", "Murriephan, The Puny"])
+def test_type_lies_a_little_below_the_middle_of_its_band(name, width):
+    creature = BY_NAME[name]
+    short, long = (card_faces.render(replace(creature, race=race), Face.FULL, width) for race in ("H", "HHHHHH"))
+    band = range(round(595 * width / 750), round(680 * width / 750))
+    changed = [(x, y) for y in band for x in range(width) if short.get_at((x, y)) != long.get_at((x, y))]
+    # only the last capital, beyond where the shorter line ends
+    right = max(x for x, _ in changed)
+    ys = [y for x, y in changed if x >= right - 10 * width / 750]
+    middle = (min(ys) + max(ys) + 1) / 2 * 750 / width
+
+    # measured on the frames: the band is from y 601 to 673, and a highlight along its top makes it look lower
+    assert abs(middle - 639) <= 750 / width / 2 + 0.5
+
+
 def test_backs_are_the_same_whatever_the_card():
     assert card_faces.render_back(200).get_size() == (200, 280)
     assert pixels(card_faces.render_back(200)) != pixels(card_faces.render_safeguard(200, number=3))

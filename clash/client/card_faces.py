@@ -5,6 +5,7 @@ All measures are those of the frames, which are 750 pixels wide, and are scaled 
 
 import functools
 import json
+import math
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
@@ -26,12 +27,17 @@ COMPACT_ART = (74, 78, 602, 900)
 COST = (113, 107)
 NAME = (230, 76, 338, 60)
 TYPE_LINE = (96, 610, 558, 52)
+# of its capitals, a little below the middle of the band: a highlight along the top makes that look higher
+TYPE_MIDDLE = 639
 # inside the dark panel behind the rules (x 84 to 664, y 682 to 967), with a margin
 RULES_BOX = (104, 698, 540, 253)
 RULES_MARGIN = (20, 16)
 # with the bevel around it, whose slanted left edge is never left of x 444
 POWER_PLATE = (444, 906, 254, 106)
-COMPACT_PLATE = (375, 985)
+# the middle of the plate with the power, between its bright borders, which the eye goes by
+COMPACT_PLATE = (375, 965)
+# on full cards a little lower: the eye goes by the dark inside of the plate, whose bevel is thicker at the top
+POWER_MIDDLE = 968
 SAFEGUARD_SOCKET = (375, 525)
 
 NAME_SIZES = range(46, 18, -1)
@@ -107,6 +113,11 @@ def _scaled(measures: tuple[int, ...], width: int) -> pygame.Rect:
 
 def _point(measures: tuple[int, int], width: int) -> tuple[int, int]:
     return round(measures[0] * width / FRAME_WIDTH), round(measures[1] * width / FRAME_WIDTH)
+
+
+def _exact_point(measures: tuple[int, int], width: int) -> tuple[float, float]:
+    """Unrounded, for text that is placed by its letters and rounded only once."""
+    return measures[0] * width / FRAME_WIDTH, measures[1] * width / FRAME_WIDTH
 
 
 def _pixels(size: float, width: int) -> int:
@@ -205,10 +216,10 @@ def render(card: Card, face: Face, width: int, focus: tuple[float, float] | None
         _draw_element(image, element, window, round(width * 0.62))
         return image
     if card.power:
-        _centered(image, str(card.power), Typeface.DISPLAY, _pixels(90, width), _point(COMPACT_PLATE, width))
+        _centered(image, str(card.power), Typeface.DISPLAY, _pixels(74, width), _exact_point(COMPACT_PLATE, width), ink=True)
     elif card.type is CardType.SPELL:
         size = _pixels(62, width)
-        _centered(image, "SPELL", Typeface.DISPLAY, size, _point(COMPACT_PLATE, width), style.SOFT_TEXT)
+        _centered(image, "SPELL", Typeface.DISPLAY, size, _exact_point(COMPACT_PLATE, width), style.SOFT_TEXT, ink=True)
     return image
 
 
@@ -265,7 +276,12 @@ def _draw_printing(image: pygame.Surface, card: Card, width: int) -> None:
     size = _pixels(34, width)
     while size > 1 and style.font(Typeface.BODY_BOLD, size).size(kind)[0] > box.width:
         size -= 1
-    _centered(image, kind, Typeface.BODY_BOLD, size, box.center, style.SOFT_TEXT)
+    font = style.font(Typeface.BODY_BOLD, size)
+    capital = font.render("H", True, "white").get_bounding_rect()
+    printed = font.render(kind, True, style.SOFT_TEXT)
+    # by the capitals, so that descenders don't lift the line
+    top = math.floor(TYPE_MIDDLE * width / FRAME_WIDTH - (capital.top + capital.bottom) / 2 + 0.5)
+    image.blit(printed, (box.centerx - printed.get_width() // 2, top))
 
     rules = lay_out_rules(card, width)
     for line in rules.lines:
@@ -277,8 +293,8 @@ def _draw_printing(image: pygame.Surface, card: Card, width: int) -> None:
                 image.blit(text, (rules.left + piece.x, rules.top + line.top))
 
     if card.power:
-        center = _point((593, 967), width)
-        _centered(image, str(card.power), Typeface.DISPLAY, _pixels(58, width), center)
+        center = _exact_point((593, POWER_MIDDLE), width)
+        _centered(image, str(card.power), Typeface.DISPLAY, _pixels(58, width), center, ink=True)
 
 
 def _centered(
@@ -286,8 +302,17 @@ def _centered(
     text: str,
     typeface: Typeface,
     pixels: int,
-    center: tuple[int, int],
+    center: tuple[float, float],
     color: str = style.TEXT,
+    ink: bool = False,
 ) -> None:
+    """By default the font's line is centered, which leaves room for descenders. `ink` centers the letters
+    themselves, for a panel that capitals and digits should fill evenly."""
     rendered = style.font(typeface, pixels).render(text, True, color)
-    image.blit(rendered, rendered.get_rect(center=center))
+    if ink:
+        letters = rendered.get_bounding_rect()
+        left = round(center[0] - letters.width / 2) - letters.left
+        top = round(center[1] - letters.height / 2) - letters.top
+        image.blit(rendered, (left, top))
+    else:
+        image.blit(rendered, rendered.get_rect(center=(round(center[0]), round(center[1]))))
