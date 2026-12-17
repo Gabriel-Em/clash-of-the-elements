@@ -134,8 +134,8 @@ def place_side(side: SideView, own: bool, cards: Mapping[int, Card]) -> list[Pla
 
 
 def mana_order(mana: Iterable[CardView], cards: Mapping[int, Card]) -> list[CardView]:
-    """By element, and within an element the ready ones first."""
-    return sorted(mana, key=lambda view: (ELEMENT_ORDER[cards[view.card].element], view.engaged))
+    """By element, and within an element in the order it was played, so that engaging and readying move nothing."""
+    return sorted(mana, key=lambda view: ELEMENT_ORDER[cards[view.card].element])
 
 
 def _row(

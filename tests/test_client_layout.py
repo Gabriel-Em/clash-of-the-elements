@@ -114,7 +114,7 @@ def test_any_amount_of_mana_fits_and_can_be_reached(count):
         assert can_be_reached(placed, cards)
 
 
-def test_mana_is_grouped_by_element_with_engaged_cards_last():
+def test_mana_is_grouped_by_element_in_the_order_it_was_played():
     names = ["June", engaged("Zrul"), "Flux", "Zrul", engaged("Volta"), "Ejzif", "Terrane", "Baraq"]
     table = Table(mine={"mana": names})
 
@@ -122,14 +122,25 @@ def test_mana_is_grouped_by_element_with_engaged_cards_last():
 
     assert [(CARDS[card.card].name, card.engaged) for card in ordered] == [
         ("Flux", False),
-        ("Baraq", False),
         ("Volta", True),
+        ("Baraq", False),
         ("Terrane", False),
         ("Ejzif", False),
-        ("Zrul", False),
         ("Zrul", True),
+        ("Zrul", False),
         ("June", False),
     ]
+
+
+def test_engaging_mana_moves_none_of_it():
+    table = Table(mine={"mana": ["Zrul", "Flux", "Zrul", "Zrul", "June"]})
+    before = layout.place_side(view_for(table.match, ME).own, True, CARDS)
+
+    table.match.zones[ME]["mana"][0].engaged = True
+    after = layout.place_side(view_for(table.match, ME).own, True, CARDS)
+
+    # only turned, at the place it had
+    assert [placed.view.uid for placed in after] == [placed.view.uid for placed in before]
 
 
 def test_battle_cards_shrink_before_they_overlap():
