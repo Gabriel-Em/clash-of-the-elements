@@ -6,13 +6,14 @@ from pathlib import Path
 import pygame
 import pytest
 
-from clash.client import assets, drawing
+from clash.client import assets, cursors, drawing
+from clash.client.cursors import Cursor
 from tools.package_windows_client import add_program
 
 ROOT = Path(__file__).parent.parent
 CARD_LIST = (ROOT / "docs" / "cards.md").read_text(encoding="utf-8")
 CARD_IDS = re.findall(r"^\| `([a-z0-9_]+)` \|", CARD_LIST, re.MULTILINE)
-SHIPPED = {"avatars", "backgrounds", "card_art", "fonts", "frames", "icons", "ui", "vfx"}
+SHIPPED = {"avatars", "backgrounds", "card_art", "cursors", "fonts", "frames", "icons", "ui", "vfx"}
 
 
 def square(side):
@@ -20,6 +21,59 @@ def square(side):
 
 
 # finding files
+
+
+def test_every_cursor_is_described_with_a_hotspot_on_its_canvas():
+    described = cursors.described()
+
+    assert set(described) == set(Cursor)
+    for hotspot in described.values():
+        assert all(0 <= value < cursors.CANVAS for value in hotspot)
+
+
+def drawn_cursor(folder, name):
+    image = pygame.Surface((cursors.CANVAS, cursors.CANVAS), pygame.SRCALPHA)
+    image.fill((255, 0, 0, 255))
+    pygame.image.save(image, folder / f"cursor_{name}.png")
+
+
+@pytest.fixture
+def cursor_folder(tmp_path, monkeypatch):
+    monkeypatch.setattr(cursors, "FOLDER", tmp_path)
+    cursors.make.cache_clear()
+    yield tmp_path
+    cursors.make.cache_clear()
+
+
+def test_cursor_is_drawn_from_its_file_at_the_size_asked_for(cursor_folder):
+    drawn_cursor(cursor_folder, "target")
+
+    made = cursors.make(Cursor.TARGET, 32)
+
+    # the reticle's hotspot is the middle of its canvas
+    assert made.type == "color"
+    assert made.data[0] == (16, 16)
+    assert made.data[1].get_size() == (32, 32)
+
+
+def test_missing_cursor_is_replaced_by_the_default_one(cursor_folder):
+    drawn_cursor(cursor_folder, "default")
+
+    (hotspot, image), (default_hotspot, default_image) = cursors.make(Cursor.ATTACK, 48).data, cursors.make(
+        Cursor.DEFAULT, 48
+    ).data
+    assert hotspot == default_hotspot == (3, 3)
+    assert pygame.image.tobytes(image, "RGBA") == pygame.image.tobytes(default_image, "RGBA")
+
+
+def test_without_any_files_the_cursor_of_the_system_stays(cursor_folder):
+    assert cursors.make(Cursor.POINT, 32) is None
+    assert cursors.make(Cursor.DEFAULT, 32) is None
+
+
+@pytest.mark.parametrize(("window", "size"), [((1280, 720), 32), ((1920, 1080), 32), ((2560, 1440), 48), ((3840, 2160), 48)])
+def test_cursors_grow_on_large_windows(window, size):
+    assert cursors.size_for(window) == size
 
 
 def test_every_card_of_the_list_has_its_art_and_nothing_else_does():

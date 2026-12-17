@@ -1,0 +1,68 @@
+{
+  "files": "cursor_<name>.png in this folder: RGBA, a 64x64 canvas each. A missing file is replaced by cursor_default.png, and without that by the cursor of the system.",
+  "size": "Scaled down to 32 pixels on windows up to 1200 pixels high and to 48 above, so the shape has to stay clear at 32: bold, with few details.",
+  "look": "The metal and gold of the UI kit, a dark outline of 2 to 3 pixels and a small shadow drawn in, so that it reads on the dark board and on bright artwork alike. All of one family: the same outline and the same direction of light.",
+  "hotspot": "The pixel of the 64x64 canvas that clicks, as [x, y] from the top left. Change it here if a drawing puts it elsewhere.",
+  "cursors": {
+    "default": {
+      "hotspot": [4, 4],
+      "shape": "Arrow",
+      "shown when": "Nothing under the mouse reacts"
+    },
+    "point": {
+      "hotspot": [22, 4],
+      "shape": "Hand with the index finger out",
+      "shown when": "Something can be clicked: buttons, graveyards, menu entries, a card to choose, a safeguard to order"
+    },
+    "grab": {
+      "hotspot": [32, 32],
+      "shape": "Open hand",
+      "shown when": "Over a card that can be dragged now: to mana, to battle, a Defender to block with"
+    },
+    "grabbing": {
+      "hotspot": [32, 32],
+      "shape": "Closed hand",
+      "shown when": "While a card is dragged"
+    },
+    "attack": {
+      "hotspot": [32, 32],
+      "shape": "Sword in a crosshair",
+      "shown when": "Aiming an attack, over a legal target"
+    },
+    "target": {
+      "hotspot": [32, 32],
+      "shape": "Rune reticle, without a sword",
+      "shown when": "Choosing the target of an effect, over a valid one"
+    },
+    "block": {
+      "hotspot": [32, 32],
+      "shape": "Shield",
+      "shown when": "Dragging a blocker over the attacker it would block"
+    },
+    "look": {
+      "hotspot": [32, 32],
+      "shape": "Eye, unlike the icon of Hunter",
+      "shown when": "Choosing safeguards to look at"
+    },
+    "forbidden": {
+      "hotspot": [4, 4],
+      "shape": "Small arrow with a small slashed circle beside it",
+      "shown when": "Over what can't take the dragged card, the arrow or the click"
+    },
+    "inspect": {
+      "hotspot": [26, 26],
+      "shape": "Magnifier",
+      "shown when": "Over a card that can only be looked at, such as the opponent's"
+    },
+    "text": {
+      "hotspot": [32, 32],
+      "shape": "I-beam",
+      "shown when": "Text fields: chat, login, deck names"
+    },
+    "wait": {
+      "hotspot": [32, 32],
+      "shape": "Hourglass or a turning rune, still",
+      "shown when": "Connecting and while a match loads, never during the opponent's turn"
+    }
+  }
+}

@@ -21,7 +21,7 @@ NAME = "Clash of the Elements"
 PACKAGE = ROOT / "dist" / "clash-of-the-elements-windows.zip"
 CLIENT_PARTS = ("cards", "client", "protocol", "rules")
 # listed, so that working files don't slip into the package; the client plays no audio
-ASSET_FOLDERS = ("avatars", "backgrounds", "card_art", "fonts", "frames", "icons", "ui", "vfx")
+ASSET_FOLDERS = ("avatars", "backgrounds", "card_art", "cursors", "fonts", "frames", "icons", "ui", "vfx")
 
 # where the packaged Python looks for modules, relative to its own folder
 MODULE_PATHS = "python314.zip\n.\nlib\n"

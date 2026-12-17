@@ -11,6 +11,9 @@ from collections.abc import Sequence
 import pygame
 from pygame._sdl2 import video
 
+from clash.client import cursors
+from clash.client.cursors import Cursor
+
 # as little as the game can still be used at
 MINIMUM_WINDOW = (960, 540)
 
@@ -90,6 +93,8 @@ class Display:
             self._window.minimum_size = MINIMUM_WINDOW
         self._renderer = video.Renderer(self._window, vsync=vsync)
         self._textures: weakref.WeakSet[Texture] = weakref.WeakSet()
+        # None is the arrow of the system, which a new window starts with
+        self._cursor: pygame.Cursor | None = None
         self.canvas = pygame.Surface(canvas_size)
         self._canvas_texture = video.Texture(
             self._renderer, canvas_size, streaming=True, scale_quality=video.SCALEQUALITY_LINEAR
@@ -118,6 +123,12 @@ class Display:
         self._window.destroy()
 
     # the mouse
+
+    def set_cursor(self, cursor: Cursor) -> None:
+        shown = cursors.make(cursor, cursors.size_for(self.size))
+        if shown is not self._cursor:
+            self._cursor = shown
+            pygame.mouse.set_cursor(shown or pygame.SYSTEM_CURSOR_ARROW)
 
     def pointer(self, size: tuple[int, int]) -> tuple[int, int]:
         """The mouse, in a picture of this size that is fitted into the window."""

@@ -48,9 +48,13 @@ class NoScreen:
         # a surface of its own, so that a test can have more than one window
         self.canvas = pygame.Surface(LOGICAL_SIZE)
         self.title = ""
+        self.cursor = None
 
     def set_title(self, title):
         self.title = title
+
+    def set_cursor(self, cursor):
+        self.cursor = cursor
 
     def pointer(self, size):
         return pygame.mouse.get_pos()

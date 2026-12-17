@@ -339,6 +339,8 @@ Each artwork is cropped around a point of its own, kept in `clash/client/focal_p
 uv run python -m tools.focal_points
 ```
 
+Mouse cursors are drawn from `assets/cursors/cursor_<name>.png`. `assets/cursors/cursors.json` describes each one, with its size, look and hotspot. A missing file is replaced by the default cursor, and without that by the system's.
+
 #### Changing dependencies
 
 Dependencies are declared in `pyproject.toml`. After changing them, regenerate `requirements.txt`:

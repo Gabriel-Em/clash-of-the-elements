@@ -9,6 +9,7 @@ from clash.client.animation import Stage, Step, deal_steps, is_untouched, steps_
 from clash.client.board import Board, GraveyardView, collection, pulse
 from clash.client.card_faces import Face
 from clash.client.countdown import Countdown
+from clash.client.cursors import Cursor
 from clash.client.layout import PlacedCard
 from clash.client.match_controls import Button, MatchControls
 from clash.client.match_panels import Inspector, MatchChat, Plate, avatars_for, draw_rope, draw_tooltip, draw_turn
@@ -264,6 +265,21 @@ class MatchScreen(Screen):
             self._open_graveyards()
         elif placed := self._card_at(position):
             self.controls.click(placed.view.uid)
+
+    def cursor(self) -> Cursor:
+        widget = super().cursor()
+        position = self.mouse_position()
+        if widget is not Cursor.DEFAULT or position is None:
+            return widget
+        # in the order that a click looks for them
+        if not self._graveyards and self.board.is_graveyard(position):
+            return Cursor.POINT
+        placed = self._card_at(position)
+        if placed and placed.view.uid in self.controls.clickable:
+            return Cursor.POINT
+        if placed and placed.view.card:
+            return Cursor.INSPECT
+        return Cursor.DEFAULT
 
     def _card_at(self, position: tuple[int, int] | None) -> PlacedCard | None:
         if position is None:

@@ -2,10 +2,11 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 import pygame
-from pygame_gui.elements import UITextEntryLine
+from pygame_gui.elements import UIButton, UITextEntryLine
 
 from clash.client import look
 from clash.client.connection import Connected
+from clash.client.cursors import Cursor
 from clash.protocol import messages as m
 
 if TYPE_CHECKING:
@@ -57,6 +58,17 @@ class Screen:
         if self.app.dialog or self.ui.get_hovering_any_element():
             return None
         return self.app.pointer()
+
+    def cursor(self) -> Cursor:
+        """What a click at the mouse would do. Screens that draw things to click add those."""
+        for element in self.ui.get_sprite_group().sprites():
+            if not (element.visible and element.hovered):
+                continue
+            if isinstance(element, UITextEntryLine):
+                return Cursor.TEXT
+            if isinstance(element, UIButton) and element.is_enabled:
+                return Cursor.POINT
+        return Cursor.DEFAULT
 
     def draw(self, surface: pygame.Surface) -> None:
         """Draws what lies between the background and the widgets."""

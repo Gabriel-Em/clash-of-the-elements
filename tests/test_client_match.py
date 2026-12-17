@@ -6,6 +6,7 @@ from window import Window
 from clash.cards import Zone
 from clash.client.board import Board
 from clash.client.card_faces import Face
+from clash.client.cursors import Cursor
 from clash.client.layout import OPPONENT_ZONES, OWN_ZONES, SCREEN, spread
 from clash.client.match_panels import AVATARS, avatars_for
 from clash.client.screens.match import MatchScreen
@@ -365,6 +366,36 @@ def test_card_is_enlarged_while_the_right_button_is_held_down():
     window.frames()
 
     assert window.screen._enlarged is None
+
+
+# the cursor
+
+
+def test_cursor_shows_what_a_click_would_do():
+    table = Table(Phase.MANA, {"hand": ["Flux"]}, {"battle": ["Baraq"]})
+    window = MatchWindow(table)
+
+    def cursor_at(position):
+        window.hover(position)
+        return window.app.display.cursor
+
+    assert cursor_at(window.card_position(table.mine("Flux"))) == Cursor.POINT
+    assert cursor_at(OWN_ZONES[Zone.GRAVEYARD].center) == Cursor.POINT
+    assert cursor_at(window.button("Next phase").rect.center) == Cursor.POINT
+    assert cursor_at(window.screen.chat.field.rect.center) == Cursor.TEXT
+    assert cursor_at(window.card_position(table.theirs("Baraq"))) == Cursor.INSPECT
+    assert cursor_at(window.card_position(table.safeguards(1)[0])) == Cursor.DEFAULT
+    assert cursor_at(OWN_ZONES[Zone.BATTLE].center) == Cursor.DEFAULT
+
+
+def test_cursor_points_only_at_what_can_be_chosen_while_the_graveyards_are_open():
+    table = Table(Phase.MANA, {"hand": ["Flux"], "graveyard": ["Baraq"]})
+    window = MatchWindow(table)
+    window.click_at(OWN_ZONES[Zone.GRAVEYARD].center)
+
+    window.hover(window.card_position(table.mine("Baraq")))
+
+    assert window.app.display.cursor == Cursor.INSPECT
 
 
 # graveyards

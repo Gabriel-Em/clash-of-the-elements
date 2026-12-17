@@ -6,6 +6,7 @@ from window import Window
 from clash.client.connection import Disconnected
 from clash.client import countdown
 from clash.client.countdown import Countdown
+from clash.client.cursors import Cursor
 from clash.client.screens.lobby import LobbyScreen
 from clash.client.screens.login import SHOWN_CARDS, LoginScreen
 from clash.client.screens.match import MatchScreen
@@ -79,6 +80,17 @@ def test_logging_in_with_the_mouse_does_not_take_over_a_session(window):
     window.click("Log in")
 
     assert window.sent == [m.Login("alice", "password", take_over=False)]
+
+
+def test_cursor_shows_what_can_be_typed_into_and_clicked(window):
+    def cursor_at(position):
+        pygame.mouse.set_pos(position)
+        window.frames()
+        return window.app.display.cursor
+
+    assert cursor_at(window.app.screen.fields[0].rect.center) == Cursor.TEXT
+    assert cursor_at(window.button("Log in").rect.center) == Cursor.POINT
+    assert cursor_at((5, 5)) == Cursor.DEFAULT
 
 
 def test_password_is_not_readable(window):

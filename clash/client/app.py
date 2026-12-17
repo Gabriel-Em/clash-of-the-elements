@@ -94,6 +94,7 @@ class App:
         self.ui.update(seconds)
 
     def draw(self) -> None:
+        self.display.set_cursor(self.screen.cursor())
         if self.screen.DRAWS_NATIVELY:
             self.painter.begin()
             self.screen.draw_natively(self.painter)
