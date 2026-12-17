@@ -2,6 +2,7 @@ import pytest
 from table import BY_NAME, CARDS, ME, OPPONENT, Table, engaged
 
 from clash.cards import Action, CardType, Effect, Side, State, Trigger, Zone
+from clash.client.hidden_notices import Notice
 from clash.client.match_controls import MatchControls
 from clash.client.match_texts import describe_effect
 from clash.protocol import messages as m
@@ -15,7 +16,11 @@ class Player:
         self.table = table
         self.number = number
         self.sent = []
-        self.controls = MatchControls(CARDS, view_for(table.match, number), self.sent.append)
+        # what the player was asked to confirm, and what confirming does
+        self.asked = []
+        self.controls = MatchControls(
+            CARDS, view_for(table.match, number), self.sent.append, lambda *question: self.asked.append(question)
+        )
 
     def deliver(self):
         """Carries out the last request and shows the new state."""
@@ -164,6 +169,44 @@ def test_selected_mana_can_be_exchanged():
     assert player.sent == [m.PlayCard(table.mine("Cyclonius"), (junes[1], junes[2], volta))]
     player.deliver()
     assert table.names(ME, "battle") == ["Cyclonius"]
+
+
+def test_spell_that_would_find_no_target_is_only_paid_for_once_the_player_confirms():
+    player = Player(Table(mine={"hand": ["Elemental Burn"], "mana": ["Zrul"] * 4}))
+    player.click(player.table.mine("Elemental Burn"))
+    player.press("Play card")
+
+    [(notice, text, proceed)] = player.asked
+    assert notice is Notice.SPELL_WITHOUT_TARGETS
+    assert text == "Elemental Burn has nothing to target right now, so it would go to the graveyard and do nothing."
+    assert player.controls.choice is None and player.sent == []
+
+    proceed()
+    player.press("Pay")
+    player.deliver()
+    assert player.table.names(ME, "graveyard") == ["Elemental Burn"]
+
+
+@pytest.mark.parametrize(
+    "zones",
+    [
+        # a target to destroy
+        ({"hand": ["Elemental Burn"], "mana": ["Zrul"] * 4}, {"battle": ["Flux"]}),
+        # a creature lands on the board even with no enemy mana to return
+        ({"hand": ["Cyclonius"], "mana": ["Flux"] * 3}, {}),
+    ],
+    ids=["spell with a target", "creature"],
+)
+def test_cards_that_do_something_are_paid_for_without_asking(zones):
+    mine, theirs = zones
+    player = Player(Table(mine=mine, theirs=theirs))
+    played = mine["hand"][0]
+    player.click(player.table.mine(played))
+
+    player.press("Play card")
+
+    assert player.asked == []
+    assert player.controls.choice.confirm == "Pay"
 
 
 def test_paying_can_be_cancelled():

@@ -13,6 +13,7 @@ dist/
 /server.key
 /client_settings.toml
 remembered_login.json
+hidden_notices.json
 
 .vscode/
 .idea/

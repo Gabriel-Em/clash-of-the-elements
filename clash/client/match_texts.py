@@ -3,6 +3,7 @@
 from collections.abc import Sequence
 
 from clash.cards import Action, CardType, Effect, Side, Zone
+from clash.client.hidden_notices import Notice
 from clash.rules import DecisionKind, Phase
 
 WAITING = {
@@ -70,6 +71,14 @@ def describe_effect(effect: Effect, count: int) -> str:
     else:
         purpose = f"move to {whose} {ZONES[effect.destination]}"
     return f"Choose {amount}{where}{limits} to {purpose}."
+
+
+# the title of the question and the button that goes on
+CONFIRMATIONS = {Notice.SPELL_WITHOUT_TARGETS: ("Nothing to target", "Play anyway")}
+
+
+def without_targets(name: str) -> str:
+    return f"{name} has nothing to target right now, so it would go to the graveyard and do nothing."
 
 
 def list_safeguards(numbers: Sequence[int]) -> str:

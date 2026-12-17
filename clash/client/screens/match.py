@@ -5,12 +5,14 @@ from collections.abc import Callable
 import pygame
 
 from clash.client import layout, skin, style
+from clash.client import match_texts as texts
 from clash.client.animation import Stage, Step, deal_steps, is_untouched, steps_for
 from clash.client.board import Board, GraveyardView, collection, pulse
 from clash.client.card_faces import Face
 from clash.client.countdown import Countdown
 from clash.client.cursors import Cursor
 from clash.client.layout import PlacedCard
+from clash.client.hidden_notices import Notice
 from clash.client.match_controls import Button, MatchControls
 from clash.client.match_panels import Inspector, MatchChat, Plate, avatars_for, draw_rope, draw_tooltip, draw_turn
 from clash.client.painter import Painter
@@ -66,7 +68,7 @@ class MatchScreen(Screen):
         self._prepared_scale: float | None = None
         self._last_pass: str | None = None
         self._arming = 0.0
-        self.controls = MatchControls(self._cards, state.view, app.send)
+        self.controls = MatchControls(self._cards, state.view, app.send, self._confirm)
         self._stage = Stage(state.view)
 
         self._preview = Inspector()
@@ -201,6 +203,21 @@ class MatchScreen(Screen):
             "Are you sure that you want to surrender? This counts as a loss.",
             [("Surrender", self._surrender), ("Cancel", None)],
         )
+
+    def _confirm(self, notice: Notice, text: str, proceed: Callable[[], None]) -> None:
+        if notice in self.app.notices:
+            proceed()
+            return
+        title, go_on = texts.CONFIRMATIONS[notice]
+
+        def answered(confirmed: bool) -> None:
+            if dialog.hidden:
+                self.app.hide_notice(notice)
+            if confirmed:
+                proceed()
+
+        buttons = [(go_on, lambda: answered(True)), ("Cancel", lambda: answered(False))]
+        dialog = self.app.ask(title, text, buttons, hideable=True)
 
     def _surrender(self) -> None:
         # the match can end while the player is asked

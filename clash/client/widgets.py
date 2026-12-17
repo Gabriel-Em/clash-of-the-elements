@@ -180,12 +180,15 @@ class Dialog(UIWindow):
         buttons: Sequence[tuple[str, Callable[[], None] | None]],
         closed: Callable[[], None],
         max_answer_length: int = 0,
+        hideable: bool = False,
     ):
         """The first button is also pressed by Enter, and the last one by Escape.
 
-        With a maximum length, the dialog has a text field, whose text is in `answer` once a button was pressed.
+        With a maximum length, the dialog has a text field, whose text is in `answer` once a button was pressed. A
+        hideable one has a box to tick for not being shown again, whose state is in `hidden` once a button was pressed.
         """
         field_height = 56 if max_answer_length else 0
+        field_height += 44 if hideable else 0
         height = 190 + field_height + 26 * (text.count("\n") + len(text) // 55)
         rect = pygame.Rect(0, 0, self.WIDTH, height)
         rect.center = ui.window_resolution[0] // 2, ui.window_resolution[1] // 2
@@ -203,6 +206,10 @@ class Dialog(UIWindow):
         self.field = None
         if max_answer_length:
             self.field = add_field(ui, (28, height - 128, self.WIDTH - 60, 42), max_answer_length, container=self)
+        self.hidden = False
+        self.hide_box = None
+        if hideable:
+            self.hide_box = CheckBox(pygame.Rect(28, height - 112, 24, 24), "Don't show this again", ui, self)
 
         self._closed = closed
         self._commands = [command for _, command in buttons]
@@ -226,6 +233,8 @@ class Dialog(UIWindow):
     def choose(self, choice: int) -> None:
         if self.field:
             self.answer = self.field.get_text()
+        if self.hide_box:
+            self.hidden = self.hide_box.is_checked
         self.kill()
         self._closed()
         if self._commands[choice]:

@@ -348,6 +348,69 @@ def test_view_tells_which_playable_cards_would_find_no_target():
     assert table.match.actions(ME).without_targets == (table.mine(plague, "hand"),)
 
 
+NO_CREATURE = {"mana": ["Zrul"]}
+WEAK_CREATURE = {"battle": ["Volta"]}
+STRONG_CREATURE = {"battle": ["Eliondrox"]}
+
+
+@pytest.mark.parametrize(
+    ("spell", "theirs", "does_nothing"),
+    [
+        ("Cataclysm", {}, True),
+        ("Cataclysm", NO_CREATURE, False),
+        ("Cataclysm", WEAK_CREATURE, False),
+        ("Cataclysm", STRONG_CREATURE, False),
+        ("Tsunami", {}, True),
+        ("Tsunami", NO_CREATURE, True),
+        ("Tsunami", WEAK_CREATURE, False),
+        ("Decadence of Life", NO_CREATURE, True),
+        ("Decadence of Life", STRONG_CREATURE, False),
+        ("Black Plague", NO_CREATURE, True),
+        ("Black Plague", STRONG_CREATURE, False),
+        ("Elemental Burn", STRONG_CREATURE, True),
+        ("Elemental Burn", WEAK_CREATURE, False),
+    ],
+)
+def test_spell_is_without_targets_only_if_all_of_it_would_do_nothing(spell, theirs, does_nothing):
+    table = Table(mine={"hand": [spell]}, theirs=theirs)
+
+    assert table.match.actions(ME).without_targets == ((table.mine(spell, "hand"),) if does_nothing else ())
+
+
+DRAWS = {"trigger": "play", "action": "draw", "count": 1}
+MILLS = {"trigger": "play", "action": "move", "count": 2, "side": "own", "zone": "deck", "destination": "graveyard"}
+DISCARDS = {
+    "trigger": "play", "action": "move", "count": 1, "side": "opponent", "zone": "hand", "destination": "graveyard",
+    "at_random": True,
+}
+FINDS_A_SPELL = {"trigger": "play", "action": "search", "count": 1, "side": "own", "zone": "deck", "card_type": "spell"}
+DISCARDS_A_SPELL = DISCARDS | {"card_type": "spell"}
+
+
+@pytest.mark.parametrize(
+    ("effects", "deck", "their_hand", "does_nothing"),
+    [
+        ([DRAWS], [], [], True),
+        ([DRAWS], ["Flux"], [], False),
+        ([MILLS], [], [], True),
+        ([MILLS], ["Flux"], [], False),
+        ([DISCARDS], ["Flux"], [], True),
+        ([DISCARDS], [], ["Flux"], False),
+        ([DISCARDS, DRAWS], ["Flux"], [], False),
+        ([DISCARDS, DRAWS], [], [], True),
+        # whether there is a spell among them is secret, so only whether there are cards counts
+        ([FINDS_A_SPELL], ["Flux"], [], False),
+        ([DISCARDS_A_SPELL], [], ["Flux"], False),
+        ([], [], [], False),
+    ],
+)
+def test_effects_on_decks_and_hands_find_nothing_only_where_there_are_no_cards(effects, deck, their_hand, does_nothing):
+    trick = card("Trick", power=None, effects=effects)
+    table = Table(mine={"hand": [trick], "deck": deck}, theirs={"hand": their_hand})
+
+    assert bool(table.match.actions(ME).without_targets) is does_nothing
+
+
 def test_view_tells_what_the_next_phase_would_allow():
     mana_phase = Table(Phase.MANA, {"hand": ["Jollish", card("Ogre", cost=11)], "battle": [GOLEM]})
     summon_phase = Table(mine={"battle": [GOLEM, sick(FIRE_IMP)]})

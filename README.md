@@ -260,6 +260,8 @@ It connects to a server on this computer, unless there is a [settings file](#con
 
 With **Remember me** ticked, the next start only needs a click on Log in. The login is kept in `remembered_login.json` in the current folder, without the password: the file contains a token that works only for this server. Don't share it, because whoever has it can log in. To forget the login, untick the box and log in once.
 
+Some questions, such as whether to play a spell that has nothing to target, have a **Don't show this again** box. What is hidden is kept in `hidden_notices.json` in the current folder; deleting the file shows every question again.
+
 With pip, activate the environment and leave out `uv run` in all these commands.
 
 ## Playing over the internet

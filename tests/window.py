@@ -7,6 +7,7 @@ from pygame_gui.elements import UIButton, UILabel, UITextBox
 
 from clash.client.app import App
 from clash.client.connection import Connected
+from clash.client.hidden_notices import HiddenNotices
 from clash.client.look import LOGICAL_SIZE
 from clash.client.style import DESIGN_SIZE
 
@@ -88,7 +89,7 @@ class Window:
             self.connections.append(FakeConnection())
             return self.connections[-1]
 
-        self.app = App(NoScreen(), connect or connect_fake, logins or NoLogins())
+        self.app = App(NoScreen(), connect or connect_fake, logins or NoLogins(), HiddenNotices(None))
 
     @property
     def sent(self):

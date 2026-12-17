@@ -8,6 +8,7 @@ from clash.client.app import TITLE, App
 from clash.client.connection import Connection
 from clash.client.display import Display, initialize
 from clash.client.look import LOGICAL_SIZE
+from clash.client.hidden_notices import HIDDEN_NOTICES_FILE, HiddenNotices
 from clash.client.remembered_login import REMEMBERED_LOGIN_FILE, LoginStore
 from clash.client.settings import SETTINGS_FILE, InvalidSettings, Settings, load_settings
 
@@ -33,7 +34,8 @@ def main():
         pygame.key.set_repeat(400, 35)
         display = Display(TITLE, LOGICAL_SIZE)
         logins = LoginStore(REMEMBERED_LOGIN_FILE, settings.server)
-        app = App(display, lambda: Connection(settings.server, settings.tls), logins)
+        notices = HiddenNotices(HIDDEN_NOTICES_FILE)
+        app = App(display, lambda: Connection(settings.server, settings.tls), logins, notices)
         try:
             app.run()
             app.connection.close()

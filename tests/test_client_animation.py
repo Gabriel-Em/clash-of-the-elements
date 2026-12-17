@@ -67,7 +67,7 @@ def test_every_animation_of_random_matches_can_be_drawn_and_ends_at_the_right_po
     def start(match):
         for player in (ME, OPPONENT):
             view = view_for(match, player)
-            stages[player] = Stage(view), MatchControls(CARDS, view, lambda request: None)
+            stages[player] = Stage(view), MatchControls(CARDS, view, lambda request: None, lambda *question: None)
 
     for seed in range(4):
         stages.clear()

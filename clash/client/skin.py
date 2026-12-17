@@ -13,7 +13,7 @@ from pygame_gui.elements import UIButton, UITextEntryLine
 from clash.client import drawing, style
 from clash.client.painter import Painter
 from clash.client.style import Typeface
-from clash.client.widgets import Dialog
+from clash.client.widgets import CheckBox, Dialog
 
 # the size that the theme gives text fields, with the font and padding that pygame_gui finds the caret with
 FIELD_FONT, FIELD_PADDING = 19, 10
@@ -131,5 +131,17 @@ def draw_dialog(painter: Painter, dialog: Dialog) -> None:
     painter.text(dialog.title, (rect.left + 30, rect.top + 40), style.HEADING, style.GOLD, Typeface.DISPLAY)
     body = pygame.Rect(rect.left + 30, rect.top + 70, rect.width - 60, rect.height - 142)
     painter.paragraph(dialog.text, body, style.BODY)
+    if dialog.hide_box:
+        draw_check_box(painter, dialog.hide_box)
     for index, button in enumerate(dialog.buttons):
         draw_button(painter, button, Kind.PRIMARY if index == 0 else Kind.SECONDARY)
+
+
+def draw_check_box(painter: Painter, box: CheckBox) -> None:
+    rect = pygame.Rect(box.rect)
+    if box.hovered:
+        painter.halo(rect.center, rect.size, style.CYAN, 8, strength=0.35)
+    painter.nine_slice("input_9slice", rect, 8)
+    if box.is_checked:
+        painter.fill(rect.inflate(-10, -10), style.CYAN)
+    painter.text(box.text, (rect.right + 12, rect.centery), style.BODY, style.TEXT)

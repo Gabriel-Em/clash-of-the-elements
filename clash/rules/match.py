@@ -124,7 +124,7 @@ class Actions:
     end_turn: bool = False
     # cards in hand that can't be played and creatures that can't attack, in this phase
     reasons: tuple[Refusal, ...] = ()
-    # playable cards with an effect that would find nothing to choose
+    # playable cards of which everything that they do when played would find nothing
     without_targets: tuple[int, ...] = ()
     # what the next phase would allow, for a move that goes on to it: cards to play after the mana phase, attacks
     # after the summon phase
@@ -261,16 +261,23 @@ class Match:
         return tuple(refusals)
 
     def _lacks_targets(self, card: CardInstance) -> bool:
-        """Whether an effect of the card, once played, would have nothing to choose. A creature counts itself."""
-        for effect in card.card.effects:
-            if effect.trigger is not Trigger.PLAY or effect.count is None or effect.itself:
-                continue
-            if effect.action in (Action.DRAW, Action.SEARCH) or effect.zone in (Zone.DECK, Zone.HAND):
-                continue
-            itself = card.is_creature and effect.zone is Zone.BATTLE and effect.side is not Side.OPPONENT
-            if not self._valid_targets(effect, card) and not (itself and self._is_target(effect, card, card, entered=True)):
-                return True
-        return False
+        """Whether every effect of the card, once played, would find nothing. A creature counts itself."""
+        effects = [effect for effect in card.card.effects if effect.trigger is Trigger.PLAY]
+        return bool(effects) and not any(self._finds_something(effect, card) for effect in effects)
+
+    def _finds_something(self, effect: Effect, card: CardInstance) -> bool:
+        if effect.itself:
+            return True
+        if effect.action is Action.DRAW:
+            return bool(self.zones[card.owner][Zone.DECK])
+        if effect.zone in (Zone.DECK, Zone.HAND):
+            # only whether there are cards: what they are is secret, and the player is told the answer
+            owners = self._affected_players(effect, card)
+            return any(other is not card for owner in owners for other in self.zones[owner][effect.zone])
+        if self._valid_targets(effect, card):
+            return True
+        itself = card.is_creature and effect.zone is Zone.BATTLE and effect.side is not Side.OPPONENT
+        return itself and self._is_target(effect, card, card, entered=True)
 
     def _reckless_attackers(self, player: int) -> list[CardInstance]:
         """Reckless creatures that can attack, which keep the turn from ending."""
@@ -764,12 +771,15 @@ class Match:
         return True
 
     def _valid_targets(self, effect: Effect, source: CardInstance) -> list[CardInstance]:
-        owners = {
+        owners = self._affected_players(effect, source)
+        return [card for owner in owners for card in self.zones[owner][effect.zone] if self._is_target(effect, source, card)]
+
+    def _affected_players(self, effect: Effect, source: CardInstance) -> list[int]:
+        return {
             Side.OWN: [source.owner],
             Side.OPPONENT: [1 - source.owner],
             Side.BOTH: [source.owner, 1 - source.owner],
         }[effect.side]
-        return [card for owner in owners for card in self.zones[owner][effect.zone] if self._is_target(effect, source, card)]
 
     def _is_target(self, effect: Effect, source: CardInstance, card: CardInstance, entered: bool = False) -> bool:
         """Entered: the card is looked at as if it were already in the battle zone, with its printed power."""

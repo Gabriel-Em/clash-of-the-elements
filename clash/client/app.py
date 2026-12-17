@@ -11,6 +11,7 @@ import pygame_gui
 from clash.client import look, skin
 from clash.client.connection import Connected, Connection, Disconnected, VersionMismatch
 from clash.client.display import Display
+from clash.client.hidden_notices import HiddenNotices, Notice
 from clash.client.painter import Painter
 from clash.client.remembered_login import LoginStore, RememberedLogin
 from clash.client.screens.base import Screen
@@ -46,7 +47,9 @@ class _Widgets(pygame_gui.UIManager):
 
 
 class App:
-    def __init__(self, display: Display, connect: Callable[[], Connection], logins: LoginStore):
+    def __init__(
+        self, display: Display, connect: Callable[[], Connection], logins: LoginStore, notices: HiddenNotices
+    ):
         self.display = display
         self.surface = display.canvas
         self.painter = Painter(display)
@@ -65,6 +68,7 @@ class App:
         self.room_chat: deque[m.ChatLine] = deque(maxlen=CHAT_HISTORY)
 
         self.logins = logins
+        self.notices = notices
         self._connect = connect
         self.connection = connect()
         self.connected = False
@@ -159,6 +163,7 @@ class App:
         text: str,
         buttons: Sequence[tuple[str, Callable[[], None] | None]],
         max_answer_length: int = 0,
+        hideable: bool = False,
     ) -> Dialog:
         if self.dialog:
             self.dialog.kill()
@@ -169,7 +174,7 @@ class App:
             if focused:
                 self.screen.focus(focused)
 
-        self.dialog = Dialog(self.ui, title, text, buttons, closed, max_answer_length)
+        self.dialog = Dialog(self.ui, title, text, buttons, closed, max_answer_length, hideable)
         return self.dialog
 
     def reconnect(self) -> None:
@@ -190,6 +195,17 @@ class App:
         except OSError as error:
             logger.warning("Could not change the remembered login: %s", error)
             self.tell("Remember me", "Your choice could not be saved on this computer.")
+
+    def hide_notice(self, notice: Notice) -> None:
+        """If that can't be saved, it stays hidden for as long as the client runs."""
+        try:
+            self.notices.hide(notice)
+        except OSError as error:
+            logger.warning("Could not save the hidden notice: %s", error)
+            self.tell(
+                "Don't show this again",
+                "Your choice could not be saved on this computer, so it only lasts until you close the game.",
+            )
 
     # updates from the server
 

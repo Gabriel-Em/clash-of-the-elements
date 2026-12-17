@@ -7,8 +7,9 @@ except that a payment needs a card of the right element.
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 
-from clash.cards import Card
+from clash.cards import Card, CardType
 from clash.client import match_texts as texts
+from clash.client.hidden_notices import Notice
 from clash.protocol import messages as m
 from clash.rules import Attack, AttackTarget, DecisionKind, MatchView, Phase
 
@@ -44,10 +45,17 @@ class Button:
     passes: bool = False
 
 
+# asks the player to confirm what the text says; the callable is what confirming does
+type Confirm = Callable[[Notice, str, Callable[[], None]], None]
+
+
 class MatchControls:
-    def __init__(self, cards: Mapping[int, Card], view: MatchView, send: Callable[[m.Request], None]):
+    def __init__(
+        self, cards: Mapping[int, Card], view: MatchView, send: Callable[[m.Request], None], confirm: Confirm
+    ):
         self._cards = cards
         self._send_request = send
+        self._confirm = confirm
         # while the opponent is disconnected
         self.paused = False
         # while animations are running
@@ -178,6 +186,18 @@ class MatchControls:
         self.selected = []
 
     def _pay_for(self, uid: int) -> None:
+        card = self._card(uid)
+        if card.type is CardType.SPELL and uid in self.view.actions.without_targets:
+            self._confirm(Notice.SPELL_WITHOUT_TARGETS, texts.without_targets(card.name), lambda: self._go_on_paying(uid))
+        else:
+            self._start_paying(uid)
+
+    def _go_on_paying(self, uid: int) -> None:
+        # the match may have gone on while the player was asked
+        if uid in self.clickable and not self.choice:
+            self._start_paying(uid)
+
+    def _start_paying(self, uid: int) -> None:
         card = self._card(uid)
         self._start(
             Choice(

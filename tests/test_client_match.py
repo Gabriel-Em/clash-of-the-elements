@@ -8,6 +8,7 @@ from clash.client.board import Board
 from clash.client.card_faces import Face
 from clash.client.cursors import Cursor
 from clash.client.layout import OPPONENT_ZONES, OWN_ZONES, SCREEN, spread
+from clash.client.hidden_notices import HiddenNotices, Notice
 from clash.client.match_panels import AVATARS, avatars_for
 from clash.client.screens.match import MatchScreen
 from clash.protocol import messages as m
@@ -214,6 +215,66 @@ def test_playing_and_paying_for_a_card():
     window.click("Pay")
 
     assert window.sent == [m.PlayCard(table.mine("Orkallion"), (mana[0], mana[2], mana[8], mana[5]))]
+
+
+def spell_without_target():
+    window = MatchWindow(Table(mine={"hand": ["Elemental Burn"], "mana": ["Zrul"] * 4}))
+    window.click_card(window.table.mine("Elemental Burn"))
+    window.click("Play card")
+    return window
+
+
+def test_spell_without_a_target_asks_first():
+    window = spell_without_target()
+    assert window.shows("Elemental Burn has nothing to target right now")
+    assert window.screen.controls.choice is None
+
+    window.click("Cancel")
+    assert window.screen.controls.choice is None
+    window.click("Play card")
+    window.click("Play anyway")
+
+    assert window.shows("Choose 4 mana to pay for Elemental Burn.")
+    assert Notice.SPELL_WITHOUT_TARGETS not in window.app.notices
+
+
+def test_question_about_a_spell_without_a_target_can_be_hidden_from_then_on():
+    window = spell_without_target()
+    window.click_at(window.app.dialog.hide_box.rect.center)
+    window.click("Play anyway")
+    assert Notice.SPELL_WITHOUT_TARGETS in window.app.notices
+    window.click("Cancel")
+
+    window.click_card(window.table.mine("Elemental Burn"))
+    window.click("Play card")
+
+    assert not window.shows("nothing to target")
+    assert window.shows("Choose 4 mana to pay for Elemental Burn.")
+
+
+@pytest.mark.parametrize("place", ["no_such_folder/hidden_notices.json", "a_folder"])
+@pytest.mark.parametrize(("answer", "pays"), [("Play anyway", True), ("Cancel", False)])
+def test_hidden_question_that_can_not_be_saved_says_so_and_lasts_while_the_client_runs(
+    tmp_path, caplog, place, answer, pays
+):
+    (tmp_path / "a_folder").mkdir()
+    window = spell_without_target()
+    window.app.notices = HiddenNotices(tmp_path / place)
+    window.click_at(window.app.dialog.hide_box.rect.center)
+
+    window.click(answer)
+
+    assert window.app.dialog.text.startswith("Your choice could not be saved on this computer")
+    assert "hidden notice" in caplog.text
+    window.click("OK")
+    assert bool(window.screen.controls.choice) is pays
+    if pays:
+        window.click("Cancel")
+        window.click_card(window.table.mine("Elemental Burn"))
+    window.click("Play card")
+    # not asked again, and nothing more to tell
+    assert window.app.dialog is None
+    assert window.shows("Choose 4 mana to pay for Elemental Burn.")
 
 
 def test_attacking_safeguards():
