@@ -216,12 +216,13 @@ class App:
         if then:
             then()
 
-    def set_auto_advance(self, on: bool) -> None:
+    def save_preference(self, title: str, change: Callable[[], None]) -> None:
+        """The change holds also if it can't be saved, and then the player is told."""
         try:
-            self.preferences.set_auto_advance(on)
+            change()
         except OSError as error:
             logger.warning("Could not save the preferences: %s", error)
-            self.tell("Auto-advance", NOT_SAVED)
+            self.tell(title, NOT_SAVED)
 
     # updates from the server
 

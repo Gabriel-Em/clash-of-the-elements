@@ -162,6 +162,20 @@ class MatchControls:
         elif len(self.selected) < self.choice.maximum:
             self.selected.append(uid)
 
+    def take_safeguards_by_itself(self, all_of_them: bool, unless_playable: bool) -> None:
+        """Answers for the player as they prefer: a broken safeguard goes to the hand, every one or each that couldn't be
+        played anyway. Safeguards broken together are then taken in the order of their numbers, when all go to the
+        hand, as the order matters only for what is played."""
+        decision = self.view.decision
+        if self.waiting or self.paused or self.busy or not self.choice or decision.player != self.view.player:
+            return
+        match decision.kind:
+            case DecisionKind.REVEAL_SAFEGUARD if all_of_them or (unless_playable and not decision.options):
+                self.send(m.Answer((), decision.number))
+            case DecisionKind.ORDER_SAFEGUARDS if all_of_them:
+                in_order = sorted(decision.options, key=lambda uid: self._visible[uid].safeguard_number)
+                self.send(m.Answer(tuple(in_order), decision.number))
+
     def send(self, request: m.Request) -> None:
         self.waiting = True
         self._send_request(request)

@@ -107,7 +107,7 @@ An attack can also start during the Mana or Summon phase. The phases in between 
 
 #### Breaking safeguards
 
-A broken safeguard goes into its owner's hand. If several break at once, the defending player chooses the order they are revealed in. If a broken card has **Safeguard Active**, its owner can instead play it immediately **for free**, even though it's the opponent's turn.
+A broken safeguard goes into its owner's hand. If several break at once, the defending player chooses the order they are revealed in. If a broken card has **Safeguard Active**, its owner can instead play it immediately **for free**, even though it's the opponent's turn. Playing it is never required.
 
 ![A safeguard is broken and goes to its owner's hand](docs/screenshots/break_safeguard.gif)
 
@@ -237,7 +237,7 @@ While you hold a card, the zones that it can go to light up, along with the mana
 
 An arrow follows the mouse wherever it goes, and what letting go would attack lights up under it. Pointing it at a creature shows both powers and which of them the battle would destroy, and pointing it at something that can't be attacked says why when you let go. A Double Breaker breaks two safeguards: its first arrow stays where it was let go, and a second one follows the mouse to the other. When you are attacked, the arrow of the attack stays on the board, the Defenders that can block glow, and **Block** marks what is attacked; holding a Defender over the mark makes it glow brighter and the Defender green, bends the arrow of the attack onto the Defender, says in the banner that letting go blocks, and shows what the battle would do. A Defender on either of two attacked safeguards blocks the whole attack. Let go there, the Defender flies back to its place and blocks from there.
 
-The button that passes is always at the same place on the right and says what it does: **Skip mana**, **To attack**, **End turn**. With **Auto-advance** on, which is switched by clicking its icon, the Mana and Summon phases pass by themselves once there is nothing left to do in them. The Attack phase never does, so a turn only ends when you end it or its time runs out. The setting is kept in `preferences.json` in the current folder.
+The button that passes is always at the same place on the right and says what it does: **Skip mana**, **To attack**, **End turn**. With **Auto-advance** on, which is switched by clicking its icon, the Mana and Summon phases pass by themselves once there is nothing left to do in them. The Attack phase never does, so a turn only ends when you end it or its time runs out. Two more switches below it decide what happens to your broken safeguards. With **Safeguards to hand** on, every one goes to your hand without asking, also one with Safeguard Active, and several broken at once go in the order of their numbers. With **Ask for Safeguard Active** on, a safeguard that couldn't be played goes to your hand at once, and you are only asked about one that could; your opponent can then tell when you have one, which the game says before switching it on. The first switch counts over the second. All three settings are kept in `preferences.json` in the current folder.
 
 Creatures in the battle zone show the icons of their abilities along their right edge. Two more marks can appear on them: a **moon** means that it can't attack this turn, and a **crystal with a skull** means that it goes to its owner's mana zone when it is destroyed.
 

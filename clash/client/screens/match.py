@@ -29,6 +29,12 @@ FINAL_PAUSE = 0.8
 ARMING_TIME = 0.5
 # a question appears under the mouse that has just let go of a card, where the second click of a double click lands
 QUESTION_HOLD = 0.4
+# what each toggle is called, by its preference
+TOGGLE_LABELS = {
+    "auto_advance": "Auto-advance",
+    "safeguards_to_hand": "Safeguards to hand",
+    "ask_only_for_safeguard_active": "Ask for Safeguard Active",
+}
 # of every frame, for making images of cards before they appear
 PREPARING_TIME = 0.003
 # more would push each other out of the cache
@@ -114,7 +120,20 @@ class MatchScreen(Screen):
         close = pygame.Rect(tray.right - 160, tray.top + 14, 140, 52)
         self._close_button = add_button(self.ui, close, "Close", self._close_graveyards)
         self._surrender_button = add_button(self.ui, layout.SURRENDER, "Surrender", self._ask_to_surrender)
-        self._auto_button = add_button(self.ui, layout.AUTO_ADVANCE_ICON, self._auto_text, self._toggle_auto_advance)
+        self._toggles = {
+            name: (add_button(self.ui, layout.toggle_icon(strip), "", toggle), strip, icon)
+            for name, strip, icon, toggle in (
+                ("auto_advance", layout.AUTO_ADVANCE, "icon_auto_advance", self._toggle_auto_advance),
+                ("safeguards_to_hand", layout.SAFEGUARDS_TO_HAND, "icon_hand", self._toggle_safeguards_to_hand),
+                (
+                    "ask_only_for_safeguard_active",
+                    layout.ASK_FOR_SAFEGUARD_ACTIVE,
+                    "icon_safeguard_active",
+                    self._toggle_ask_for_safeguard_active,
+                ),
+            )
+        }
+        self._label_toggles()
 
     # the state of the match
 
@@ -256,12 +275,33 @@ class MatchScreen(Screen):
             self._question.dismiss()
         self._question = None
 
-    @property
-    def _auto_text(self) -> str:
-        return f"Auto-advance: {'on' if self.app.preferences.auto_advance else 'off'}"
+    def _label_toggles(self) -> None:
+        preferences = self.app.preferences
+        for name, (button, _, _) in self._toggles.items():
+            text = f"{TOGGLE_LABELS[name]}: {'on' if getattr(preferences, name) else 'off'}"
+            if button.text != text:
+                button.set_text(text)
 
     def _toggle_auto_advance(self) -> None:
-        self.app.set_auto_advance(not self.app.preferences.auto_advance)
+        preferences = self.app.preferences
+        self.app.save_preference("Auto-advance", lambda: preferences.set_auto_advance(not preferences.auto_advance))
+
+    def _toggle_safeguards_to_hand(self) -> None:
+        preferences = self.app.preferences
+        on = not preferences.safeguards_to_hand
+        self.app.save_preference(TOGGLE_LABELS["safeguards_to_hand"], lambda: preferences.set_safeguards_to_hand(on))
+
+    def _toggle_ask_for_safeguard_active(self) -> None:
+        preferences = self.app.preferences
+        title = texts.SAFEGUARD_ACTIVE_TITLE
+
+        def change(on: bool) -> None:
+            self.app.save_preference(title, lambda: preferences.set_ask_only_for_safeguard_active(on))
+
+        if preferences.ask_only_for_safeguard_active:
+            change(False)
+        else:
+            self.app.ask(title, texts.SAFEGUARD_ACTIVE_TELLS, [("Turn it on", lambda: change(True)), ("Cancel", None)])
 
     def _surrender(self) -> None:
         # the match can end while the player is asked
@@ -428,10 +468,14 @@ class MatchScreen(Screen):
             self._graveyards = GraveyardView(self._stage.view)
         if self._dropped and not (self.app.dialog or self.controls.waiting or self._stage.is_busy):
             self._dropped = None
-        if self.app.preferences.auto_advance and not (self.app.dialog or self._graveyards):
+        preferences = self.app.preferences
+        if not self.app.dialog:
+            self.controls.take_safeguards_by_itself(
+                preferences.safeguards_to_hand, preferences.ask_only_for_safeguard_active
+            )
+        if preferences.auto_advance and not (self.app.dialog or self._graveyards):
             self.controls.moves.advance_by_itself()
-        if self._auto_button.text != self._auto_text:
-            self._auto_button.set_text(self._auto_text)
+        self._label_toggles()
         self._show_buttons()
 
         position = self.mouse_position()
@@ -675,8 +719,8 @@ class MatchScreen(Screen):
             kind = skin.Kind.PRIMARY if primary else skin.Kind.SECONDARY
             beat = pulse() if passes and nothing_else else 0.0
             skin.draw_button(painter, widget, kind, PHASE_BUTTON_ICONS.get(button.text), pulse=beat)
-        auto_advance = self.app.preferences.auto_advance
-        skin.draw_toggle(painter, self._auto_button, layout.AUTO_ADVANCE, "icon_auto_advance", auto_advance)
+        for name, (button, strip, icon) in self._toggles.items():
+            skin.draw_toggle(painter, button, strip, icon, getattr(self.app.preferences, name))
         skin.draw_button(painter, self._close_button, skin.Kind.SECONDARY)
         skin.draw_button(painter, self._surrender_button, skin.Kind.DANGER, "icon_surrender")
 

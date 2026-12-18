@@ -1003,3 +1003,71 @@ E = Trigger.PLAY
 def test_every_kind_of_choice_is_described(effect, count, text):
     assert describe_effect(effect, count) == text
 
+
+# broken safeguards taken to the hand without asking
+
+
+def broken(safeguards, *numbers, attacker="Zrul"):
+    table = Table(Phase.ATTACK, {"battle": [attacker]}, {"safeguards": safeguards})
+    table.attack_safeguards(attacker, *numbers)
+    return table, Player(table, OPPONENT)
+
+
+@pytest.mark.parametrize("safeguard", ["Flux", "Decadence of Life"])
+def test_every_broken_safeguard_goes_to_the_hand_when_the_player_prefers_so(safeguard):
+    table, player = broken([safeguard], 1)
+
+    player.controls.take_safeguards_by_itself(all_of_them=True, unless_playable=False)
+
+    assert player.sent == [m.Answer((), 1)]
+    player.deliver()
+    assert table.names(OPPONENT, "hand") == [safeguard]
+
+
+@pytest.mark.parametrize(("safeguard", "asked"), [("Flux", False), ("Decadence of Life", True)])
+def test_only_a_safeguard_that_could_be_played_is_asked_about_when_the_player_prefers_so(safeguard, asked):
+    table, player = broken([safeguard], 1)
+
+    player.controls.take_safeguards_by_itself(all_of_them=False, unless_playable=True)
+
+    assert player.sent == ([] if asked else [m.Answer((), 1)])
+    # asked, the player still has to answer; otherwise the answer is on its way
+    assert player.controls.waiting is not asked
+
+
+@pytest.mark.parametrize("safeguard", ["Flux", "Decadence of Life"])
+def test_every_broken_safeguard_is_asked_about_by_default(safeguard):
+    table, player = broken([safeguard], 1)
+
+    player.controls.take_safeguards_by_itself(all_of_them=False, unless_playable=False)
+
+    assert player.sent == []
+
+
+def test_safeguards_broken_together_are_taken_in_the_order_of_their_numbers_when_all_go_to_the_hand():
+    table, player = broken(["Flux", "June", "Baraq"], 3, 1, attacker="Rockoz")
+    first, third = table.safeguards(1, 3)
+    assert player.controls.choice.ordered
+
+    player.controls.take_safeguards_by_itself(all_of_them=True, unless_playable=False)
+
+    assert player.sent == [m.Answer((first, third), 1)]
+
+
+def test_order_is_still_asked_for_when_only_safeguard_active_is_asked_about():
+    table, player = broken(["Flux", "June", "Baraq"], 3, 1, attacker="Rockoz")
+
+    player.controls.take_safeguards_by_itself(all_of_them=False, unless_playable=True)
+
+    assert player.sent == []
+
+
+def test_a_safeguard_is_taken_only_once_and_not_for_the_other_player():
+    table, player = broken(["Flux"], 1)
+    attacker = Player(table, ME)
+
+    for _ in range(3):
+        player.controls.take_safeguards_by_itself(all_of_them=True, unless_playable=False)
+        attacker.controls.take_safeguards_by_itself(all_of_them=True, unless_playable=False)
+
+    assert (player.sent, attacker.sent) == ([m.Answer((), 1)], [])

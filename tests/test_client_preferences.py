@@ -20,7 +20,7 @@ def test_preference_lasts_until_the_next_start(tmp_path, value):
     Preferences(path).set_auto_advance(value)
 
     assert Preferences(path).auto_advance is value
-    assert json.loads(path.read_text(encoding="utf-8")) == {"auto_advance": value}
+    assert json.loads(path.read_text(encoding="utf-8"))["auto_advance"] is value
 
 
 def test_preference_without_a_file_lasts_while_the_client_runs():
@@ -31,7 +31,19 @@ def test_preference_without_a_file_lasts_while_the_client_runs():
     assert not preferences.auto_advance
 
 
-@pytest.mark.parametrize("content", ["{not json", "[]", '{"auto_advance": 1}', '{"auto_advance": "no"}', '{"auto_advance": null}', "\udcff"])
+@pytest.mark.parametrize(
+    "content",
+    [
+        "{not json",
+        "[]",
+        '{"auto_advance": 1}',
+        '{"auto_advance": "no"}',
+        '{"auto_advance": null}',
+        '{"safeguards_to_hand": "yes"}',
+        '{"ask_only_for_safeguard_active": 0}',
+        "\udcff",
+    ],
+)
 def test_unreadable_file_gives_the_defaults_and_says_why(tmp_path, caplog, content):
     path = tmp_path / "preferences.json"
     path.write_bytes(content.encode("utf-8", "surrogateescape"))
@@ -58,3 +70,22 @@ def test_preference_that_cant_be_saved_still_holds_and_the_error_is_raised(tmp_p
         preferences.set_auto_advance(False)
 
     assert not preferences.auto_advance
+
+
+def test_safeguards_are_asked_about_one_by_one_by_default(tmp_path):
+    for preferences in (Preferences(tmp_path / "preferences.json"), Preferences(None)):
+        assert not preferences.safeguards_to_hand
+        assert not preferences.ask_only_for_safeguard_active
+
+
+def test_each_preference_lasts_and_leaves_the_others_as_they_are(tmp_path):
+    path = tmp_path / "preferences.json"
+    preferences = Preferences(path)
+
+    preferences.set_auto_advance(False)
+    preferences.set_safeguards_to_hand(True)
+    preferences.set_ask_only_for_safeguard_active(True)
+    preferences.set_safeguards_to_hand(False)
+
+    again = Preferences(path)
+    assert (again.auto_advance, again.safeguards_to_hand, again.ask_only_for_safeguard_active) == (False, False, True)

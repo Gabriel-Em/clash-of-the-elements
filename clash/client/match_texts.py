@@ -21,6 +21,13 @@ DROP_ON_OWN_SIDE = "Drop a card on your own battle zone to play it."
 MANA_IS_OVER = "Cards can only become mana during the Mana phase."
 SUMMONING_IS_OVER = "Summoning is over for this turn."
 
+# what the opponent can tell when only Safeguard Active is asked about
+SAFEGUARD_ACTIVE_TITLE = "Ask for Safeguard Active"
+SAFEGUARD_ACTIVE_TELLS = (
+    "Your opponent will be able to tell when one of your broken safeguards has Safeguard Active, because the game "
+    "then waits for you to choose, while every other safeguard goes to your hand at once."
+)
+
 # on the guard on what is attacked
 GUARD = "Block"
 

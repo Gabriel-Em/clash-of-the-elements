@@ -1428,6 +1428,39 @@ def test_only_the_icon_of_the_toggle_turns_auto_advance_on_and_off():
     assert layout.AUTO_ADVANCE.contains(icon) and icon.width == icon.height < layout.AUTO_ADVANCE.width // 4
 
 
+def test_broken_safeguard_goes_to_the_hand_without_asking_once_the_toggle_is_on():
+    table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"safeguards": ["Decadence of Life"]})
+    table.attack_safeguards("Zrul", 1)
+    window = MatchWindow(table, OPPONENT)
+    assert window.shows("Decadence of Life")
+    assert window.sent == []
+
+    window.click("Safeguards to hand: off")
+
+    assert window.app.preferences.safeguards_to_hand
+    assert window.sent == [m.Answer((), 1)]
+
+
+def test_asking_only_for_safeguard_active_says_first_that_the_opponent_can_tell():
+    table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"safeguards": ["Flux"]})
+    table.attack_safeguards("Zrul", 1)
+    window = MatchWindow(table, OPPONENT)
+
+    window.click("Ask for Safeguard Active: off")
+    assert window.app.dialog.text.startswith("Your opponent will be able to tell")
+    window.answer("Cancel")
+    assert not window.app.preferences.ask_only_for_safeguard_active
+    assert window.sent == []
+    window.click("Ask for Safeguard Active: off")
+    window.answer("Turn it on")
+
+    assert window.app.preferences.ask_only_for_safeguard_active
+    # Flux could not be played, so it goes to the hand
+    assert window.sent == [m.Answer((), 1)]
+    window.click("Ask for Safeguard Active: on")
+    assert not window.app.preferences.ask_only_for_safeguard_active
+
+
 def test_toggle_that_can_not_be_saved_says_so_and_still_works(tmp_path, caplog):
     window = MatchWindow(Table(Phase.MANA, {"hand": ["Flux"]}))
     window.app.preferences = Preferences(tmp_path / "no_such_folder" / "preferences.json")
