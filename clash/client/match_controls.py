@@ -1,15 +1,15 @@
-"""Which cards and buttons of the match screen do something, and what is sent to the server.
+"""Which cards and buttons of the match screen do something, and what is sent to the server. Cards of the hand and mana
+are dragged and clicked through the moves.
 
-What is allowed comes from the server: the actions and the pending decision in the view. Nothing here knows the rules,
-except that a payment needs a card of the right element.
+What is allowed comes from the server: the actions and the pending decision in the view. Nothing here knows the rules.
 """
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 
-from clash.cards import Card, CardType
+from clash.cards import Card
 from clash.client import match_texts as texts
-from clash.client.hidden_notices import Notice
+from clash.client.match_moves import Confirm, MatchMoves
 from clash.protocol import messages as m
 from clash.rules import Attack, AttackTarget, DecisionKind, MatchView, Phase
 
@@ -32,9 +32,6 @@ class Choice:
     cancellable: bool = False
     # the order of the chosen cards matters
     ordered: bool = False
-    # mana to pay with, whose zone lights up instead of every card in it
-    pays: bool = False
-    is_valid: Callable[[Sequence[int]], bool] = lambda chosen: True
 
 
 @dataclass(frozen=True)
@@ -47,17 +44,13 @@ class Button:
     passes: bool = False
 
 
-# asks the player to confirm what the text says; the callable is what confirming does
-type Confirm = Callable[[Notice, str, Callable[[], None]], None]
-
-
 class MatchControls:
     def __init__(
         self, cards: Mapping[int, Card], view: MatchView, send: Callable[[m.Request], None], confirm: Confirm
     ):
         self._cards = cards
         self._send_request = send
-        self._confirm = confirm
+        self.moves = MatchMoves(self, confirm)
         # while the opponent is disconnected
         self.paused = False
         # while animations are running
@@ -81,12 +74,14 @@ class MatchControls:
         if self.revealed_card:
             # the only card there is to choose, so it needs no click
             self.selected = list(self.choice.options)
+        self.moves.view_changed()
 
     def start_animations(self) -> None:
         """What can be done next is only known after set_view."""
         self.busy = True
         self.choice = None
         self.selected = []
+        self.moves.cancel()
 
     def refused(self) -> None:
         """The server refused the last request, so nothing has changed."""
@@ -97,6 +92,20 @@ class MatchControls:
     @property
     def is_own_turn(self) -> bool:
         return self.view.active_player == self.view.player
+
+    @property
+    def can_move(self) -> bool:
+        """Whether the player is free to move: it is their turn, and nothing is being waited for or chosen."""
+        if self.waiting or self.paused or self.busy or self.choice:
+            return False
+        return self.is_own_turn and not self.view.decision and not self.view.result
+
+    def card(self, uid: int) -> Card:
+        return self._cards[self._visible[uid].card]
+
+    def cost(self, uid: int) -> int:
+        """What the card costs now."""
+        return next(state.cost for state in self.view.states if state.uid == uid)
 
     @property
     def revealed_card(self) -> int | None:
@@ -110,19 +119,17 @@ class MatchControls:
             return ()
         if self.choice:
             return () if self.revealed_card else self.choice.options
-        actions = self.view.actions
-        return actions.play_as_mana or actions.play or tuple(attack.attacker for attack in actions.attacks)
+        return tuple(attack.attacker for attack in self.view.actions.attacks)
 
     @property
     def prompt(self) -> str:
+        """Empty while there is nothing to ask and nothing to wait for."""
         decision = self.view.decision
         if self.choice:
             return self.choice.prompt
         if decision and decision.player != self.view.player:
             return self._describe_waiting()
-        if not self.is_own_turn:
-            return "It is your opponent's turn."
-        return (texts.IDLE if self.clickable else texts.NOTHING_TO_DO)[self.view.phase]
+        return ""
 
     @property
     def buttons(self) -> list[Button]:
@@ -133,18 +140,15 @@ class MatchControls:
         if not self.is_own_turn or self.view.decision:
             return []
 
-        chosen = self.selected[0] if self.selected else None
-        next_phase = Button("Next phase", lambda: self._send(m.NextPhase()), passes=True)
         match self.view.phase:
             case Phase.MANA:
-                return [
-                    Button("Play as mana", lambda: self._send(m.PlayMana(chosen)), chosen is not None, primary=True),
-                    next_phase,
-                ]
+                return [Button(texts.SKIP_MANA, lambda: self.send(m.NextPhase()), passes=True)]
             case Phase.SUMMON:
-                return [Button("Play card", lambda: self._pay_for(chosen), chosen is not None, primary=True), next_phase]
+                return [Button(texts.TO_ATTACK, lambda: self.send(m.NextPhase()), passes=True)]
             case Phase.ATTACK:
-                return [*self._attack_buttons(chosen), Button("End turn", lambda: self._send(m.EndTurn()), passes=True)]
+                chosen = self.selected[0] if self.selected else None
+                end_turn = Button(texts.END_TURN, lambda: self.send(m.EndTurn()), passes=True)
+                return [*self._attack_buttons(chosen), end_turn]
 
     # what the player does
 
@@ -158,7 +162,7 @@ class MatchControls:
         elif len(self.selected) < self.choice.maximum:
             self.selected.append(uid)
 
-    def _send(self, request: m.Request) -> None:
+    def send(self, request: m.Request) -> None:
         self.waiting = True
         self._send_request(request)
 
@@ -168,10 +172,10 @@ class MatchControls:
         chosen = tuple(self.selected)
         buttons = []
         if choice.maximum:
-            enabled = max(1, choice.minimum) <= len(chosen) <= choice.maximum and choice.is_valid(chosen)
-            buttons.append(Button(choice.confirm, lambda: self._send(choice.request(chosen)), enabled, primary=True))
+            enabled = max(1, choice.minimum) <= len(chosen) <= choice.maximum
+            buttons.append(Button(choice.confirm, lambda: self.send(choice.request(chosen)), enabled, primary=True))
         if choice.decline:
-            buttons.append(Button(choice.decline, lambda: self._send(choice.request(())), passes=True))
+            buttons.append(Button(choice.decline, lambda: self.send(choice.request(())), passes=True))
         if choice.cancellable:
             buttons.append(Button("Cancel", self._cancel, passes=True))
         return buttons
@@ -187,43 +191,6 @@ class MatchControls:
         self.choice = None
         self.selected = []
 
-    def _pay_for(self, uid: int) -> None:
-        card = self._card(uid)
-        if card.type is CardType.SPELL and uid in self.view.actions.without_targets:
-            self._confirm(Notice.SPELL_WITHOUT_TARGETS, texts.without_targets(card.name), lambda: self._go_on_paying(uid))
-        else:
-            self._start_paying(uid)
-
-    def _go_on_paying(self, uid: int) -> None:
-        # the match may have gone on while the player was asked
-        if uid in self.clickable and not self.choice:
-            self._start_paying(uid)
-
-    def _start_paying(self, uid: int) -> None:
-        card = self._card(uid)
-        self._start(
-            Choice(
-                f"Choose {card.cost} mana to pay for {card.name}. At least one must be {card.element}.",
-                self.view.actions.ready_mana,
-                card.cost,
-                card.cost,
-                "Pay",
-                lambda mana: m.PlayCard(uid, mana),
-                uid,
-                cancellable=True,
-                pays=True,
-                is_valid=lambda mana: any(self._card(paid).element == card.element for paid in mana),
-            ),
-            self._suggest_payment(card),
-        )
-
-    def _suggest_payment(self, card: Card) -> list[int]:
-        """The first mana that can pay for the card."""
-        mana = self.view.actions.ready_mana
-        right_element = next(uid for uid in mana if self._card(uid).element == card.element)
-        others = [uid for uid in mana if uid != right_element][: card.cost - 1]
-        return sorted([right_element, *others], key=mana.index)
-
     def _attack_buttons(self, attacker: int | None) -> list[Button]:
         attack = next((attack for attack in self.view.actions.attacks if attack.attacker == attacker), None)
         if self.view.opponent.safeguards:
@@ -232,7 +199,7 @@ class MatchControls:
             )
         else:
             first = Button(
-                "Attack opponent!", lambda: self._send(m.AttackPlayer(attacker)), bool(attack and attack.player), True
+                "Attack opponent!", lambda: self.send(m.AttackPlayer(attacker)), bool(attack and attack.player), True
             )
         return [
             first,
@@ -242,7 +209,7 @@ class MatchControls:
     def _attack_safeguards(self, attack: Attack) -> None:
         self._start(
             Choice(
-                f"Choose {texts.count_safeguards(attack.safeguards)} to break with {self._card(attack.attacker).name}.",
+                f"Choose {texts.count_safeguards(attack.safeguards)} to break with {self.card(attack.attacker).name}.",
                 tuple(card.uid for card in self.view.opponent.safeguards),
                 attack.safeguards,
                 attack.safeguards,
@@ -256,7 +223,7 @@ class MatchControls:
     def _attack_creature(self, attack: Attack) -> None:
         self._start(
             Choice(
-                f"Choose a creature to attack with {self._card(attack.attacker).name}.",
+                f"Choose a creature to attack with {self.card(attack.attacker).name}.",
                 attack.creatures,
                 1,
                 1,
@@ -278,7 +245,7 @@ class MatchControls:
         decline = None
         match decision.kind:
             case DecisionKind.CHOOSE_CARDS:
-                source = self._card(decision.source)
+                source = self.card(decision.source)
                 prompt = f"{source.name}: {texts.describe_effect(decision.effect, decision.maximum)}"
                 confirm = "Confirm"
             case DecisionKind.BLOCK:
@@ -319,11 +286,8 @@ class MatchControls:
             case AttackTarget.PLAYER:
                 target = "you directly" if own else "your opponent directly"
             case AttackTarget.CREATURE:
-                target = f"{whose} {self._card(decision.attacked[0]).name}"
+                target = f"{whose} {self.card(decision.attacked[0]).name}"
             case AttackTarget.SAFEGUARDS:
                 numbers = [self._visible[uid].safeguard_number for uid in decision.attacked]
                 target = f"{whose} {texts.list_safeguards(numbers)}"
-        return f"{attacker} {target} with {self._card(decision.source).name}."
-
-    def _card(self, uid: int) -> Card:
-        return self._cards[self._visible[uid].card]
+        return f"{attacker} {target} with {self.card(decision.source).name}."

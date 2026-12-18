@@ -18,6 +18,7 @@ from clash.client.card_faces import Face
 from clash.client.display import Display, initialize
 from clash.client.hidden_notices import HiddenNotices
 from clash.client.painter import Painter
+from clash.client.preferences import Preferences
 from clash.client.screens.match import MatchScreen
 from clash.client.style import Typeface
 from clash.protocol import messages as m
@@ -274,7 +275,10 @@ def main() -> None:
     for size in SIZES if arguments.save else (None,):
         display = Display("Gallery", look.LOGICAL_SIZE, size, hidden=bool(arguments.save), vsync=not arguments.save)
         offline = Offline()
-        app = App(display, lambda: offline, offline, HiddenNotices(None))
+        preferences = Preferences(None)
+        # each board stays in its phase
+        preferences.set_auto_advance(False)
+        app = App(display, lambda: offline, offline, HiddenNotices(None), preferences)
         app.profile = m.Profile("player_one", "PlayerOne", "", 0, 0)
         pages = board_pages(app) + card_pages(app.painter)
         if arguments.save:

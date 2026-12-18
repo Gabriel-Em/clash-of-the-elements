@@ -6,16 +6,19 @@ from table import ANY_DECK, BY_NAME, CARDS, ME, OPPONENT, Table, engaged, sick
 from window import NoScreen, Window
 
 from clash.cards import Element, Zone
-from clash.client import layout
-from clash.client.board import CLICKABLE, SELECTED, Board, dims, glowing_zone, highlights
+from clash.client import layout, style
+from clash.client.animation import Glide
+from clash.client.board import CLICKABLE, SELECTED, Board, dims, glowing_zones, highlights
 from clash.client.card_faces import Face
 from clash.client.cursors import Cursor
 from clash.client.layout import OPPONENT_ZONES, OWN_PLATE, OWN_ZONES, SCREEN, spread
 from clash.client.hidden_notices import HiddenNotices, Notice
 from clash.client.match_controls import MatchControls
 from clash.client.match_events import apply_event
+from clash.client.match_moves import Area
 from clash.client.match_panels import AVATARS, Plate, avatars_for, mana_by_element
-from clash.client.painter import PANEL_BORDER, Painter
+from clash.client.painter import Painter
+from clash.client.preferences import Preferences
 from clash.client.screens.match import MatchScreen
 from clash.protocol import messages as m
 from clash.rules import LookedAt, Phase, view_for
@@ -25,8 +28,8 @@ AREA = pygame.Rect(100, 50, 400, 100)
 
 
 class MatchWindow(Window):
-    def __init__(self, table, player=ME):
-        super().__init__()
+    def __init__(self, table, player=ME, auto_advance=False):
+        super().__init__(auto_advance=auto_advance)
         self.table, self.player = table, player
         self.connect()
         self.receive(m.LoggedIn(PROFILE, (m.DeckInfo(1, "Deck", ANY_DECK),), None))
@@ -43,6 +46,9 @@ class MatchWindow(Window):
 
     def match_changed(self):
         self.receive(m.MatchUpdate((), view_for(self.table.match, self.player)))
+
+    def drop_card(self, uid, zone):
+        self.drag(self.card_position(uid), OWN_ZONES[zone].center)
 
     def hover(self, position):
         pygame.mouse.set_pos(position)
@@ -199,6 +205,11 @@ def test_plate_counts_the_mana_of_each_element():
     assert mana_by_element(view.opponent, CARDS)[Element.EARTH] == 1
 
 
+# measured in the row of the mana: the ring of the portrait ends at 101 of the plate, and the art of the corner begins
+# at 309
+RING_ENDS, CORNER_BEGINS = 101, 309
+
+
 def test_mana_of_each_element_is_named_under_the_mouse_and_inside_the_plate():
     plate = Plate(OWN_PLATE)
 
@@ -206,7 +217,7 @@ def test_mana_of_each_element_is_named_under_the_mouse_and_inside_the_plate():
     for element, area in plate.elements:
         assert plate.tooltip_at(area.center) == f"{element} mana"
         # clear of the corners of the panel and of the portrait
-        assert OWN_PLATE.left + 112 < area.left and area.right <= OWN_PLATE.right - PANEL_BORDER
+        assert OWN_PLATE.left + RING_ENDS + 6 <= area.left and area.right <= OWN_PLATE.left + CORNER_BEGINS - 8
     places = [area for _, area in plate.elements] + plate.counters
     assert not any(first.colliderect(second) for first, second in itertools.combinations(places, 2))
 
@@ -378,62 +389,83 @@ def test_top_card_is_found_where_cards_overlap():
 # playing with the mouse
 
 
-def test_playing_mana():
+def test_playing_mana_by_dragging():
     window = MatchWindow(Table(Phase.MANA, {"hand": ["Baraq", "Flux"]}))
-    window.click_card(window.table.mine("Flux"))
-    window.click("Play as mana")
+
+    window.drop_card(window.table.mine("Flux"), Zone.MANA)
 
     assert window.sent == [m.PlayMana(window.table.mine("Flux"))]
 
 
-def test_playing_and_paying_for_a_card():
+def test_playing_mana_by_clicking_the_card_and_then_the_zone():
+    window = MatchWindow(Table(Phase.MANA, {"hand": ["Baraq", "Flux"]}))
+    window.click_card(window.table.mine("Flux"))
+
+    window.click_at(OWN_ZONES[Zone.MANA].center)
+
+    assert window.sent == [m.PlayMana(window.table.mine("Flux"))]
+
+
+def test_playing_a_card_with_the_mana_that_was_chosen_for_it():
     table = Table(mine={"hand": ["Orkallion"]})
     window = MatchWindow(table)
-    window.click_card(table.mine("Orkallion"))
-    window.click("Play card")
-    assert window.shows("Choose 4 mana to pay for Orkallion.")
-    mana = [card.uid for card in table.match.zones[ME][Zone.MANA]]
-    # the first three and the first Water mana are selected; exchange the second for the sixth
-    assert selected(window) == [mana[0], mana[1], mana[2], mana[8]]
-    window.click_card(mana[1], mana[5])
-    window.click("Pay")
 
+    window.drop_card(table.mine("Orkallion"), Zone.BATTLE)
+    assert window.shows("4 mana will pay for Orkallion.")
+    window.answer("Pay")
+
+    mana = [card.uid for card in table.match.zones[ME][Zone.MANA]]
+    # the Water, and of the others one each: every element stays payable
+    assert window.sent == [m.PlayCard(table.mine("Orkallion"), (mana[0], mana[2], mana[4], mana[8]))]
+
+
+def test_playing_a_card_with_mana_selected_by_hand():
+    table = Table(mine={"hand": ["Orkallion"]})
+    window = MatchWindow(table)
+    mana = [card.uid for card in table.match.zones[ME][Zone.MANA]]
+    window.click_card(mana[0], mana[1], mana[2], mana[8])
+    window.click_card(mana[1], mana[5])
+
+    window.drop_card(table.mine("Orkallion"), Zone.BATTLE)
+
+    assert window.app.dialog is None
     assert window.sent == [m.PlayCard(table.mine("Orkallion"), (mana[0], mana[2], mana[8], mana[5]))]
 
 
 def spell_without_target():
     window = MatchWindow(Table(mine={"hand": ["Elemental Burn"], "mana": ["Zrul"] * 4}))
-    window.click_card(window.table.mine("Elemental Burn"))
-    window.click("Play card")
+    window.app.notices.hide(Notice.AUTOMATIC_PAYMENT)
+    window.drop_card(window.table.mine("Elemental Burn"), Zone.BATTLE)
     return window
 
 
 def test_spell_without_a_target_asks_first():
     window = spell_without_target()
     assert window.shows("Elemental Burn has nothing to target right now")
-    assert window.screen.controls.choice is None
+    assert window.sent == []
 
     window.click("Cancel")
-    assert window.screen.controls.choice is None
-    window.click("Play card")
-    window.click("Play anyway")
+    assert window.sent == []
+    window.drop_card(window.table.mine("Elemental Burn"), Zone.BATTLE)
+    window.answer("Play anyway")
 
-    assert window.shows("Choose 4 mana to pay for Elemental Burn.")
+    assert [type(request) for request in window.sent] == [m.PlayCard]
     assert Notice.SPELL_WITHOUT_TARGETS not in window.app.notices
 
 
 def test_question_about_a_spell_without_a_target_can_be_hidden_from_then_on():
     window = spell_without_target()
     window.click_at(window.app.dialog.hide_box.rect.center)
-    window.click("Play anyway")
+    window.answer("Play anyway")
     assert Notice.SPELL_WITHOUT_TARGETS in window.app.notices
-    window.click("Cancel")
+    assert [type(request) for request in window.sent] == [m.PlayCard]
+    window.screen.controls.refused()
+    window.sent.clear()
 
-    window.click_card(window.table.mine("Elemental Burn"))
-    window.click("Play card")
+    window.drop_card(window.table.mine("Elemental Burn"), Zone.BATTLE)
 
     assert not window.shows("nothing to target")
-    assert window.shows("Choose 4 mana to pay for Elemental Burn.")
+    assert [type(request) for request in window.sent] == [m.PlayCard]
 
 
 @pytest.mark.parametrize("place", ["no_such_folder/hidden_notices.json", "a_folder"])
@@ -442,42 +474,61 @@ def test_hidden_question_that_can_not_be_saved_says_so_and_lasts_while_the_clien
     tmp_path, caplog, place, answer, pays
 ):
     (tmp_path / "a_folder").mkdir()
-    window = spell_without_target()
+    window = MatchWindow(Table(mine={"hand": ["Elemental Burn"], "mana": ["Zrul"] * 4}))
+    burn = window.table.mine("Elemental Burn")
+    window.click_card(*[card.uid for card in window.table.match.zones[ME][Zone.MANA]])
     window.app.notices = HiddenNotices(tmp_path / place)
+    window.drop_card(burn, Zone.BATTLE)
     window.click_at(window.app.dialog.hide_box.rect.center)
 
-    window.click(answer)
+    window.answer(answer)
 
     assert window.app.dialog.text.startswith("Your choice could not be saved on this computer")
     assert "hidden notice" in caplog.text
+    assert window.sent == []
     window.click("OK")
-    assert bool(window.screen.controls.choice) is pays
+    assert bool(window.sent) is pays
     if pays:
-        window.click("Cancel")
-        window.click_card(window.table.mine("Elemental Burn"))
-    window.click("Play card")
+        window.screen.controls.refused()
+        window.sent.clear()
+    window.drop_card(burn, Zone.BATTLE)
     # not asked again, and nothing more to tell
     assert window.app.dialog is None
-    assert window.shows("Choose 4 mana to pay for Elemental Burn.")
+    assert [type(request) for request in window.sent] == [m.PlayCard]
 
 
-def test_while_paying_the_mana_zone_glows_and_of_the_mana_only_the_chosen():
+def test_while_a_card_is_held_the_zone_it_can_go_to_glows_and_of_the_mana_only_what_will_pay():
     table = Table(mine={"hand": ["Orkallion"], "mana": ["June", "Zrul", "Zrul", "Zrul", "Zrul", "Flux"]})
     window = MatchWindow(table)
-    window.click_card(table.mine("Orkallion"))
-    assert glowing_zone(window.screen.controls) is None
-    window.click("Play card")
     controls = window.screen.controls
+    assert glowing_zones(controls) == set()
+
+    window.click_card(table.mine("Orkallion"))
     mana = [card.uid for card in table.match.zones[ME][Zone.MANA]]
 
-    assert glowing_zone(controls) is Zone.MANA
+    assert glowing_zones(controls) == {Zone.BATTLE}
     lit = highlights(controls)
-    assert {uid: lit[uid] for uid in mana if uid in lit} == {uid: SELECTED for uid in controls.selected}
+    assert {uid: lit[uid] for uid in mana if uid in lit} == {uid: SELECTED for uid in controls.moves.paying}
+    assert len(controls.moves.paying) == 4
     # the others can still be chosen, so they don't step back
     assert not any(dims(controls, uid, None) for uid in mana)
 
-    window.click("Cancel")
-    assert glowing_zone(controls) is None
+    window.press(pygame.K_ESCAPE)
+    assert glowing_zones(controls) == set()
+
+
+def test_both_zones_glow_while_a_card_that_could_be_played_is_held_during_mana():
+    table = Table(Phase.MANA, {"hand": ["Jollish", "Eliondrox"], "mana": ["June"]})
+    window = MatchWindow(table)
+
+    window.click_card(table.mine("Jollish"))
+    assert glowing_zones(window.screen.controls) == {Zone.MANA, Zone.BATTLE}
+    # the first click on another card puts the held one back
+    window.click_card(table.mine("Eliondrox"))
+    assert glowing_zones(window.screen.controls) == set()
+    window.click_card(table.mine("Eliondrox"))
+
+    assert glowing_zones(window.screen.controls) == {Zone.MANA}
 
 
 def test_other_choices_light_up_what_can_be_chosen():
@@ -487,7 +538,7 @@ def test_other_choices_light_up_what_can_be_chosen():
     window.click("Attack safeguards")
     controls = window.screen.controls
 
-    assert glowing_zone(controls) is None
+    assert glowing_zones(controls) == set()
     assert {highlights(controls)[uid] for uid in table.safeguards(1, 2, 3, 4, 5)} == {CLICKABLE}
     # what can't be chosen steps back
     own_safeguard = table.safeguards(1, player=ME)[0]
@@ -526,7 +577,7 @@ def test_buttons_disappear_until_the_server_has_answered():
 
     window.match_changed()
 
-    assert window.shows("It is your opponent's turn.")
+    assert window.shows("Opponent's turn")
     assert not window.shows("End turn")
 
 
@@ -639,7 +690,7 @@ def test_card_is_enlarged_while_the_right_button_is_held_down():
     pygame.event.post(pygame.Event(pygame.MOUSEBUTTONDOWN, button=3, pos=position))
     window.frames()
     assert window.screen._enlarged == BY_NAME["Flux"].id
-    assert selected(window) == []
+    assert (selected(window), window.screen.controls.moves.holding) == ([], None)
     pygame.event.post(pygame.Event(pygame.MOUSEBUTTONUP, button=3, pos=(5, 5)))
     window.frames()
 
@@ -732,11 +783,24 @@ def test_mana_of_two_digits_stays_off_the_next_element_and_off_the_corner(counts
         assert number.right < icon.left
     for icon, number in zip(row[0::2], row[1::2]):
         assert icon.right <= number.left + 1
-    assert row[-1].right <= (OWN_PLATE.right - PANEL_BORDER) * painter.scale + 1
-    assert row[0].left >= (OWN_PLATE.left + 112) * painter.scale
+    assert row[-1].right <= (OWN_PLATE.left + CORNER_BEGINS - 8) * painter.scale + 1
+    assert row[0].left >= (OWN_PLATE.left + RING_ENDS + 6) * painter.scale - 1
     # a tooltip still finds each
     for element, area in plate.elements:
         assert plate.tooltip_at(area.center) == f"{element} mana"
+
+
+@pytest.mark.parametrize(
+    ("counts", "apart"), [((0, 0, 0, 0, 0), 13), ((1, 2, 3, 4, 5), 13), ((9, 9, 9, 9, 4), 13), ((10, 10, 10, 10, 0), 6)]
+)
+def test_mana_of_each_element_stands_well_apart_from_the_next(counts, apart):
+    table = Table(mine={"mana": [name for name, count in zip(OF_ELEMENT, counts) for _ in range(count)]})
+    plate = Plate(OWN_PLATE)
+
+    plate.draw(Painter(NoScreen()), "Alice", AVATARS[0], view_for(table.match, ME).own, CARDS, False, 0.0)
+
+    places = [area for _, area in plate.elements]
+    assert all(following.left - area.right >= apart for area, following in zip(places, places[1:]))
 
 
 def test_plates_are_as_wide_as_the_inspected_card_below_and_above_them():
@@ -766,6 +830,483 @@ def test_count_lies_in_the_middle_of_its_label_or_up_to_a_pixel_below(height, co
     assert -0.01 <= rect.top + (ink.top + ink.bottom) / 2 - middle[1] <= 1.01
 
 
+# dragging
+
+
+def cursor_at(window, position):
+    window.hover(position)
+    return window.app.display.cursor
+
+
+@pytest.mark.parametrize("count", [7, 9, 12])
+def test_raised_card_over_the_graveyard_is_picked_up_and_the_graveyard_stays_closed(count):
+    table = Table(Phase.MANA, {"hand": ["Flux"] * count, "graveyard": ["June"]})
+    window = MatchWindow(table)
+    last = max((placed for placed in window.screen.board.cards if placed.zone is Zone.HAND), key=lambda placed: placed.rect.right)
+    over_the_graveyard = layout.raised(last).rect.clip(OWN_ZONES[Zone.GRAVEYARD]).center
+    window.hover(window.card_position(last.view.uid))
+    window.hover(over_the_graveyard)
+    assert window.app.display.cursor == Cursor.GRAB
+
+    window.click_at(over_the_graveyard)
+
+    assert window.screen._graveyards is None
+    assert window.screen.controls.moves.holding == last.view.uid
+
+
+def test_double_click_on_a_raised_card_over_the_mana_zone_puts_nothing_into_mana():
+    table = Table(Phase.MANA, {"hand": ["Flux"] * 9})
+    window = MatchWindow(table)
+    first = min((placed for placed in window.screen.board.cards if placed.zone is Zone.HAND), key=lambda placed: placed.rect.left)
+    over_the_mana = layout.raised(first).rect.clip(OWN_ZONES[Zone.MANA]).center
+    window.hover(window.card_position(first.view.uid))
+    window.hover(over_the_mana)
+
+    window.click_at(over_the_mana)
+    window.click_at(over_the_mana)
+
+    assert window.sent == []
+    assert window.screen.controls.moves.holding is None
+
+
+def test_right_button_cancels_while_a_card_is_held_and_enlarges_nothing():
+    table = Table(Phase.MANA, {"hand": ["Flux"]}, {"battle": ["Baraq"]})
+    window = MatchWindow(table)
+    window.click_card(table.mine("Flux"))
+    over = window.card_position(table.theirs("Baraq"))
+
+    pygame.mouse.set_pos(over)
+    pygame.event.post(pygame.Event(pygame.MOUSEBUTTONDOWN, button=pygame.BUTTON_RIGHT, pos=over))
+    window.frames()
+
+    assert (window.screen.controls.moves.holding, window.screen._enlarged) == (None, None)
+
+
+def test_button_that_comes_up_after_a_drag_was_canceled_plays_nothing():
+    table = Table(Phase.MANA, {"hand": ["Flux"]})
+    window = MatchWindow(table)
+    start, end = window.card_position(table.mine("Flux")), OWN_ZONES[Zone.MANA].center
+    pygame.event.post(pygame.Event(pygame.MOUSEBUTTONDOWN, button=pygame.BUTTON_LEFT, pos=start))
+    window.frames(1)
+
+    window.press(pygame.K_ESCAPE)
+    pygame.event.post(pygame.Event(pygame.MOUSEBUTTONUP, button=pygame.BUTTON_LEFT, pos=end))
+    window.frames()
+
+    assert window.sent == []
+
+
+def test_losing_the_focus_lets_go_of_the_card():
+    table = Table(Phase.MANA, {"hand": ["Flux"]})
+    window = MatchWindow(table)
+    window.click_card(table.mine("Flux"))
+
+    pygame.event.post(pygame.Event(pygame.WINDOWFOCUSLOST, window=None))
+    window.frames()
+
+    assert window.screen.controls.moves.holding is None
+
+
+@pytest.mark.parametrize("end", [(-40, 500), (2500, 700), (513, 1200)])
+def test_mouse_released_outside_the_window_plays_nothing(end):
+    table = Table(Phase.MANA, {"hand": ["Flux"]})
+    window = MatchWindow(table)
+
+    window.drag(window.card_position(table.mine("Flux")), end)
+
+    assert window.sent == []
+    assert window.screen.controls.moves.holding is None
+
+
+def test_escape_takes_the_selection_of_mana_back():
+    table = Table(Phase.SUMMON)
+    window = MatchWindow(table)
+    window.click_card(table.mine("June", "mana"))
+    assert window.screen.controls.moves.selected
+
+    window.press(pygame.K_ESCAPE)
+
+    assert window.screen.controls.moves.selected == []
+
+
+def test_space_passes_no_phase():
+    window = MatchWindow(Table(Phase.MANA, {"hand": ["Flux"]}))
+
+    window.press(pygame.K_SPACE)
+
+    assert window.sent == []
+
+
+def test_cursor_shows_what_letting_go_would_do():
+    table = Table(mine={"hand": ["Jollish"], "mana": ["June"]})
+    window = MatchWindow(table)
+    window.click_card(table.mine("Jollish"))
+
+    assert cursor_at(window, OWN_ZONES[Zone.BATTLE].center) == Cursor.GRABBING
+    assert cursor_at(window, OPPONENT_ZONES[Zone.BATTLE].center) == Cursor.FORBIDDEN
+    assert cursor_at(window, window.card_position(table.mine("June", "mana"))) == Cursor.POINT
+    assert cursor_at(window, (OWN_ZONES[Zone.MANA].right - 20, OWN_ZONES[Zone.MANA].centery)) == Cursor.FORBIDDEN
+
+
+def test_cursor_forbids_the_battle_zone_for_a_card_that_cant_be_paid():
+    table = Table(Phase.MANA, {"hand": ["Baraq"], "mana": ["June"]})
+    window = MatchWindow(table)
+    window.click_card(table.mine("Baraq"))
+
+    assert cursor_at(window, OWN_ZONES[Zone.BATTLE].center) == Cursor.FORBIDDEN
+    assert cursor_at(window, OWN_ZONES[Zone.MANA].center) == Cursor.GRABBING
+
+
+@pytest.mark.parametrize(
+    "position", [OWN_ZONES[Zone.BATTLE].center, OWN_ZONES[Zone.MANA].center, (700, 530), (1100, 300), (966, 600)]
+)
+def test_held_card_stays_a_card_of_the_hand_right_under_the_mouse(position):
+    table = Table(mine={"hand": ["Jollish"], "battle": ["Zrul"] * 3, "mana": ["June"]})
+    window = MatchWindow(table)
+    window.click_card(table.mine("Jollish"))
+    window.hover(position)
+
+    carried = window.screen._carried(position)
+
+    assert carried.rect.center == position
+    assert (carried.face, carried.size) == (Face.FULL, layout.card_size(layout.HAND_WIDTH))
+    assert carried.angle == layout.held_tilt(position)
+
+
+def test_held_card_leans_with_where_it_is_moved():
+    table = Table(mine={"hand": ["Jollish"], "mana": ["June"]})
+    window = MatchWindow(table)
+    window.click_card(table.mine("Jollish"))
+
+    angles = []
+    for x in (400, 966, 1500):
+        window.hover((x, 601))
+        angles.append(window.screen._carried((x, 601)).angle)
+
+    assert angles[0] < -20 and angles[1] == 0 and angles[2] > 20
+
+
+def test_battle_zone_makes_no_room_while_a_card_is_held_over_it():
+    table = Table(mine={"hand": ["Jollish"], "battle": ["Zrul"], "mana": ["June"]})
+    window = MatchWindow(table)
+    zrul = table.mine("Zrul", "battle")
+
+    def zrul_rect():
+        return next(placed.rect for placed in window.screen.board.cards if placed.view.uid == zrul)
+
+    before = zrul_rect()
+    window.click_card(table.mine("Jollish"))
+    window.hover(OWN_ZONES[Zone.BATTLE].center)
+
+    assert window.screen.controls.moves.over is Area.BATTLE
+    assert Zone.BATTLE in glowing_zones(window.screen.controls)
+    assert zrul_rect() == before
+
+
+def dropped_and_played(window, table, uid, zone):
+    """Lets go of the card over the zone, and the match plays it."""
+    window.watches_animations = True
+    window.app.notices.hide(Notice.AUTOMATIC_PAYMENT)
+    window.drag(window.card_position(uid), OWN_ZONES[zone].center)
+    [request] = window.sent
+    if zone is Zone.MANA:
+        events = table.match.play_mana(ME, uid)
+    else:
+        events = table.match.play_card(ME, uid, request.mana)
+    window.receive(m.MatchUpdate(tuple(event.seen_by(ME) for event in events), view_for(table.match, ME)))
+    # past the mana that pays, to where the card moves
+    stage = window.screen._stage
+    while not (isinstance(stage._steps[0], Glide) and stage._steps[0]._moves):
+        stage.advance(stage._steps[0].duration)
+    return stage._steps[0]
+
+
+@pytest.mark.parametrize("zone, face, width", [(Zone.BATTLE, Face.COMPACT, 140), (Zone.MANA, Face.MANA, 88)])
+def test_dropped_card_travels_as_a_card_of_the_hand_to_its_place_and_only_then_takes_the_face_of_the_zone(
+    zone, face, width
+):
+    phase = Phase.SUMMON if zone is Zone.BATTLE else Phase.MANA
+    table = Table(phase, {"hand": ["Qroax"], "mana": ["Zrul"] * 2, "battle": ["Jollish"]})
+    window = MatchWindow(table)
+    qroax = table.mine("Qroax")
+
+    glide = dropped_and_played(window, table, qroax, zone)
+
+    [(start, end)] = glide._travels
+    assert (start.face, start.size) == (Face.FULL, layout.card_size(layout.HAND_WIDTH))
+    assert start.center == OWN_ZONES[zone].center
+    place = next(placed for placed in Board(glide.after).cards if placed.view.uid == qroax and placed.zone is zone)
+    assert (end.face, end.center, end.size) == (Face.FULL, pygame.Vector2(place.rect.center), place.size)
+    assert end.size[0] == width
+    # the board after it shows the card in its zone
+    assert place.face is face
+
+
+def test_cards_of_the_battle_zone_make_room_for_the_card_that_was_let_go():
+    table = Table(Phase.SUMMON, {"hand": ["Qroax"], "mana": ["Zrul"] * 2, "battle": ["Jollish"]})
+    window = MatchWindow(table)
+    jollish = table.mine("Jollish", "battle")
+
+    glide = dropped_and_played(window, table, table.mine("Qroax"), Zone.BATTLE)
+
+    start, end = glide._shifts[jollish]
+    assert end.center.x < start.center.x
+
+
+def test_dropped_card_flies_from_where_it_was_let_go():
+    table = Table(Phase.MANA, {"hand": ["Flux"], "mana": ["June"]})
+    window = MatchWindow(table)
+    window.watches_animations = True
+    flux, end = table.mine("Flux"), (560, 760)
+    window.drag(window.card_position(flux), end)
+
+    events = table.match.play_mana(ME, flux)
+    window.receive(m.MatchUpdate(tuple(event.seen_by(ME) for event in events), view_for(table.match, ME)))
+
+    [(start, _)] = window.screen._stage._steps[0]._travels
+    assert tuple(start.center) == end
+
+
+# questions
+
+
+def drop_that_asks_three_times():
+    table = Table(Phase.MANA, {"hand": ["Elemental Burn"], "mana": ["Zrul"] * 4})
+    window = MatchWindow(table)
+    window.drop_card(table.mine("Elemental Burn"), Zone.BATTLE)
+    return window
+
+
+def test_questions_are_notices_one_after_the_other_each_with_its_own_box():
+    window = drop_that_asks_three_times()
+    titles = []
+
+    for go_on in ("Play and skip mana", "Pay", "Play anyway"):
+        assert window.sent == []
+        assert window.app.dialog.hide_box.text == "Don't ask again"
+        assert not window.app.dialog.hide_box.is_checked
+        titles.append(window.app.dialog.title)
+        window.answer(go_on)
+
+    assert titles == ["Skip mana?", "Mana chosen for you", "Nothing to target"]
+    assert window.app.dialog is None
+    assert [request.advance for request in window.sent] == [True]
+
+
+def test_each_box_hides_only_its_own_question():
+    window = drop_that_asks_three_times()
+    window.answer("Play and skip mana")
+    window.click_at(window.app.dialog.hide_box.rect.center)
+    window.answer("Pay")
+
+    window.click("Cancel")
+
+    assert Notice.AUTOMATIC_PAYMENT in window.app.notices
+    assert Notice.SKIP_MANA not in window.app.notices and Notice.SPELL_WITHOUT_TARGETS not in window.app.notices
+
+
+def test_second_click_of_a_double_click_answers_no_question():
+    window = drop_that_asks_three_times()
+    first = window.app.dialog
+
+    window.click_at(first.buttons[0].rect.center)
+    window.press(pygame.K_RETURN)
+    assert window.app.dialog is first
+
+    window.answer("Play and skip mana")
+    second = window.app.dialog
+    window.click_at(second.buttons[0].rect.center)
+    assert window.app.dialog is second
+
+
+def test_question_can_be_canceled_at_once():
+    window = drop_that_asks_three_times()
+
+    window.press(pygame.K_ESCAPE)
+
+    assert window.app.dialog is None
+    assert window.sent == []
+
+
+def test_labels_of_a_question_fit_on_its_buttons():
+    window = drop_that_asks_three_times()
+    buttons = window.app.dialog.buttons
+    font = style.font(style.Typeface.DISPLAY, 18)
+
+    for button in buttons:
+        assert font.size(button.text)[0] <= button.rect.width - 22, button.text
+    assert not buttons[0].rect.colliderect(buttons[1].rect)
+    assert all(window.app.dialog.rect.contains(button.rect) for button in buttons)
+
+
+def test_question_closes_when_the_turn_runs_out():
+    window = drop_that_asks_three_times()
+    events = window.table.match.time_out(ME)
+
+    window.receive(m.MatchUpdate(tuple(event.seen_by(ME) for event in events), view_for(window.table.match, ME)))
+
+    assert window.app.dialog is None
+    assert window.sent == []
+
+
+def test_question_closes_when_the_match_pauses():
+    window = drop_that_asks_three_times()
+
+    window.receive(m.OpponentDisconnected(50))
+
+    assert window.app.dialog is None
+
+
+def test_question_about_surrendering_stays_when_the_turn_runs_out():
+    window = MatchWindow(Table(Phase.MANA))
+    window.click("Surrender")
+    events = window.table.match.time_out(ME)
+
+    window.receive(m.MatchUpdate(tuple(event.seen_by(ME) for event in events), view_for(window.table.match, ME)))
+
+    assert window.app.dialog.title == "Surrender"
+
+
+# auto-advance
+
+
+def test_empty_phase_passes_by_itself():
+    window = MatchWindow(Table(Phase.MANA), auto_advance=True)
+
+    assert window.sent == [m.NextPhase()]
+
+
+def test_phase_with_something_to_do_never_passes_by_itself():
+    window = MatchWindow(Table(Phase.MANA, {"hand": ["Flux"]}), auto_advance=True)
+    window.frames(100)
+
+    assert window.sent == []
+
+
+def test_toggle_turns_auto_advance_on_and_off_and_advances_at_once():
+    window = MatchWindow(Table(Phase.MANA))
+    assert window.sent == []
+
+    window.click("Auto-advance: off")
+
+    assert window.app.preferences.auto_advance
+    assert window.sent == [m.NextPhase()]
+    window.click("Auto-advance: on")
+    assert not window.app.preferences.auto_advance
+
+
+def test_only_the_icon_of_the_toggle_turns_auto_advance_on_and_off():
+    window = MatchWindow(Table(Phase.MANA, {"hand": ["Flux"]}))
+    icon = window.button("Auto-advance: off").rect
+
+    window.click_at((layout.AUTO_ADVANCE.right - 40, layout.AUTO_ADVANCE.centery))
+    assert not window.app.preferences.auto_advance
+    window.click_at(icon.center)
+
+    assert window.app.preferences.auto_advance
+    assert layout.AUTO_ADVANCE.contains(icon) and icon.width == icon.height < layout.AUTO_ADVANCE.width // 4
+
+
+def test_toggle_that_can_not_be_saved_says_so_and_still_works(tmp_path, caplog):
+    window = MatchWindow(Table(Phase.MANA, {"hand": ["Flux"]}))
+    window.app.preferences = Preferences(tmp_path / "no_such_folder" / "preferences.json")
+    window.frames()
+
+    window.click("Auto-advance: on")
+
+    assert window.app.dialog.text.startswith("Your choice could not be saved on this computer")
+    assert not window.app.preferences.auto_advance
+
+
+def test_advancing_waits_for_open_graveyards():
+    window = MatchWindow(Table(Phase.MANA, {"graveyard": ["Flux"]}))
+    window.click_at(OWN_ZONES[Zone.GRAVEYARD].center)
+    window.app.preferences.set_auto_advance(True)
+    window.frames()
+    assert window.sent == []
+
+    window.click("Close")
+
+    assert window.sent == [m.NextPhase()]
+
+
+def test_advancing_waits_for_an_open_dialog():
+    window = MatchWindow(Table(Phase.MANA))
+    window.click("Surrender")
+    window.app.preferences.set_auto_advance(True)
+    window.frames()
+    assert window.sent == []
+
+    window.click("Cancel")
+
+    assert window.sent == [m.NextPhase()]
+
+
+def test_advancing_waits_for_the_animations():
+    table = Table(Phase.ATTACK, theirs={"deck": []})
+    window = MatchWindow(table, OPPONENT, auto_advance=True)
+    window.watches_animations = True
+    events = table.match.end_turn(ME)
+
+    window.receive(m.MatchUpdate(tuple(event.seen_by(OPPONENT) for event in events), view_for(table.match, OPPONENT)))
+    assert window.screen._stage.is_busy
+    assert window.sent == []
+    window.watches_animations = False
+    window.frames()
+
+    assert window.sent == [m.NextPhase()]
+
+
+def test_end_turn_takes_no_click_at_first_when_the_phases_passed_by_themselves():
+    table = Table(Phase.MANA, {"mana": []})
+    window = MatchWindow(table, auto_advance=True)
+    table.match.next_phase(ME)
+    window.match_changed()
+    table.match.next_phase(ME)
+    window.match_changed()
+    assert window.sent == [m.NextPhase(), m.NextPhase()]
+
+    window.click_at(window.button("End turn").rect.center)
+
+    assert window.sent == [m.NextPhase(), m.NextPhase()]
+
+
+# the ribbon
+
+
+def ribbon_texts(window):
+    screen = Written()
+    window.screen._draw_ribbon(Painter(screen))
+    return screen.drawn
+
+
+@pytest.mark.parametrize("phase", list(Phase))
+def test_ribbon_is_not_there_while_there_is_nothing_to_say(phase):
+    assert ribbon_texts(MatchWindow(Table(phase, {"hand": ["Flux"], "battle": ["Zrul"]}))) == []
+
+
+def test_ribbon_is_there_while_the_player_is_asked():
+    table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"battle": ["Hulor"]})
+    table.attack_safeguards("Zrul", 1)
+
+    assert ribbon_texts(MatchWindow(table, OPPONENT))
+    assert ribbon_texts(MatchWindow(table, ME))
+
+
+def test_ribbon_gives_the_reason_of_a_refusal_for_five_seconds():
+    table = Table(Phase.SUMMON, {"hand": ["Baraq"], "mana": ["June"]})
+    window = MatchWindow(table)
+
+    window.drop_card(table.mine("Baraq"), Zone.BATTLE)
+
+    assert window.shows("Baraq can't be played: needs 7 mana.")
+    window.frames(240)
+    assert window.shows("Baraq can't be played: needs 7 mana.")
+    window.frames(20)
+    assert not window.shows("can't be played")
+    assert ribbon_texts(window) == []
+
+
 # the cursor
 
 
@@ -777,9 +1318,10 @@ def test_cursor_shows_what_a_click_would_do():
         window.hover(position)
         return window.app.display.cursor
 
-    assert cursor_at(window.card_position(table.mine("Flux"))) == Cursor.POINT
+    assert cursor_at(window.card_position(table.mine("Flux"))) == Cursor.GRAB
+    assert cursor_at(window.card_position(table.mine("June", "mana"))) == Cursor.POINT
     assert cursor_at(OWN_ZONES[Zone.GRAVEYARD].center) == Cursor.POINT
-    assert cursor_at(window.button("Next phase").rect.center) == Cursor.POINT
+    assert cursor_at(window.button("Skip mana").rect.center) == Cursor.POINT
     assert cursor_at(window.screen.chat.field.rect.center) == Cursor.TEXT
     assert cursor_at(window.card_position(table.theirs("Baraq"))) == Cursor.INSPECT
     assert cursor_at(window.card_position(table.safeguards(1)[0])) == Cursor.DEFAULT
@@ -866,7 +1408,7 @@ def test_cards_behind_the_open_graveyards_can_not_be_clicked():
 
     window.click_at(position)
 
-    assert selected(window) == []
+    assert (selected(window), window.screen.controls.moves.holding) == ([], None)
 
 
 def test_choosing_from_the_graveyard_opens_it_and_closes_it_again():
@@ -942,8 +1484,8 @@ def test_paused_match_has_no_buttons_but_chat_and_surrender():
     window = MatchWindow(Table(Phase.MANA, {"hand": ["Flux"]}))
     window.receive(m.OpponentDisconnected(100))
     window.click_card(window.table.mine("Flux"))
-    assert selected(window) == []
-    assert not window.shows("Next phase")
+    assert (selected(window), window.screen.controls.moves.holding) == ([], None)
+    assert not window.shows("Skip mana")
     window.click_at(window.screen.chat.field.rect.center)
     window.type("hello?")
     window.press(pygame.K_RETURN)
@@ -951,7 +1493,7 @@ def test_paused_match_has_no_buttons_but_chat_and_surrender():
 
     window.receive(m.OpponentReconnected())
 
-    assert window.shows("Next phase")
+    assert window.shows("Skip mana")
     assert window.shows("Surrender")
 
 
@@ -963,11 +1505,11 @@ def test_every_card_can_be_shown_on_the_board():
     window.click_at(OWN_ZONES[Zone.GRAVEYARD].center)
 
 
-def test_double_click_on_next_phase_does_not_end_the_turn():
+def test_double_click_on_to_attack_does_not_end_the_turn():
     table = Table(Phase.SUMMON)
     window = MatchWindow(table)
-    position = window.button("Next phase").rect.center
-    window.click("Next phase")
+    position = window.button("To attack").rect.center
+    window.click("To attack")
     table.match.next_phase(ME)
     window.match_changed()
     assert window.button("End turn").rect.center == position
@@ -991,7 +1533,7 @@ def test_end_turn_works_at_once_when_the_phase_did_not_just_change():
 
 def test_button_that_passes_always_has_the_same_place():
     places = {}
-    for phase, text in ((Phase.MANA, "Next phase"), (Phase.SUMMON, "Next phase"), (Phase.ATTACK, "End turn")):
+    for phase, text in ((Phase.MANA, "Skip mana"), (Phase.SUMMON, "To attack"), (Phase.ATTACK, "End turn")):
         places[phase] = MatchWindow(Table(phase, {"hand": ["Jollish"]})).button(text).rect.center
     table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"battle": ["Hulor"]})
     table.attack_safeguards("Zrul", 3)

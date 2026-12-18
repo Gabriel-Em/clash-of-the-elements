@@ -9,6 +9,7 @@ from clash.client.app import App
 from clash.client.connection import Connected
 from clash.client.hidden_notices import HiddenNotices
 from clash.client.look import LOGICAL_SIZE
+from clash.client.preferences import Preferences
 from clash.client.style import DESIGN_SIZE
 
 PATIENCE = 10
@@ -82,14 +83,17 @@ class NoScreen:
 class Window:
     watches_animations = False
 
-    def __init__(self, connect=None, logins=None):
+    def __init__(self, connect=None, logins=None, auto_advance=False):
+        """Auto-advance is off, unless the test is about it, so that a phase stays where the test put it."""
         self.connections = []
 
         def connect_fake():
             self.connections.append(FakeConnection())
             return self.connections[-1]
 
-        self.app = App(NoScreen(), connect or connect_fake, logins or NoLogins(), HiddenNotices(None))
+        preferences = Preferences(None)
+        preferences.set_auto_advance(auto_advance)
+        self.app = App(NoScreen(), connect or connect_fake, logins or NoLogins(), HiddenNotices(None), preferences)
 
     @property
     def sent(self):
@@ -148,6 +152,22 @@ class Window:
             pygame.event.post(pygame.Event(event_type, button=button, pos=position))
             self.frames(1)
         self.frames()
+
+    def drag(self, start, end):
+        pygame.mouse.set_pos(start)
+        self.frames(1)
+        pygame.event.post(pygame.Event(pygame.MOUSEBUTTONDOWN, button=pygame.BUTTON_LEFT, pos=start))
+        self.frames(1)
+        pygame.mouse.set_pos(end)
+        pygame.event.post(pygame.Event(pygame.MOUSEMOTION, pos=end, rel=(1, 1), buttons=(1, 0, 0)))
+        self.frames(1)
+        pygame.event.post(pygame.Event(pygame.MOUSEBUTTONUP, button=pygame.BUTTON_LEFT, pos=end))
+        self.frames()
+
+    def answer(self, text):
+        """Presses a button of a question, once it takes a press."""
+        self.frames(25)
+        self.click(text)
 
     def card_position(self, uid):
         """A point of the match screen where this card can be clicked, even if others cover a part of it."""

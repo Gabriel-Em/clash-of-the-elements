@@ -13,6 +13,8 @@ from clash.client import typesetting
 from clash.client.card_faces import ASPECT
 from clash.client.drawing import card_image, draw_panel
 from clash.client.look import GOLD, GREEN
+from clash.client.style import Typeface
+from clash.client.style import font as typeface_font
 from clash.protocol.messages import ChatLine
 
 MAX_CHAT_LENGTH = 150
@@ -171,6 +173,9 @@ class Dialog(UIWindow):
     """A message in the middle of the window. Nothing else can be used until one of its buttons is pressed."""
 
     WIDTH = 560
+    BUTTON_WIDTH = 160
+    # what a label has around it on its button
+    BUTTON_PADDING = 48
 
     def __init__(
         self,
@@ -209,26 +214,48 @@ class Dialog(UIWindow):
         self.hidden = False
         self.hide_box = None
         if hideable:
-            self.hide_box = CheckBox(pygame.Rect(28, height - 112, 24, 24), "Don't show this again", ui, self)
+            self.hide_box = CheckBox(pygame.Rect(28, height - 112, 24, 24), "Don't ask again", ui, self)
 
         self._closed = closed
         self._commands = [command for _, command in buttons]
+        self._held = 0.0
         # in the order of the arguments
         self.buttons: list[UIButton] = []
+        font = typeface_font(Typeface.DISPLAY, 18)
+        right = self.WIDTH - 30
         for index, (label, _) in enumerate(reversed(buttons)):
             choice = len(buttons) - 1 - index
+            width = max(self.BUTTON_WIDTH, font.size(label)[0] + self.BUTTON_PADDING)
             button = add_button(
                 ui,
-                (self.WIDTH - 190 - index * 172, height - 64, 160, 42),
+                (right - width, height - 64, width, 42),
                 label,
                 lambda choice=choice: self.choose(choice),
                 "primary" if choice == 0 else None,
                 self,
             )
+            right -= width + 12
             self.buttons.insert(0, button)
         self.set_blocking(True)
         if self.field:
             ui.set_focus_set(self.field)
+
+    def hold(self, seconds: float) -> None:
+        """For so long the first button takes no press, so that the second click of a double click doesn't press it."""
+        self._held = seconds
+        self.buttons[0].disable()
+
+    def update(self, time_delta: float) -> None:
+        super().update(time_delta)
+        if self._held:
+            self._held = max(0.0, self._held - time_delta)
+            if not self._held:
+                self.buttons[0].enable()
+
+    def dismiss(self) -> None:
+        """Closes it as if it had never been asked."""
+        self.kill()
+        self._closed()
 
     def choose(self, choice: int) -> None:
         if self.field:
@@ -243,7 +270,8 @@ class Dialog(UIWindow):
     def handle_key(self, key: int) -> bool:
         """Returns whether the key pressed a button."""
         if key in (pygame.K_RETURN, pygame.K_KP_ENTER):
-            self.choose(0)
+            if not self._held:
+                self.choose(0)
         elif key == pygame.K_ESCAPE:
             self.choose(-1)
         else:

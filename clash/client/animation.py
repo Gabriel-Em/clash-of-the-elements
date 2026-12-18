@@ -97,10 +97,18 @@ class Glide(Step):
         super().__init__(after, duration, text)
         # not by uid, because cards that the player can't follow have none
         self._moves = tuple(moves)
+        self._lifted: PlacedCard | None = None
+
+    def start_from(self, lifted: PlacedCard) -> None:
+        """The card doesn't travel from where it lay but from where the player let go of it."""
+        if any(move.uid == lifted.view.uid for move in self._moves):
+            self._lifted = lifted
 
     def start(self, before: Board, after: Board) -> None:
         super().start(before, after)
         old = {placed.view.uid: placed for placed in before.cards}
+        if self._lifted:
+            old[self._lifted.view.uid] = self._lifted
         new = {placed.view.uid: placed for placed in after.cards}
         player = self.after.player
 
@@ -109,6 +117,9 @@ class Glide(Step):
             own = move.owner == player
             start = _pose(old[move.uid]) if move.uid in old else _spot(move.source, own, move.card, before.view)
             end = _pose(new[move.new_uid]) if move.new_uid in new else _spot(move.destination, own, move.card, after.view)
+            if self._lifted and move.uid == self._lifted.view.uid:
+                # still the card that was let go when it gets there, and only then what lies in that zone
+                end = replace(end, face=start.face)
             self._travels.append((start, end))
 
         travelling = {uid for move in self._moves for uid in (move.uid, move.new_uid)}

@@ -12,7 +12,7 @@ from clash.client import layout, skin, style, typesetting
 from clash.client.card_faces import Face
 from clash.client.countdown import Countdown
 from clash.client.keywords import keywords_of
-from clash.client.painter import PANEL_BORDER, Painter
+from clash.client.painter import Painter
 from clash.client.style import Typeface
 from clash.client.widgets import MAX_CHAT_LENGTH, add_button
 from clash.protocol.messages import ChatLine
@@ -33,9 +33,10 @@ AVATARS = (
     "avatar_water_scholar",
 )
 # in the row of the mana of each element: the icon, from it to its number, the number, and at most this much to the next
-ELEMENT_ICON, ELEMENT_INNER_GAP, ELEMENT_DIGITS, ELEMENT_GAP = 16, 1, 15, 8
-# the row begins clear of the portrait
-ELEMENTS_LEFT = 113
+ELEMENT_ICON, ELEMENT_INNER_GAP, ELEMENT_DIGITS, ELEMENT_GAP = 16, 1, 15, 14
+# the row lies between the ring of the portrait, which ends at 101 of the plate, and the art of its corner from 309 on
+ELEMENTS_LEFT, ELEMENTS_RIGHT = 108, 300
+PHASE_ICONS = {Phase.MANA: "icon_mana", Phase.SUMMON: "icon_summon", Phase.ATTACK: "icon_attack"}
 COUNTERS = (
     ("icon_hand", "Cards in hand"),
     ("icon_mana", "Mana"),
@@ -77,7 +78,7 @@ class Plate:
         """Each as wide as its number. The gaps shrink as numbers grow, so that the last stays clear of the corner."""
         font = style.font(Typeface.DISPLAY, ELEMENT_DIGITS)
         widths = [ELEMENT_ICON + ELEMENT_INNER_GAP + font.size(str(counts[element]))[0] for element in Element]
-        room = self.rect.width - PANEL_BORDER - ELEMENTS_LEFT
+        room = ELEMENTS_RIGHT - ELEMENTS_LEFT
         gap = min(ELEMENT_GAP, (room - sum(widths)) / (len(widths) - 1))
         places = []
         left = float(self.rect.left + ELEMENTS_LEFT)
@@ -198,13 +199,12 @@ def draw_turn(painter: Painter, view: MatchView, clock: Countdown | None, clock_
         is_current = index == current
         if is_current:
             painter.light("glow", center, (100, 100), color=style.CYAN)
-        dot = pygame.Rect(0, 0, 36, 36)
+        dot = pygame.Rect(0, 0, 40, 40)
         dot.center = center
         painter.image(f"ui/icon_button{'_hover' if is_current else '_disabled' if index > current else ''}.png", dot)
-        if index <= current:
-            painter.fill(pygame.Rect(center[0] - 5, center[1] - 5, 10, 10), style.CYAN)
-        label = center[0], center[1] + 40
         shown = style.CYAN if is_current else style.SOFT_TEXT if index < current else style.FAINT_TEXT
+        painter.image(f"icons/{PHASE_ICONS[phase]}.png", dot.inflate(-18, -18), color=shown)
+        label = center[0], center[1] + 40
         painter.text(phase.capitalize(), label, style.SMALL, shown, Typeface.DISPLAY, "center")
 
 

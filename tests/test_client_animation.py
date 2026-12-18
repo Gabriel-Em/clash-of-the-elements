@@ -285,13 +285,13 @@ def test_nothing_can_be_done_until_the_cards_are_dealt():
     table.match = fresh_match()
     window = AnimatedWindow(table)
     assert window.stage.is_busy
-    assert not window.shows("Next phase")
+    assert not window.shows("Skip mana")
 
     window.wait(10)
     window.frames()
 
-    assert window.shows("Next phase")
-    assert window.screen.controls.clickable
+    assert window.shows("Skip mana")
+    assert window.screen.controls.moves.usable
 
 
 # the match screen
@@ -303,12 +303,13 @@ def test_cards_can_not_be_clicked_while_something_moves():
     window.click_card(table.mine("Jollish"))
     window.happens(table.play("Jollish"))
     assert window.stage.is_busy
-    assert (window.screen.controls.clickable, window.screen.controls.buttons) == ((), [])
+    controls = window.screen.controls
+    assert (controls.clickable, controls.moves.usable, controls.moves.holding, controls.buttons) == ((), (), None, [])
 
     window.wait(10)
 
     assert not window.stage.is_busy
-    assert table.mine("Hulor") in window.screen.controls.clickable
+    assert table.mine("Hulor") in window.screen.controls.moves.usable
 
 
 def test_what_happens_is_told_while_it_is_shown():
@@ -450,7 +451,7 @@ def test_pause_during_an_animation():
 
     window.receive(m.OpponentReconnected())
 
-    assert window.shows("Next phase")
+    assert window.shows("Skip mana")
 
 
 # texts

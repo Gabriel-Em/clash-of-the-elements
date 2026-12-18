@@ -12,6 +12,7 @@ from clash.client import layout, style
 from clash.client.keywords import keywords_of
 from clash.client.layout import OPPONENT_ZONES, OWN_ZONES, PlacedCard
 from clash.client.match_controls import MatchControls
+from clash.client.match_moves import Area
 from clash.client.painter import Painter
 from clash.client.style import Typeface
 from clash.rules import MatchView
@@ -40,6 +41,7 @@ SELECTED = Highlight(style.GOLD, reach=26)
 ATTACKER = Highlight(style.DANGER, reach=22)
 ATTACKED = Highlight(style.WARNING, reach=22)
 GRANTED = Highlight(style.GOOD, reach=22)
+ZONE_OF = {Area.MANA: Zone.MANA, Area.BATTLE: Zone.BATTLE}
 
 
 def pulse() -> float:
@@ -80,11 +82,7 @@ class Board:
         shade = DIMMED if controls.choice else "white"
         for rect, angle in layout.opponent_hand(self.view.opponent.hand_count):
             painter.card(None, layout.Face.COMPACT, rect.center, rect.size, angle, color=shade)
-        zone = glowing_zone(controls)
-        if zone:
-            rect = OWN_ZONES[zone]
-            strength = 0.6 + 0.4 * pulse()
-            painter.halo(rect.center, rect.size, CLICKABLE.color, CLICKABLE.reach, strength=strength, hollow=True)
+        _draw_zone_lights(painter, controls)
         for side, zones in ((self.view.opponent, OPPONENT_ZONES), (self.view.own, OWN_ZONES)):
             _draw_places(painter, zones)
             _draw_deck(painter, zones[Zone.DECK], side.deck_count, shade)
@@ -159,9 +157,31 @@ def draw_cards(painter: Painter, cards: Sequence[PlacedCard], controls: MatchCon
         _draw_card(painter, placed, controls, lit.get(placed.view.uid), placed.view.uid == hovered)
 
 
-def glowing_zone(controls: MatchControls) -> Zone | None:
-    """The player's own zone that the cards to choose lie in, when the zone lights up instead of each of them."""
-    return Zone.MANA if controls.choice and controls.choice.pays and controls.clickable else None
+def glowing_zones(controls: MatchControls) -> set[Zone]:
+    """The player's own zones that the held card can be let go on."""
+    return {ZONE_OF[area] for area in controls.moves.open_areas}
+
+
+def _draw_zone_lights(painter: Painter, controls: MatchControls) -> None:
+    moves = controls.moves
+    held = moves.holding
+    if held is None:
+        if moves.invites_mana:
+            rect = OWN_ZONES[Zone.MANA]
+            strength = 0.2 + 0.35 * pulse()
+            painter.halo(rect.center, rect.size, CLICKABLE.color, 18, strength=strength, hollow=True)
+        return
+    zones = glowing_zones(controls)
+    under = ZONE_OF.get(moves.over)
+    for zone in zones | ({under} if under else set()):
+        rect = OWN_ZONES[zone]
+        if zone not in zones:
+            color, strength = style.DANGER, 0.8
+        elif zone == under:
+            color, strength = style.GOLD, 1.0
+        else:
+            color, strength = CLICKABLE.color, 0.6 + 0.4 * pulse()
+        painter.halo(rect.center, rect.size, color, CLICKABLE.reach, strength=strength, hollow=True)
 
 
 def highlights(controls: MatchControls) -> Mapping[int, Highlight]:
@@ -169,13 +189,19 @@ def highlights(controls: MatchControls) -> Mapping[int, Highlight]:
     if controls.busy:
         return {}
     highlights = {controls.choice.source: ATTACKER} if controls.choice else {}
-    if not glowing_zone(controls):
-        # where cards are crowded, a light on every one would hide which are chosen
-        highlights |= {uid: CLICKABLE for uid in controls.clickable}
+    highlights |= {uid: CLICKABLE for uid in controls.clickable}
+    moves = controls.moves
+    if moves.holding is None:
+        # a held card's targets light up instead
+        highlights |= {uid: CLICKABLE for uid in moves.usable}
+        paying = moves.selected
+    else:
+        # of the mana only what would pay, as a light on every one would hide it where cards are crowded
+        paying = moves.paying or moves.selected
     decision = controls.view.decision
     if decision and decision.attack_target:
         highlights |= {uid: ATTACKED for uid in decision.attacked} | {decision.source: ATTACKER}
-    return highlights | {uid: SELECTED for uid in controls.selected}
+    return highlights | {uid: SELECTED for uid in (*controls.selected, *paying)}
 
 
 def _draw_card(

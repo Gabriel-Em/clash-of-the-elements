@@ -22,6 +22,7 @@ PANELS = {
     "chat": layout.CHAT,
     "surrender": layout.SURRENDER,
     "pass": layout.PASS_BUTTON,
+    "auto-advance": layout.AUTO_ADVANCE,
     **{f"action {index}": rect for index, rect in enumerate(layout.ACTION_BUTTONS)},
 }
 
@@ -59,11 +60,63 @@ def test_design_is_1920_by_1080():
 
 def test_panels_and_zones_never_overlap_and_stay_on_the_screen():
     everything = [*zones(), *PANELS.items()]
+    # the ribbon only appears for a while, and may then cover the battle zones that reach up to the middle line
+    may_overlap = {frozenset({"own battle", "ribbon"}), frozenset({"opponent's battle", "ribbon"})}
 
     for name, rect in everything:
         assert SCREEN.contains(rect), name
     for (first, a), (second, b) in itertools.combinations(everything, 2):
-        assert not a.colliderect(b), f"{first} and {second}"
+        if frozenset({first, second}) not in may_overlap:
+            assert not a.colliderect(b), f"{first} and {second}"
+
+
+@pytest.mark.parametrize("own, middle", [(True, 601), (False, 343)])
+@pytest.mark.parametrize("battle", [["Zrul"], ["Zrul", engaged("Baraq")], ["Zrul"] * 12])
+def test_battle_cards_lie_halfway_between_the_middle_line_and_the_back_row(own, middle, battle):
+    # the line is at 472, the own back row begins at 730 and the opponent's ends at 214
+    table = Table(**{"mine" if own else "theirs": {"battle": battle}})
+    view = view_for(table.match, ME)
+    cards = layout.place_side(view.own if own else view.opponent, own, CARDS)
+
+    placed = [card for card in cards if card.zone is Zone.BATTLE]
+    assert len(placed) == len(battle)
+    assert {card.rect.centery for card in placed} == {middle}
+
+
+def test_rope_runs_along_the_middle_line():
+    assert layout.ROPE.centery == 472
+    assert layout.ROPE.left == layout.RIBBON.left and layout.ROPE.width == layout.RIBBON.width
+
+
+# a card held by the mouse
+
+
+@pytest.mark.parametrize("point", [(966, 600), (966, 300), (966, 900)])
+def test_held_card_is_straight_in_front_of_the_hand(point):
+    assert layout.held_tilt(point) == 0
+
+
+def test_held_card_leans_away_from_the_middle_of_the_hand():
+    # clockwise is positive: on the left the card leans left
+    assert layout.held_tilt((356, 601)) == pytest.approx(-27.36, abs=0.01)
+    assert layout.held_tilt((1266, 500)) == pytest.approx(13.19, abs=0.01)
+
+
+def test_held_card_leans_the_same_way_on_both_sides():
+    for offset, y in itertools.product((40, 250, 610, 900), (100, 601, 1000)):
+        assert layout.held_tilt((966 + offset, y)) == pytest.approx(-layout.held_tilt((966 - offset, y)))
+
+
+def test_held_card_leans_more_the_further_it_is_to_a_side():
+    tilts = [layout.held_tilt((x, 700)) for x in range(0, 1921, 40)]
+
+    assert tilts == sorted(tilts)
+    assert len(set(tilts)) > 20
+
+
+@pytest.mark.parametrize("point, tilt", [((0, 1080), -30), ((1920, 1080), 30), ((100, 400), -30), ((-500, 900), -30)])
+def test_held_card_leans_at_most_30_degrees(point, tilt):
+    assert layout.held_tilt(point) == tilt
 
 
 def test_inspected_card_is_wide_enough_to_be_read():
@@ -208,9 +261,9 @@ def test_deck_lies_halfway_between_the_safeguards_and_the_graveyard(side):
 
 
 def test_right_column_has_one_middle():
-    buttons = [layout.PASS_BUTTON, *layout.ACTION_BUTTONS]
+    buttons = [layout.PASS_BUTTON, layout.AUTO_ADVANCE, *layout.ACTION_BUTTONS]
 
-    assert [rect.centerx for rect in [layout.TURN_PANEL, layout.CHAT, *buttons]] == [1745] * 5
+    assert [rect.centerx for rect in [layout.TURN_PANEL, layout.CHAT, *buttons]] == [1745] * 6
 
 
 def test_tilted_card_is_hit_where_it_is_drawn():

@@ -1,12 +1,17 @@
 import pytest
-from table import BY_NAME, CARDS, ME, OPPONENT, Table, engaged
+from table import BY_NAME, CARDS, ME, OPPONENT, Table, card, engaged
 
 from clash.cards import Action, CardType, Effect, Side, State, Trigger, Zone
 from clash.client.hidden_notices import Notice
 from clash.client.match_controls import MatchControls
+from clash.client.match_moves import Area
 from clash.client.match_texts import describe_effect
 from clash.protocol import messages as m
 from clash.rules import Phase, view_for
+
+
+# where the mouse is: on the card, and far enough from it that letting go is meant
+HOME, AWAY = (500, 900), (500, 600)
 
 
 class Player:
@@ -18,8 +23,10 @@ class Player:
         self.sent = []
         # what the player was asked to confirm, and what confirming does
         self.asked = []
+        # with the cards that were made for the test
+        cards = CARDS | {i.card.id: i.card for side in table.match.zones for zone in side.values() for i in zone}
         self.controls = MatchControls(
-            CARDS, view_for(table.match, number), self.sent.append, lambda *question: self.asked.append(question)
+            cards, view_for(table.match, number), self.sent.append, lambda *question: self.asked.append(question)
         )
 
     def deliver(self):
@@ -28,7 +35,7 @@ class Player:
         request = self.sent[-1]
         arguments = {
             m.PlayMana: (match.play_mana, lambda r: (r.uid,)),
-            m.PlayCard: (match.play_card, lambda r: (r.uid, r.mana)),
+            m.PlayCard: (match.play_card, lambda r: (r.uid, r.mana, r.advance)),
             m.NextPhase: (match.next_phase, lambda r: ()),
             m.EndTurn: (match.end_turn, lambda r: ()),
             m.AttackCreature: (match.attack_creature, lambda r: (r.attacker, r.target)),
@@ -53,7 +60,27 @@ class Player:
 
     def click(self, *uids):
         for uid in uids:
-            self.controls.click(uid)
+            if not self.moves.press(uid, None, HOME):
+                self.controls.click(uid)
+            self.moves.release(None, HOME)
+
+    @property
+    def moves(self):
+        return self.controls.moves
+
+    def drop(self, uid, area):
+        self.moves.press(uid, None, HOME)
+        self.moves.point(area, AWAY)
+        self.moves.release(area, AWAY)
+
+    def confirm_all(self):
+        """Answers each question as it comes. Returns what they were about."""
+        notices = []
+        while self.asked:
+            question, proceed = self.asked.pop(0)
+            notices.append(question.notice)
+            proceed()
+        return notices
 
 
 def attack_player(mine, theirs=(), **their_zones):
@@ -66,55 +93,65 @@ def attack_player(mine, theirs=(), **their_zones):
 def test_mana_phase():
     player = Player(Table(Phase.MANA, {"hand": ["Baraq", "Flux"]}))
     table = player.table
-    assert player.buttons() == {"Play as mana": False, "Next phase": True}
-    assert set(player.controls.clickable) == {table.mine("Baraq"), table.mine("Flux")}
+    assert player.buttons() == {"Skip mana": True}
+    assert set(player.moves.usable) == {table.mine("Baraq"), table.mine("Flux")}
 
     player.click(table.mine("Baraq"), table.mine("Flux"))
-    assert player.controls.selected == [table.mine("Flux")]
-    player.press("Play as mana")
+    assert player.moves.holding is None
+    player.click(table.mine("Flux"))
+    assert player.moves.holding == table.mine("Flux")
+    player.moves.press(None, Area.MANA, AWAY)
 
     assert player.sent == [m.PlayMana(table.mine("Flux"))]
     assert player.buttons() == {}
-    assert player.controls.clickable == ()
+    assert (player.moves.usable, player.moves.holding) == ((), None)
     player.deliver()
-    assert player.buttons() == {"Play card": False, "Next phase": True}
+    assert player.buttons() == {"To attack": True}
 
 
-def test_clicking_a_selected_card_again_deselects_it():
+def test_card_dragged_to_the_mana_zone_becomes_mana():
+    player = Player(Table(Phase.MANA, {"hand": ["Baraq"]}))
+
+    player.drop(player.table.mine("Baraq"), Area.MANA)
+
+    assert player.sent == [m.PlayMana(player.table.mine("Baraq"))]
+    assert player.asked == []
+
+
+def test_clicking_a_held_card_again_puts_it_back():
     player = Player(Table(Phase.MANA, {"hand": ["Baraq"]}))
     baraq = player.table.mine("Baraq")
 
     player.click(baraq, baraq)
 
-    assert player.controls.selected == []
-    assert player.buttons()["Play as mana"] is False
+    assert (player.moves.holding, player.sent) == (None, [])
 
 
-def test_next_phase_and_end_turn():
+def test_phase_button_says_what_it_does():
     player = Player(Table(Phase.MANA))
-    for button in ("Next phase", "Next phase", "End turn"):
+    for button in ("Skip mana", "To attack", "End turn"):
         player.press(button)
         player.deliver()
 
     assert player.sent == [m.NextPhase(), m.NextPhase(), m.EndTurn()]
     assert player.buttons() == {}
-    assert player.controls.prompt == "It is your opponent's turn."
+    assert player.controls.prompt == ""
 
 
-def test_prompt_says_when_there_is_nothing_to_do():
-    assert "no cards" in Player(Table(Phase.MANA)).controls.prompt
-    assert "don't have the mana" in Player(Table(Phase.SUMMON, {"hand": ["Flux"], "mana": []})).controls.prompt
-    assert "None of your creatures" in Player(Table(Phase.ATTACK)).controls.prompt
-    assert "Choose a creature to attack with" in attack_player(["Flux"]).controls.prompt
+@pytest.mark.parametrize("phase", list(Phase))
+def test_nothing_is_said_while_there_is_nothing_to_ask(phase):
+    assert Player(Table(phase, {"hand": ["Flux"], "battle": ["Zrul"]})).controls.prompt == ""
+    assert Player(Table(phase, {"mana": []})).controls.prompt == ""
 
 
-def test_only_affordable_cards_can_be_selected():
+def test_only_affordable_cards_light_up_and_only_those_can_be_played():
     player = Player(Table(mine={"hand": ["Jollish", "Baraq"], "mana": ["June"]}))
 
-    player.click(player.table.mine("Baraq"))
+    assert player.moves.usable == (player.table.mine("Jollish"),)
+    player.drop(player.table.mine("Baraq"), Area.BATTLE)
 
-    assert player.controls.selected == []
-    assert player.controls.clickable == (player.table.mine("Jollish"),)
+    assert player.sent == []
+    assert player.moves.refusal == "Baraq can't be played: needs 7 mana."
 
 
 # paying
@@ -130,59 +167,102 @@ def test_only_affordable_cards_can_be_selected():
         (["June", "Volta", "June"], [0, 1, 2]),
     ],
 )
-def test_first_mana_that_can_pay_is_already_selected(mana, chosen):
+def test_mana_that_will_pay_lights_up_and_pays(mana, chosen):
     # Cyclonius is an Air card of cost 3
     player = Player(Table(mine={"hand": ["Cyclonius"], "mana": mana}))
     uids = [card.uid for card in player.table.match.zones[ME]["mana"]]
     player.click(player.table.mine("Cyclonius"))
-    player.press("Play card")
-    assert player.controls.selected == [uids[index] for index in chosen]
+    assert list(player.moves.paying) == [uids[index] for index in chosen]
 
-    player.press("Pay")
+    player.moves.press(None, Area.BATTLE, AWAY)
+    assert player.confirm_all() == [Notice.AUTOMATIC_PAYMENT]
 
     player.deliver()
     assert player.table.names(ME, "battle") == ["Cyclonius"]
 
 
-def test_selected_mana_can_be_exchanged():
+def test_mana_selected_by_hand_pays_instead():
     player = Player(Table(mine={"hand": ["Cyclonius"], "mana": ["June", "June", "June", "Volta", engaged("Volta")]}))
     table = player.table
     junes = [card.uid for card in table.match.zones[ME]["mana"]][:3]
-    volta = table.mine("Volta")
-    player.click(table.mine("Cyclonius"))
-    player.press("Play card")
-    assert player.controls.prompt == "Choose 3 mana to pay for Cyclonius. At least one must be Air."
-    assert player.controls.clickable == (*junes, volta)
-    assert player.buttons() == {"Pay": True, "Cancel": True}
+    volta, engaged_volta = [card.uid for card in table.match.zones[ME]["mana"]][3:]
+    cyclonius = table.mine("Cyclonius")
+    ready = [card.uid for card in table.match.zones[ME]["mana"] if player.moves.takes_click(card.uid)]
+    assert ready == [*junes, volta]
+    player.click(cyclonius)
+    assert list(player.moves.paying) == [junes[0], junes[1], volta]
+    player.moves.cancel()
 
-    assert player.controls.selected == [junes[0], junes[1], volta]
     # without Air mana it does not pay for the card
+    player.click(*junes)
+    player.click(engaged_volta)
+    assert player.moves.selected == junes
+    player.drop(cyclonius, Area.BATTLE)
+    assert player.moves.refusal == "Cyclonius needs at least one Air mana among what you selected."
+    # and neither does more than its cost
     player.click(volta)
-    assert player.buttons()["Pay"] is False
-    player.click(junes[2])
-    assert player.buttons()["Pay"] is False
-    player.click(volta)
-    assert player.controls.selected == junes
-    player.click(junes[0], volta)
-    player.press("Pay")
+    player.drop(cyclonius, Area.BATTLE)
+    assert player.moves.refusal == "Cyclonius costs 3 mana and you selected 4."
+    player.click(junes[0])
+    player.drop(cyclonius, Area.BATTLE)
 
-    assert player.sent == [m.PlayCard(table.mine("Cyclonius"), (junes[1], junes[2], volta))]
+    assert player.asked == []
+    assert player.sent == [m.PlayCard(cyclonius, (junes[1], junes[2], volta))]
     player.deliver()
     assert table.names(ME, "battle") == ["Cyclonius"]
+    assert player.moves.selected == []
 
 
-def test_spell_that_would_find_no_target_is_only_paid_for_once_the_player_confirms():
+def test_fewer_than_the_cost_selected_is_refused_every_time():
+    player = Player(Table(mine={"hand": ["Cyclonius"], "mana": ["Flux"] * 3}))
+    player.click(player.table.mine("Flux", "mana"))
+
+    for _ in range(2):
+        player.drop(player.table.mine("Cyclonius"), Area.BATTLE)
+        assert player.moves.refusal == "Cyclonius costs 3 mana and you selected 1."
+        # it snaps back, and the selection stays to be put right
+        assert (player.moves.holding, len(player.moves.selected)) == (None, 1)
+
+    assert (player.sent, player.asked) == ([], [])
+
+
+def test_mana_can_be_selected_while_a_card_is_held():
+    player = Player(Table(mine={"hand": ["Jollish"], "mana": ["June", "June"]}))
+    second = player.table.match.zones[ME]["mana"][1].uid
+    player.click(player.table.mine("Jollish"))
+
+    player.moves.press(second, Area.MANA, AWAY)
+    assert player.moves.holding == player.table.mine("Jollish")
+    assert list(player.moves.paying) == [second]
+    player.moves.press(None, Area.BATTLE, AWAY)
+
+    assert player.sent == [m.PlayCard(player.table.mine("Jollish"), (second,))]
+
+
+def test_lowered_cost_is_what_has_to_be_selected():
+    spark = card("Spark", power=None, cost=3)
+    thinker = card("Thinker", element="Water", power=2000, auras=[{"cost": -1}])
+    player = Player(Table(mine={"hand": [spark], "battle": [thinker], "mana": ["Zrul"] * 3}))
+    player.click(player.table.match.zones[ME]["mana"][0].uid)
+
+    player.drop(player.table.mine("Spark"), Area.BATTLE)
+
+    assert player.moves.refusal == "Spark costs 2 mana and you selected 1."
+
+
+def test_spell_that_would_find_no_target_is_only_played_once_the_player_confirms():
     player = Player(Table(mine={"hand": ["Elemental Burn"], "mana": ["Zrul"] * 4}))
-    player.click(player.table.mine("Elemental Burn"))
-    player.press("Play card")
+    player.click(*[card.uid for card in player.table.match.zones[ME]["mana"]])
+    player.drop(player.table.mine("Elemental Burn"), Area.BATTLE)
 
-    [(notice, text, proceed)] = player.asked
-    assert notice is Notice.SPELL_WITHOUT_TARGETS
-    assert text == "Elemental Burn has nothing to target right now, so it would go to the graveyard and do nothing."
-    assert player.controls.choice is None and player.sent == []
+    [(question, proceed)] = player.asked
+    assert question.notice is Notice.SPELL_WITHOUT_TARGETS
+    assert question.text == (
+        "Elemental Burn has nothing to target right now, so it would go to the graveyard and do nothing."
+    )
+    assert player.sent == []
 
     proceed()
-    player.press("Pay")
     player.deliver()
     assert player.table.names(ME, "graveyard") == ["Elemental Burn"]
 
@@ -197,26 +277,227 @@ def test_spell_that_would_find_no_target_is_only_paid_for_once_the_player_confir
     ],
     ids=["spell with a target", "creature"],
 )
-def test_cards_that_do_something_are_paid_for_without_asking(zones):
+def test_cards_that_do_something_are_played_without_asking_once_their_mana_is_selected(zones):
     mine, theirs = zones
     player = Player(Table(mine=mine, theirs=theirs))
     played = mine["hand"][0]
-    player.click(player.table.mine(played))
+    paid = [card.uid for card in player.table.match.zones[ME]["mana"]]
+    player.click(*paid)
 
-    player.press("Play card")
+    player.drop(player.table.mine(played, "hand"), Area.BATTLE)
 
     assert player.asked == []
-    assert player.controls.choice.pays
+    assert player.sent == [m.PlayCard(player.table.mine(played, "hand"), tuple(paid))]
 
 
-def test_paying_can_be_cancelled():
+def test_automatic_payment_is_explained():
+    player = Player(Table(mine={"hand": ["Cyclonius"], "mana": ["Flux"] * 3}))
+
+    player.drop(player.table.mine("Cyclonius"), Area.BATTLE)
+
+    [(question, _)] = player.asked
+    assert (question.notice, question.title) == (Notice.AUTOMATIC_PAYMENT, "Mana chosen for you")
+    assert question.text == (
+        "3 mana will pay for Cyclonius. To choose it yourself, select it before you drop the card."
+    )
+
+
+def test_canceling_a_question_changes_nothing():
     player = Player(Table(mine={"hand": ["Cyclonius"]}))
-    player.click(player.table.mine("Cyclonius"))
-    player.press("Play card")
-    player.press("Cancel")
+    player.drop(player.table.mine("Cyclonius"), Area.BATTLE)
+
+    player.asked.clear()
 
     assert player.sent == []
-    assert player.buttons() == {"Play card": False, "Next phase": True}
+    assert player.buttons() == {"To attack": True}
+    assert player.moves.usable == (player.table.mine("Cyclonius"),)
+
+
+# going on to the summon phase with a drop
+
+
+@pytest.mark.parametrize(
+    ("name", "text", "go_on"),
+    [
+        ("Zrul", "Summon Zrul and skip putting a card into mana this turn?", "Summon and skip mana"),
+        ("Black Plague", "Play Black Plague and skip putting a card into mana this turn?", "Play and skip mana"),
+    ],
+)
+def test_dropping_on_the_battle_zone_during_mana_asks_and_then_skips_mana(name, text, go_on):
+    player = Player(Table(Phase.MANA, {"hand": [name]}, {"battle": ["Flux"]}))
+
+    player.drop(player.table.mine(name, "hand"), Area.BATTLE)
+
+    question, _ = player.asked[0]
+    assert (question.notice, question.text, question.go_on) == (Notice.SKIP_MANA, text, go_on)
+    assert player.sent == []
+    player.confirm_all()
+    [request] = player.sent
+    assert (request.uid, request.advance) == (player.table.mine(name, "hand"), True)
+    player.deliver()
+    assert player.table.match.phase is Phase.SUMMON
+
+
+def test_questions_of_one_drop_come_one_after_the_other():
+    player = Player(Table(Phase.MANA, {"hand": ["Elemental Burn"], "mana": ["Zrul"] * 4}))
+    player.drop(player.table.mine("Elemental Burn"), Area.BATTLE)
+
+    for expected in (Notice.SKIP_MANA, Notice.AUTOMATIC_PAYMENT, Notice.SPELL_WITHOUT_TARGETS):
+        assert player.sent == []
+        [(question, proceed)] = player.asked
+        assert question.notice is expected
+        player.asked.clear()
+        proceed()
+
+    assert player.asked == []
+    assert [request.advance for request in player.sent] == [True]
+
+
+@pytest.mark.parametrize("answered", [0, 1, 2])
+def test_canceling_any_of_the_questions_keeps_the_mana_phase(answered):
+    player = Player(Table(Phase.MANA, {"hand": ["Elemental Burn"], "mana": ["Zrul"] * 4}))
+    player.drop(player.table.mine("Elemental Burn"), Area.BATTLE)
+    for _ in range(answered):
+        _, proceed = player.asked.pop()
+        proceed()
+
+    player.asked.clear()
+
+    assert player.sent == []
+    assert player.buttons() == {"Skip mana": True}
+
+
+def test_card_that_cant_be_paid_is_refused_before_anything_is_asked():
+    player = Player(Table(Phase.MANA, {"hand": ["Baraq"], "mana": ["June"]}))
+
+    player.drop(player.table.mine("Baraq"), Area.BATTLE)
+
+    assert (player.asked, player.sent) == ([], [])
+    assert player.moves.refusal == "Baraq can't be played: needs 7 mana."
+
+
+def test_answer_that_comes_after_the_match_has_gone_on_sends_nothing():
+    player = Player(Table(mine={"hand": ["Cyclonius"]}))
+    player.drop(player.table.mine("Cyclonius"), Area.BATTLE)
+    player.table.match.time_out(ME)
+    player.look()
+
+    player.confirm_all()
+
+    assert player.sent == []
+
+
+@pytest.mark.parametrize(
+    ("phase", "area", "reason"),
+    [
+        (Phase.SUMMON, Area.MANA, "Cards can only become mana during the Mana phase."),
+        (Phase.ATTACK, Area.MANA, "Cards can only become mana during the Mana phase."),
+        (Phase.ATTACK, Area.BATTLE, "Summoning is over for this turn."),
+        (Phase.SUMMON, Area.THEIRS, "Drop a card on your own battle zone to play it."),
+        (Phase.SUMMON, None, None),
+    ],
+)
+def test_drop_where_the_card_cant_go_snaps_back_with_the_reason(phase, area, reason):
+    player = Player(Table(phase, {"hand": ["Jollish"]}))
+
+    player.drop(player.table.mine("Jollish"), area)
+
+    assert (player.sent, player.asked, player.moves.holding) == ([], [], None)
+    assert player.moves.refusal == reason
+
+
+def test_reason_goes_away_by_itself_after_five_seconds():
+    player = Player(Table(Phase.ATTACK, {"hand": ["Jollish"]}))
+    player.drop(player.table.mine("Jollish"), Area.BATTLE)
+
+    player.moves.pass_time(4.9)
+    assert player.moves.refusal
+    player.moves.pass_time(0.2)
+
+    assert player.moves.refusal is None
+
+
+def test_cards_of_the_hand_cant_be_picked_up_in_the_other_players_turn():
+    table = Table(Phase.MANA, theirs={"hand": ["Flux"]})
+    player = Player(table, OPPONENT)
+
+    player.click(table.theirs("Flux"))
+
+    assert (player.moves.holding, player.moves.usable) == (None, ())
+
+
+def test_update_lets_go_of_the_held_card():
+    player = Player(Table(Phase.MANA, {"hand": ["Baraq"]}))
+    player.click(player.table.mine("Baraq"))
+
+    player.controls.start_animations()
+
+    assert player.moves.holding is None
+
+
+# auto-advance
+
+
+@pytest.mark.parametrize(
+    ("phase", "mine", "advances"),
+    [
+        (Phase.MANA, {"hand": []}, True),
+        (Phase.MANA, {"hand": ["Eliondrox"], "mana": []}, False),
+        (Phase.SUMMON, {"hand": ["Jollish"], "mana": ["June"]}, False),
+        (Phase.SUMMON, {"hand": ["Jollish"], "mana": []}, True),
+        (Phase.SUMMON, {"hand": ["Jollish"], "mana": [engaged("June")]}, True),
+        (Phase.SUMMON, {"hand": [], "mana": ["June"]}, True),
+        (Phase.SUMMON, {"hand": ["Jollish"], "mana": ["Zrul"]}, True),
+        (Phase.ATTACK, {"hand": [], "battle": []}, False),
+        (Phase.ATTACK, {"battle": ["Zrul"]}, False),
+    ],
+)
+def test_phase_advances_by_itself_only_when_nothing_is_left_in_it(phase, mine, advances):
+    player = Player(Table(phase, mine))
+
+    player.moves.advance_by_itself()
+
+    assert player.sent == ([m.NextPhase()] if advances else [])
+
+
+@pytest.mark.parametrize("hindrance", ["paused", "busy", "waiting"])
+def test_advancing_waits_until_nothing_else_is_going_on(hindrance):
+    player = Player(Table(Phase.MANA))
+    setattr(player.controls, hindrance, True)
+
+    player.moves.advance_by_itself()
+
+    assert player.sent == []
+
+
+def test_advancing_waits_for_a_held_card():
+    player = Player(Table(mine={"hand": ["Baraq"], "mana": []}))
+    player.click(player.table.mine("Baraq"))
+
+    player.moves.advance_by_itself()
+
+    assert player.sent == []
+
+
+def test_advancing_waits_for_a_decision_and_for_the_other_players_turn():
+    table = Table(mine={"hand": ["Black Plague"]}, theirs={"battle": ["Flux"]})
+    waiting = Player(table, OPPONENT)
+    table.play("Black Plague")
+    deciding = Player(table)
+
+    for player in (waiting, deciding):
+        player.moves.advance_by_itself()
+        assert player.sent == []
+
+
+def test_refused_advance_is_not_sent_again_and_again():
+    player = Player(Table(Phase.MANA))
+    player.moves.advance_by_itself()
+    player.controls.refused()
+
+    player.moves.advance_by_itself()
+
+    assert player.sent == [m.NextPhase()]
 
 
 # attacking
@@ -408,7 +689,7 @@ def test_nothing_can_be_done_while_the_match_is_paused():
     player = Player(Table(Phase.MANA, {"hand": ["Baraq"]}))
     player.controls.paused = True
     player.click(player.table.mine("Baraq"))
-    assert (player.buttons(), player.controls.clickable, player.controls.selected) == ({}, (), [])
+    assert (player.buttons(), player.moves.usable, player.moves.holding) == ({}, (), None)
 
     player.controls.paused = False
 
@@ -417,12 +698,14 @@ def test_nothing_can_be_done_while_the_match_is_paused():
 
 def test_player_can_try_again_after_a_refusal():
     player = Player(Table(Phase.MANA, {"hand": ["Baraq"]}))
-    player.click(player.table.mine("Baraq"))
-    player.press("Play as mana")
+    baraq = player.table.mine("Baraq")
+    player.drop(baraq, Area.MANA)
 
     player.controls.refused()
 
-    assert player.buttons() == {"Play as mana": True, "Next phase": True}
+    assert player.buttons() == {"Skip mana": True}
+    player.drop(baraq, Area.MANA)
+    assert player.sent == [m.PlayMana(baraq)] * 2
 
 
 # texts

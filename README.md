@@ -83,7 +83,7 @@ The player who goes first skips this step on their first turn, so **they don't d
 ### 2. Mana Phase
 
 - You may put **one** card from your hand into your mana zone. Any card can be used as mana.
-- This is optional, and you can skip straight to the Summon phase.
+- This is optional, and you can skip straight to the Summon phase, also by playing a card right away.
 
 ### 3. Summon Phase
 
@@ -215,11 +215,21 @@ Running out of time never loses a match by itself, however often it happens.
 | Collection | Right click on a card or a deck entry | Removes a copy from the deck |
 | Collection | Mouse wheel | Turns the pages, or scrolls the list under the mouse |
 | Match | Point at a card | Shows it large, with what its keywords mean and its current state |
-| Match | Left click on a card | Selects it, or deselects it. Cards that can be selected glow blue, selected ones glow gold |
+| Match | Drag a card from the hand to your mana zone | Puts it into mana, during the Mana phase |
+| Match | Drag a card from the hand to your battle zone | Plays it. During the Mana phase this also skips putting a card into mana, after asking |
+| Match | Left click on a card of the hand, then on a zone | The same as dragging it there |
+| Match | Left click on your mana | Selects what pays for the next card, or deselects it |
+| Match | Left click on another card | Selects an attacker, a target or a card for an effect, or deselects it. Cards that can be selected glow blue, selected ones glow gold |
+| Match | Right click or Escape while holding a card | Puts it back |
+| Match | Escape | Closes the graveyards, or deselects your mana |
 | Match | Hold the right button on a card | Enlarges it |
 | Match | Left click on a graveyard | Shows both graveyards |
 
-In a match, the banner in the middle always says what you can do or have to choose, and the button that passes is always at the same place on the right. Two marks can appear on creatures: a **moon** means that it can't attack this turn, and a **crystal with a skull** means that it goes to its owner's mana zone when it is destroyed.
+While you hold a card, the zones that it can go to light up, along with the mana that would pay for it. Without mana that you selected yourself, the game chooses it, and tries to leave the other cards of your hand payable. A card that can't go where it was let go returns to the hand, and the banner in the middle says why. Otherwise that banner only appears when there is something to say or to choose.
+
+The button that passes is always at the same place on the right and says what it does: **Skip mana**, **To attack**, **End turn**. With **Auto-advance** on, the Mana and Summon phases pass by themselves once there is nothing left to do in them. The Attack phase never does, so a turn only ends when you end it or its time runs out. The setting is kept in `preferences.json` in the current folder.
+
+Two marks can appear on creatures: a **moon** means that it can't attack this turn, and a **crystal with a skull** means that it goes to its owner's mana zone when it is destroyed.
 
 # Building and running
 
@@ -260,7 +270,7 @@ It connects to a server on this computer, unless there is a [settings file](#con
 
 With **Remember me** ticked, the next start only needs a click on Log in. The login is kept in `remembered_login.json` in the current folder, without the password: the file contains a token that works only for this server. Don't share it, because whoever has it can log in. To forget the login, untick the box and log in once.
 
-Some questions, such as whether to play a spell that has nothing to target, have a **Don't show this again** box. What is hidden is kept in `hidden_notices.json` in the current folder; deleting the file shows every question again.
+Some questions, such as whether to skip putting a card into mana or to play a spell that has nothing to target, have a **Don't ask again** box. What is hidden is kept in `hidden_notices.json` in the current folder; deleting the file shows every question again.
 
 With pip, activate the environment and leave out `uv run` in all these commands.
 

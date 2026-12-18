@@ -17,7 +17,8 @@ SCREEN = pygame.Rect((0, 0), style.DESIGN_SIZE)
 # the board, between the plates and the inspector on the left and the controls on the right
 BOARD_LEFT, BOARD_WIDTH = 356, 1220
 BACK_ROW_HEIGHT = 138
-BATTLE_HEIGHT = 206
+# from the middle line to the back row, so that the cards lie halfway between them
+BATTLE_HEIGHT = 250
 
 
 def _board(top: int, height: int, left: int = BOARD_LEFT, width: int = BOARD_WIDTH) -> pygame.Rect:
@@ -38,12 +39,13 @@ def _back_row(top: int) -> dict[Zone, pygame.Rect]:
 # the safeguards lie behind the battle zone, as seen from the middle. The middle lies above the middle of the screen:
 # the opponent's hand shows only by half, and the own hand almost in full
 OPPONENT_ZONES = _back_row(76) | {Zone.BATTLE: _board(218, BATTLE_HEIGHT)}
-OWN_ZONES = {Zone.BATTLE: _board(520, BATTLE_HEIGHT)} | _back_row(730) | {Zone.HAND: _board(872, 208)}
+OWN_ZONES = {Zone.BATTLE: _board(476, BATTLE_HEIGHT)} | _back_row(730) | {Zone.HAND: _board(872, 208)}
 
 RIBBON = pygame.Rect(392, 432, 1148, 80)
 # between its gems and between its lines of light: one row of text as wide as it gets, or two small ones
 RIBBON_TEXT = RIBBON.inflate(-88, -36)
-ROPE = pygame.Rect(392, 513, 1148, 5)
+# on the line that the background draws through the middle
+ROPE = pygame.Rect(392, 470, 1148, 5)
 
 OPPONENT_PLATE = pygame.Rect(18, 20, 320, 124)
 OWN_PLATE = pygame.Rect(18, 936, 320, 124)
@@ -52,7 +54,10 @@ INSPECTOR_NOTES = pygame.Rect(18, 620, 320, 300)
 TURN_PANEL = pygame.Rect(1590, 20, 310, 216)
 # the one that passes never moves; the others are stacked above it
 PASS_BUTTON = pygame.Rect(1601, 435, 288, 74)
-ACTION_BUTTONS = (pygame.Rect(1601, 347, 288, 74), pygame.Rect(1601, 259, 288, 74))
+AUTO_ADVANCE = pygame.Rect(1601, 384, 288, 42)
+# only the icon of the toggle takes clicks
+AUTO_ADVANCE_ICON = pygame.Rect(AUTO_ADVANCE.left + 12, AUTO_ADVANCE.top + 2, 38, 38)
+ACTION_BUTTONS = (pygame.Rect(1601, 314, 288, 62), pygame.Rect(1601, 244, 288, 62))
 CHAT = pygame.Rect(1590, 544, 310, 452)
 SURRENDER = pygame.Rect(1700, 1008, 200, 52)
 
@@ -76,6 +81,9 @@ OPPONENT_HAND_WIDTH = 92
 ENGAGED_ANGLE = 90.0
 FAN_ANGLE = 6.0
 FAN_DROP = 14
+# a held card leans as if it pointed away from this spot far below the middle of the hand, and never further than this
+TILT_PIVOT = (OWN_ZONES[Zone.HAND].centerx, SCREEN.bottom + 700)
+MAX_TILT = 30.0
 
 ELEMENT_ORDER = {element: index for index, element in enumerate(Element)}
 
@@ -209,6 +217,13 @@ def place_hand(views: Sequence[CardView]) -> list[PlacedCard]:
         rect.top = OWN_ZONES[Zone.HAND].top + round(abs(place) ** 2 * FAN_DROP)
         placed.append(PlacedCard(view, Zone.HAND, rect, size, Face.FULL, place * FAN_ANGLE))
     return placed
+
+
+def held_tilt(point: tuple[float, float]) -> float:
+    """The angle of a card held at this point: straight in front of the hand, leaning to the side it is moved to."""
+    across, up = point[0] - TILT_PIVOT[0], TILT_PIVOT[1] - point[1]
+    angle = math.degrees(math.atan2(across, up))
+    return max(-MAX_TILT, min(MAX_TILT, angle))
 
 
 def raised(placed: PlacedCard) -> PlacedCard:

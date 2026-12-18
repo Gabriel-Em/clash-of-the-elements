@@ -9,6 +9,7 @@ from clash.client.connection import Connection
 from clash.client.display import Display, initialize
 from clash.client.look import LOGICAL_SIZE
 from clash.client.hidden_notices import HIDDEN_NOTICES_FILE, HiddenNotices
+from clash.client.preferences import PREFERENCES_FILE, Preferences
 from clash.client.remembered_login import REMEMBERED_LOGIN_FILE, LoginStore
 from clash.client.settings import SETTINGS_FILE, InvalidSettings, Settings, load_settings
 
@@ -35,7 +36,8 @@ def main():
         display = Display(TITLE, LOGICAL_SIZE)
         logins = LoginStore(REMEMBERED_LOGIN_FILE, settings.server)
         notices = HiddenNotices(HIDDEN_NOTICES_FILE)
-        app = App(display, lambda: Connection(settings.server, settings.tls), logins, notices)
+        preferences = Preferences(PREFERENCES_FILE)
+        app = App(display, lambda: Connection(settings.server, settings.tls), logins, notices, preferences)
         try:
             app.run()
             app.connection.close()

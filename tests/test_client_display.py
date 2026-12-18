@@ -19,6 +19,7 @@ from clash.client.display import Display, cover, fit, initial_window_size, to_ca
 from clash.client.hidden_notices import HiddenNotices
 from clash.client.look import LOGICAL_SIZE
 from clash.client.painter import Painter
+from clash.client.preferences import Preferences
 from clash.client.screens.login import LoginScreen
 from clash.client.screens.match import MatchScreen
 from clash.client.screens.register import RegisterScreen
@@ -136,7 +137,7 @@ def test_match_draws_the_line_of_its_background_where_the_middle_of_the_board_is
     monkeypatch.setattr(painter_module, "_source", lambda name: picture if name == "backgrounds/match.jpg" else source(name))
     display = Display("Test", CANVAS, size=size, hidden=True, vsync=False)
     try:
-        app = App(display, FakeConnection, NoLogins(), HiddenNotices(None))
+        app = App(display, FakeConnection, NoLogins(), HiddenNotices(None), Preferences(None))
         app.profile = m.Profile("alice", "Alice", "alice@example.com", 0, 0)
         app.show(MatchScreen, m.MatchState("Bobby", view_for(Table().match, ME), (), None))
         app.screen._stage.advance(60)
@@ -189,7 +190,7 @@ def test_title_can_be_changed(shown):
 
 
 def test_client_is_used_with_the_mouse_in_a_window_of_another_shape(shown, monkeypatch):
-    app = App(shown, FakeConnection, NoLogins(), HiddenNotices(None))
+    app = App(shown, FakeConnection, NoLogins(), HiddenNotices(None), Preferences(None))
     app.connected = True
     app.screen = None
     app.show(LoginScreen)
@@ -224,7 +225,7 @@ def test_client_is_used_with_the_mouse_in_a_window_of_another_shape(shown, monke
 def test_match_is_drawn_in_the_pixels_of_the_window(size, monkeypatch):
     display = Display("Test", CANVAS, size=size, hidden=True, vsync=False)
     try:
-        app = App(display, FakeConnection, NoLogins(), HiddenNotices(None))
+        app = App(display, FakeConnection, NoLogins(), HiddenNotices(None), Preferences(None))
         app.profile = m.Profile("alice", "Alice", "alice@example.com", 0, 0)
         table = Table(mine={"battle": ["Zrul"], "hand": ["June"]})
         app.show(MatchScreen, m.MatchState("Bobby", view_for(table.match, ME), (), None))

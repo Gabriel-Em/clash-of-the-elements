@@ -78,6 +78,20 @@ def _label_drop(pixels: int) -> float:
     return (middle("H") + middle("x")) / 2 - font.size("H")[1] / 2
 
 
+def draw_toggle(painter: Painter, button: UIButton, area: pygame.Rect, icon: str, on: bool) -> None:
+    """The button is the icon; its text lies beside it in the area, and only the icon lights up."""
+    if not button.visible:
+        return
+    painter.nine_slice("tooltip_9slice", area, 14, opacity=0.7)
+    rect = pygame.Rect(button.rect)
+    glow = (0.7 if on else 0.0) + (0.3 if button.hovered else 0.0)
+    if glow:
+        painter.halo(rect.center, rect.size, style.CYAN, 12, strength=glow)
+    painter.image(f"ui/icon_button{'_hover' if on else ''}.png", rect)
+    painter.image(f"icons/{icon}.png", rect.inflate(-14, -14), color=style.CYAN if on else style.FAINT_TEXT)
+    painter.text(button.text, (rect.right + 12, area.centery), style.SMALL, style.TEXT)
+
+
 def draw_icon_button(painter: Painter, button: UIButton, icon: str) -> None:
     if not button.visible:
         return
@@ -130,6 +144,9 @@ def draw_dialog(painter: Painter, dialog: Dialog) -> None:
     painter.panel(rect, opacity=1.0)
     painter.text(dialog.title, (rect.left + 30, rect.top + 40), style.HEADING, style.GOLD, Typeface.DISPLAY)
     body = pygame.Rect(rect.left + 30, rect.top + 70, rect.width - 60, rect.height - 142)
+    if dialog.hide_box:
+        # which lies between the text and the buttons
+        body.height -= 44
     painter.paragraph(dialog.text, body, style.BODY)
     if dialog.hide_box:
         draw_check_box(painter, dialog.hide_box)

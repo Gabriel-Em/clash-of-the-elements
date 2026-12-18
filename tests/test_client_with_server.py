@@ -14,8 +14,11 @@ from websockets.sync.client import connect
 from websockets.exceptions import InvalidStatus
 from window import Window
 
+from clash.cards import Zone
 from clash.client import connection as client_connection
 from clash.client.connection import Connected, Connection, Disconnected, VersionMismatch
+from clash.client.hidden_notices import Notice
+from clash.client.layout import OWN_ZONES
 from clash.client.remembered_login import LoginStore
 from clash.client.screens.lobby import LobbyScreen
 from clash.client.screens.login import LoginScreen
@@ -25,6 +28,7 @@ from clash.client.screens.result import ResultScreen
 from clash.client.screens.room import RoomScreen
 from clash.client.settings import load_settings
 from clash.protocol import PROTOCOL_VERSION
+from clash.rules import Phase
 from clash.server import accounts, deck_storage
 from clash.server.app import load_server_certificate, run_server
 from clash.server.create_test_accounts import create_test_accounts
@@ -171,6 +175,18 @@ DECK_WITH_EVERY_CHOICE = {
 }
 
 
+def select_mana(window, card):
+    """By hand: one of the card's element, and then from the first."""
+    controls = window.app.screen.controls
+    ready = controls.view.actions.ready_mana
+    of_element = next(uid for uid in ready if controls.card(uid).element == controls.card(card).element)
+    others = [uid for uid in ready if uid != of_element][: controls.cost(card) - 1]
+    controls.moves.clear_selection()
+    for uid in sorted([of_element, *others], key=ready.index):
+        window.click_at(window.card_position(uid))
+        assert uid in controls.moves.selected
+
+
 def play_one_step(window):
     """Does something sensible on the match screen, only with the mouse. Returns what had to be chosen, if anything."""
     screen = window.app.screen
@@ -179,9 +195,17 @@ def play_one_step(window):
     if not buttons:
         return None
 
+    if usable := controls.moves.usable:
+        zone = Zone.MANA if controls.view.phase is Phase.MANA else Zone.BATTLE
+        if zone is Zone.BATTLE:
+            select_mana(window, usable[0])
+        window.drag(window.card_position(usable[0]), OWN_ZONES[zone].center)
+        assert not controls.moves.refusal, controls.moves.refusal
+        return None
+
     choice, decision = controls.choice, controls.view.decision
     wanted = max(1, choice.minimum) if choice else 1
-    # for a payment, the right element comes first
+    # what has the element of the card that asks comes first
     element = getattr(controls._cards.get(controls._visible[choice.source].card), "element", None) if choice else None
     candidates = sorted(
         (uid for uid in controls.clickable if uid not in controls.selected),
@@ -196,8 +220,19 @@ def play_one_step(window):
     if decision and choice:
         zone = controls._visible[decision.options[0]] if decision.options else None
         kind = (str(decision.kind), str(decision.effect.zone) if decision.effect else bool(zone))
+    button = window.button(enabled[0])
+    if not button.is_enabled:
+        # End turn doesn't take a press in the first half second
+        return None
     window.click(enabled[0])
     return kind
+
+
+def match_window(port):
+    window = Window(lambda: Connection(f"ws://127.0.0.1:{port}"), auto_advance=True)
+    for notice in Notice:
+        window.app.notices.hide(notice)
+    return window
 
 
 def test_whole_match_is_played_with_the_mouse_and_interrupted(tmp_path):
@@ -210,7 +245,7 @@ def test_whole_match_is_played_with_the_mouse_and_interrupted(tmp_path):
             deck_storage.save_deck(db, user.id, deck_id, DECK_WITH_EVERY_CHOICE, CARDS)
     # the decks are shuffled so that every kind of choice comes up
     server = ServerThread(database, seed=27)
-    windows = [Window(lambda: Connection(f"ws://127.0.0.1:{server.port}")) for _ in range(2)]
+    windows = [match_window(server.port) for _ in range(2)]
     try:
         for window, name in zip(windows, ("first", "second")):
             window.wait_for(lambda: window.app.connected)
@@ -242,7 +277,7 @@ def test_whole_match_is_played_with_the_mouse_and_interrupted(tmp_path):
                     close(window)
                     windows[1 - number].wait_for(lambda: windows[1 - number].shows("to come back"))
                     assert not windows[1 - number].app.screen.controls.buttons
-                    window = windows[number] = Window(lambda: Connection(f"ws://127.0.0.1:{server.port}"))
+                    window = windows[number] = match_window(server.port)
                     window.wait_for(lambda: window.app.connected)
                     log_in(window, ("first", "second")[number])
                     window.wait_for(is_on(window, RejoinScreen))

@@ -2,9 +2,8 @@
 
 from collections.abc import Sequence
 
-from clash.cards import Action, CardType, Effect, Side, Zone
-from clash.client.hidden_notices import Notice
-from clash.rules import DecisionKind, Phase
+from clash.cards import Action, CardType, Effect, Element, Side, Zone
+from clash.rules import DecisionKind
 
 WAITING = {
     DecisionKind.CHOOSE_CARDS: "Your opponent is choosing cards for an effect.",
@@ -15,16 +14,17 @@ WAITING = {
     DecisionKind.LOOK: "Your opponent is choosing safeguards to look at.",
 }
 
-IDLE = {
-    Phase.MANA: "Choose a card to play as mana, or go on to the next phase.",
-    Phase.SUMMON: "Choose a card to play, or go on to the next phase.",
-    Phase.ATTACK: "Choose a creature to attack with, or end your turn.",
-}
-NOTHING_TO_DO = {
-    Phase.MANA: "You have no cards to play as mana.",
-    Phase.SUMMON: "You don't have the mana to play any of your cards.",
-    Phase.ATTACK: "None of your creatures can attack.",
-}
+SKIP_MANA, TO_ATTACK, END_TURN = "Skip mana", "To attack", "End turn"
+
+# why a card can't be let go where it was
+DROP_ON_OWN_SIDE = "Drop a card on your own battle zone to play it."
+MANA_IS_OVER = "Cards can only become mana during the Mana phase."
+SUMMONING_IS_OVER = "Summoning is over for this turn."
+
+# the titles of the questions
+SKIP_MANA_TITLE = "Skip mana?"
+PAYMENT_TITLE = "Mana chosen for you"
+NO_TARGET_TITLE = "Nothing to target"
 
 ZONES = {Zone.MANA: "mana zone", Zone.BATTLE: "battle zone", Zone.GRAVEYARD: "graveyard", Zone.DECK: "deck"}
 
@@ -73,8 +73,24 @@ def describe_effect(effect: Effect, count: int) -> str:
     return f"Choose {amount}{where}{limits} to {purpose}."
 
 
-# the title of the question and the button that goes on
-CONFIRMATIONS = {Notice.SPELL_WITHOUT_TARGETS: ("Nothing to target", "Play anyway")}
+def cannot_play(name: str, reason: str) -> str:
+    return f"{name} can't be played: {reason[:1].lower()}{reason[1:]}."
+
+
+def wrong_amount(name: str, cost: int, selected: int) -> str:
+    return f"{name} costs {cost} mana and you selected {selected}."
+
+
+def wrong_element(name: str, element: Element) -> str:
+    return f"{name} needs at least one {element} mana among what you selected."
+
+
+def skips_mana(verb: str, name: str) -> str:
+    return f"{verb} {name} and skip putting a card into mana this turn?"
+
+
+def automatic_payment(name: str, amount: int) -> str:
+    return f"{amount} mana will pay for {name}. To choose it yourself, select it before you drop the card."
 
 
 def without_targets(name: str) -> str:

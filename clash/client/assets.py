@@ -15,7 +15,7 @@ class MissingAsset(Exception):
 
 
 def path(name: str) -> Path:
-    """The file with this name relative to the assets, for example "backgrounds/match.jpg"."""
+    """The file with this name relative to the assets, for example "backgrounds/menu.jpg"."""
     file = (ASSETS / name).resolve()
     if not file.is_relative_to(ASSETS) or not file.is_file():
         raise MissingAsset(f"there is no asset {name!r} in {ASSETS}")

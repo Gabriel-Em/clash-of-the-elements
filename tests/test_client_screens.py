@@ -1,3 +1,4 @@
+
 import pygame
 import pytest
 from table import ANY_DECK, CARDS, ME, Table
@@ -439,7 +440,7 @@ def test_match_goes_on_when_the_pause_is_over(match):
 
     assert not match.app.screen.controls.paused
     assert match.shows("Bobby was disconnected. Their turns are short until they are back.")
-    assert match.shows("Next phase")
+    assert match.shows("To attack")
     match.receive(m.OpponentReconnected())
     assert not match.shows("was disconnected")
 

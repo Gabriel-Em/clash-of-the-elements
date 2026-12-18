@@ -14,6 +14,10 @@ logger = logging.getLogger(__name__)
 class Notice(StrEnum):
     # a spell played while it has nothing to target goes to the graveyard and does nothing
     SPELL_WITHOUT_TARGETS = "spell_without_targets"
+    # a card dropped on the battle zone during the mana phase, which is then skipped
+    SKIP_MANA = "skip_mana"
+    # the mana was chosen for the player
+    AUTOMATIC_PAYMENT = "automatic_payment"
 
 
 class HiddenNotices:

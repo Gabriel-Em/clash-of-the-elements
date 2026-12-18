@@ -13,6 +13,7 @@ from clash.client.connection import Connected, Connection, Disconnected, Version
 from clash.client.display import Display
 from clash.client.hidden_notices import HiddenNotices, Notice
 from clash.client.painter import Painter
+from clash.client.preferences import Preferences
 from clash.client.remembered_login import LoginStore, RememberedLogin
 from clash.client.screens.base import Screen
 from clash.client.screens.lobby import LobbyScreen
@@ -30,6 +31,7 @@ CHAT_HISTORY = 100
 UNREACHABLE = "The server can't be reached."
 UPDATE_GAME = "Update your game to play on this server."
 UPDATE_SERVER = "This server needs to be updated."
+NOT_SAVED = "Your choice could not be saved on this computer, so it only lasts until you close the game."
 
 logger = logging.getLogger(__name__)
 
@@ -48,7 +50,12 @@ class _Widgets(pygame_gui.UIManager):
 
 class App:
     def __init__(
-        self, display: Display, connect: Callable[[], Connection], logins: LoginStore, notices: HiddenNotices
+        self,
+        display: Display,
+        connect: Callable[[], Connection],
+        logins: LoginStore,
+        notices: HiddenNotices,
+        preferences: Preferences,
     ):
         self.display = display
         self.surface = display.canvas
@@ -69,6 +76,7 @@ class App:
 
         self.logins = logins
         self.notices = notices
+        self.preferences = preferences
         self._connect = connect
         self.connection = connect()
         self.connected = False
@@ -196,16 +204,24 @@ class App:
             logger.warning("Could not change the remembered login: %s", error)
             self.tell("Remember me", "Your choice could not be saved on this computer.")
 
-    def hide_notice(self, notice: Notice) -> None:
-        """If that can't be saved, it stays hidden for as long as the client runs."""
+    def hide_notice(self, notice: Notice, then: Callable[[], None] | None = None) -> None:
+        """If that can't be saved, it stays hidden for as long as the client runs. `then` is what follows, after the
+        player has been told."""
         try:
             self.notices.hide(notice)
         except OSError as error:
             logger.warning("Could not save the hidden notice: %s", error)
-            self.tell(
-                "Don't show this again",
-                "Your choice could not be saved on this computer, so it only lasts until you close the game.",
-            )
+            self.ask("Don't ask again", NOT_SAVED, [("OK", then)])
+            return
+        if then:
+            then()
+
+    def set_auto_advance(self, on: bool) -> None:
+        try:
+            self.preferences.set_auto_advance(on)
+        except OSError as error:
+            logger.warning("Could not save the preferences: %s", error)
+            self.tell("Auto-advance", NOT_SAVED)
 
     # updates from the server
 

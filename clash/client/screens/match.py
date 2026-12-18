@@ -1,35 +1,42 @@
 import time
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 
 import pygame
 
+from clash.cards import Card, Zone
 from clash.client import layout, skin, style
 from clash.client import match_texts as texts
-from clash.client.animation import Stage, Step, deal_steps, is_untouched, steps_for
-from clash.client.board import Board, GraveyardView, collection, pulse
+from clash.client.animation import Glide, Stage, Step, deal_steps, is_untouched, steps_for
+from clash.client.board import ZONE_OF, Board, GraveyardView, collection, pulse
 from clash.client.card_faces import Face
 from clash.client.countdown import Countdown
 from clash.client.cursors import Cursor
 from clash.client.layout import PlacedCard
-from clash.client.hidden_notices import Notice
 from clash.client.match_controls import Button, MatchControls
+from clash.client.match_moves import Area, Question
 from clash.client.match_panels import Inspector, MatchChat, Plate, avatars_for, draw_rope, draw_tooltip, draw_turn
 from clash.client.painter import Painter
 from clash.client.screens.base import Screen
-from clash.client.widgets import add_button
+from clash.client.widgets import Dialog, add_button
 from clash.protocol import messages as m
-from clash.rules import CardView, MatchView
+from clash.rules import CardView, MatchView, Phase
 
 # how long the last position stays visible before the result is shown
 FINAL_PAUSE = 0.8
 # the button that passed to the attack phase ends the turn next, which a double click must not do
 ARMING_TIME = 0.5
-NEXT_PHASE, END_TURN = "Next phase", "End turn"
+# a question appears under the mouse that has just let go of a card, where the second click of a double click lands
+QUESTION_HOLD = 0.4
 # of every frame, for making images of cards before they appear
 PREPARING_TIME = 0.003
 # more would push each other out of the cache
 PREPARED_CARDS = 32
+PHASE_BUTTON_ICONS = {
+    texts.SKIP_MANA: "icon_next_phase",
+    texts.TO_ATTACK: "icon_next_phase",
+    texts.END_TURN: "icon_end_turn",
+}
 PREPARED_SIZES = (
     (Face.COMPACT, layout.BATTLE_WIDTH),
     (Face.MANA, layout.MANA_WIDTH),
@@ -66,8 +73,11 @@ class MatchScreen(Screen):
         self._is_over = False
         self._to_prepare: deque[tuple] = deque()
         self._prepared_scale: float | None = None
-        self._last_pass: str | None = None
+        self._seen_phase = state.view.turn, state.view.phase
         self._arming = 0.0
+        self._question: Dialog | None = None
+        # where a card was let go, which it keeps until the match moves it
+        self._dropped: PlacedCard | None = None
         self.controls = MatchControls(self._cards, state.view, app.send, self._confirm)
         self._stage = Stage(state.view)
 
@@ -101,6 +111,7 @@ class MatchScreen(Screen):
         close = pygame.Rect(tray.right - 160, tray.top + 14, 140, 52)
         self._close_button = add_button(self.ui, close, "Close", self._close_graveyards)
         self._surrender_button = add_button(self.ui, layout.SURRENDER, "Surrender", self._ask_to_surrender)
+        self._auto_button = add_button(self.ui, layout.AUTO_ADVANCE_ICON, self._auto_text, self._toggle_auto_advance)
 
     # the state of the match
 
@@ -111,6 +122,11 @@ class MatchScreen(Screen):
     def _play(self, steps: list[Step], view: MatchView) -> None:
         """Shows the steps, after the ones that are still running. The view is the one that the server sent."""
         self.controls.start_animations()
+        self._end_question()
+        if self._dropped:
+            for step in steps:
+                if isinstance(step, Glide):
+                    step.start_from(self._dropped)
         if self._graveyards and self._opened_for_choice:
             # the choice has been made, and what it does happens on the board
             self._close_graveyards()
@@ -120,6 +136,11 @@ class MatchScreen(Screen):
     def _settle(self, view: MatchView) -> None:
         if not self._stage.is_busy:
             self.controls.set_view(view)
+            phase = view.turn, view.phase
+            if phase != self._seen_phase and view.phase is Phase.ATTACK and self.controls.is_own_turn:
+                # whether a press or auto-advance got here
+                self._arming = ARMING_TIME
+            self._seen_phase = phase
             self._show_view()
 
     def when_ready(self, action: Callable[[], None]) -> None:
@@ -155,12 +176,6 @@ class MatchScreen(Screen):
                 placed[actions] = button
                 actions += 1
         self._shown = placed
-
-        passing = placed.get(pass_place)
-        if passing:
-            if passing.text == END_TURN and self._last_pass == NEXT_PHASE:
-                self._arming = ARMING_TIME
-            self._last_pass = passing.text
         arming = self._arming > 0
 
         shown = arming, tuple((index, button.text, button.enabled) for index, button in placed.items())
@@ -180,6 +195,9 @@ class MatchScreen(Screen):
         self._countdown = Countdown(seconds_left) if seconds_left else None
         self._plays_on = not seconds_left
         self.controls.paused = bool(seconds_left)
+        if seconds_left:
+            self.controls.moves.cancel()
+            self._end_question()
 
     @property
     def clock_text(self) -> str:
@@ -190,11 +208,12 @@ class MatchScreen(Screen):
 
     @property
     def prompt(self) -> str:
+        """What the ribbon says, which isn't there without it."""
         if self._countdown:
             return f"{self._opponent} was disconnected and has {self._countdown} to come back. The match is paused."
-        prompt = self._stage.text or self.controls.prompt
+        prompt = self.controls.moves.refusal or self._stage.text or self.controls.prompt
         if self._plays_on:
-            return f"{self._opponent} was disconnected. Their turns are short until they are back. {prompt}"
+            return f"{self._opponent} was disconnected. Their turns are short until they are back. {prompt}".rstrip()
         return prompt
 
     def _ask_to_surrender(self) -> None:
@@ -204,20 +223,36 @@ class MatchScreen(Screen):
             [("Surrender", self._surrender), ("Cancel", None)],
         )
 
-    def _confirm(self, notice: Notice, text: str, proceed: Callable[[], None]) -> None:
-        if notice in self.app.notices:
+    def _confirm(self, question: Question, proceed: Callable[[], None]) -> None:
+        if question.notice in self.app.notices:
             proceed()
             return
-        title, go_on = texts.CONFIRMATIONS[notice]
 
         def answered(confirmed: bool) -> None:
+            self._question = None
+            then = proceed if confirmed else None
             if dialog.hidden:
-                self.app.hide_notice(notice)
-            if confirmed:
-                proceed()
+                self.app.hide_notice(question.notice, then)
+            elif then:
+                then()
 
-        buttons = [(go_on, lambda: answered(True)), ("Cancel", lambda: answered(False))]
-        dialog = self.app.ask(title, text, buttons, hideable=True)
+        buttons = [(question.go_on, lambda: answered(True)), ("Cancel", lambda: answered(False))]
+        dialog = self.app.ask(question.title, question.text, buttons, hideable=True)
+        dialog.hold(QUESTION_HOLD)
+        self._question = dialog
+
+    def _end_question(self) -> None:
+        """What was asked is about a match that has gone on."""
+        if self._question and self._question is self.app.dialog:
+            self._question.dismiss()
+        self._question = None
+
+    @property
+    def _auto_text(self) -> str:
+        return f"Auto-advance: {'on' if self.app.preferences.auto_advance else 'off'}"
+
+    def _toggle_auto_advance(self) -> None:
+        self.app.set_auto_advance(not self.app.preferences.auto_advance)
 
     def _surrender(self) -> None:
         # the match can end while the player is asked
@@ -254,6 +289,8 @@ class MatchScreen(Screen):
                 self.chat.add(line)
             case m.Rejected():
                 self.controls.refused()
+                # it snaps back
+                self._dropped = None
                 super().handle_update(update)
             case _:
                 super().handle_update(update)
@@ -261,15 +298,34 @@ class MatchScreen(Screen):
     def handle_event(self, event: pygame.Event) -> None:
         super().handle_event(event)
         self.chat.handle_event(event, self.app.pointer())
+        moves = self.controls.moves
         if event.type == pygame.MOUSEBUTTONDOWN and event.button == pygame.BUTTON_LEFT:
             self._click(event.pos)
+        elif event.type == pygame.MOUSEMOTION:
+            moves.point(_area_at(event.pos), event.pos)
+        elif event.type == pygame.MOUSEBUTTONUP and event.button == pygame.BUTTON_LEFT:
+            if moves.holding is not None:
+                carried = self._carried(event.pos)
+                moves.release(_area_at(event.pos), event.pos)
+                self._keep_drop(carried)
         elif event.type == pygame.MOUSEBUTTONDOWN and event.button == pygame.BUTTON_RIGHT:
+            if moves.holding is not None:
+                moves.back()
+                return
             placed = self._card_at(event.pos)
             self._enlarged = placed.view.card if placed else None
         elif event.type == pygame.MOUSEBUTTONUP and event.button == pygame.BUTTON_RIGHT:
             self._enlarged = None
         elif event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
-            self._close_graveyards()
+            if moves.holding is not None:
+                moves.back()
+            elif self._graveyards:
+                self._close_graveyards()
+            else:
+                moves.clear_selection()
+        elif event.type == pygame.WINDOWFOCUSLOST:
+            # the button can come up where the game doesn't see it
+            moves.cancel()
 
     def _click(self, position: tuple[int, int]) -> None:
         if self._graveyards:
@@ -278,21 +334,54 @@ class MatchScreen(Screen):
                 self.controls.click(placed.view.uid)
             elif not layout.TRAY.collidepoint(position):
                 self._close_graveyards()
-        elif self.board.is_graveyard(position):
+            return
+
+        moves = self.controls.moves
+        was_held = moves.holding is not None
+        if was_held:
+            # the cards of the hand don't rise while one is held
+            self._hovered = None
+            carried = self._carried(position)
+        placed = self._card_at(position)
+        if moves.press(placed.view.uid if placed else None, _area_at(position), position):
+            if was_held:
+                self._keep_drop(carried)
+            return
+        # a raised card of the hand lies over the graveyard
+        if not (placed and placed.zone is Zone.HAND) and self.board.is_graveyard(position):
             self._open_graveyards()
-        elif placed := self._card_at(position):
+        elif placed:
             self.controls.click(placed.view.uid)
+
+    def _keep_drop(self, carried: PlacedCard | None) -> None:
+        """A card that was played waits where it was let go, instead of jumping back into the hand first."""
+        if self.controls.waiting or self._question:
+            self._dropped = carried
 
     def cursor(self) -> Cursor:
         widget = super().cursor()
         position = self.mouse_position()
         if widget is not Cursor.DEFAULT or position is None:
             return widget
+        moves = self.controls.moves
+        if (held := moves.holding) is not None:
+            area, placed = _area_at(position), self._card_at(position)
+            if area is None:
+                return Cursor.GRABBING
+            problem = moves.problem(held, area)
+            if problem and placed and moves.takes_click(placed.view.uid):
+                return Cursor.POINT
+            return Cursor.FORBIDDEN if problem else Cursor.GRABBING
         # in the order that a click looks for them
-        if not self._graveyards and self.board.is_graveyard(position):
-            return Cursor.POINT
         placed = self._card_at(position)
+        if not self._graveyards and placed and placed.zone is Zone.HAND:
+            if self.controls.can_move:
+                return Cursor.GRAB
+        elif not self._graveyards and self.board.is_graveyard(position):
+            return Cursor.POINT
         if placed and placed.view.uid in self.controls.clickable:
+            return Cursor.POINT
+        if placed and not self._graveyards and moves.takes_click(placed.view.uid):
             return Cursor.POINT
         if placed and placed.view.card:
             return Cursor.INSPECT
@@ -304,14 +393,26 @@ class MatchScreen(Screen):
         return (self._graveyards or self.board).card_at(position, self._hovered)
 
     def update(self, seconds: float) -> None:
+        # first, so that a phase that arrives now has all of its time
+        self._arming = max(0.0, self._arming - seconds)
+        self.controls.moves.pass_time(seconds)
         shown = self._stage.view
         self._stage.advance(seconds)
         if self._graveyards and self._stage.view is not shown:
             self._graveyards = GraveyardView(self._stage.view)
-        self._arming = max(0.0, self._arming - seconds)
+        if self._dropped and not (self.app.dialog or self.controls.waiting or self._stage.is_busy):
+            self._dropped = None
+        if self.app.preferences.auto_advance and not (self.app.dialog or self._graveyards):
+            self.controls.moves.advance_by_itself()
+        if self._auto_button.text != self._auto_text:
+            self._auto_button.set_text(self._auto_text)
         self._show_buttons()
 
         position = self.mouse_position()
+        if self.controls.moves.holding is not None:
+            self._hovered = None
+            self.controls.moves.over = _area_at(position) if position else None
+            return
         placed = self._card_at(position)
         self._hovered = placed.view.uid if placed else None
         if position == self._last_mouse_position:
@@ -329,16 +430,36 @@ class MatchScreen(Screen):
 
     # drawing
 
+    def _carried(self, position: tuple[int, int]) -> PlacedCard | None:
+        """The held card as it follows the mouse: a card of the hand, leaning towards where it is taken."""
+        held = self.controls.moves.holding
+        if held is None:
+            return None
+        view = next(card for card in self.board.view.own.hand if card.uid == held)
+        rect = pygame.Rect((0, 0), layout.card_size(layout.HAND_WIDTH))
+        rect.center = position
+        return PlacedCard(view, Zone.HAND, rect, rect.size, Face.FULL, layout.held_tilt(position))
+
     def draw_natively(self, painter: Painter) -> None:
         mouse = self.mouse_position()
+        # also over the widgets
+        carried = self._carried(self.app.pointer()) if self.controls.moves.holding is not None else None
         painter.background("match", layout.RIBBON.centery / layout.SCREEN.height)
 
         def draw_board(board: Board, hidden: frozenset[int]) -> None:
+            lifted = carried or self._dropped
+            if lifted and any(card.uid == lifted.view.uid for card in board.view.own.hand):
+                hidden |= {lifted.view.uid}
+            else:
+                lifted = None
             board.draw(painter, self.controls, None if self._graveyards else self._hovered, hidden)
+            if lifted and not carried:
+                _draw_lifted(painter, lifted, self._cards)
             # under whatever moves or flashes
             if not self._stage.shows_banner:
-                self._draw_ribbon(painter)
+                # on the middle line, which the ribbon covers while it is there
                 draw_rope(painter, self._time)
+                self._draw_ribbon(painter)
 
         self._stage.draw(painter, draw_board)
         if self._graveyards:
@@ -350,6 +471,8 @@ class MatchScreen(Screen):
         draw_turn(painter, view, self._time, self.clock_text)
         self.chat.draw(painter)
         self._draw_buttons(painter)
+        if carried:
+            _draw_lifted(painter, carried, self._cards)
 
         if self._enlarged:
             painter.shade(0.5)
@@ -377,15 +500,19 @@ class MatchScreen(Screen):
                 break
 
     def _draw_ribbon(self, painter: Painter) -> None:
+        prompt = self.prompt
+        if not prompt:
+            return
         rect = layout.RIBBON
-        needs_attention = bool(self.controls.choice or self._countdown)
+        refused = bool(self.controls.moves.refusal)
+        needs_attention = bool(self.controls.choice or self._countdown or refused)
         if needs_attention:
             painter.halo(rect.center, rect.size, style.GOLD, 20, strength=0.3 + 0.3 * pulse())
             painter.nine_slice("banner_3slice", rect, 32)
         else:
             painter.nine_slice("banner_3slice", rect, 32, opacity=0.55)
-        color = style.GOLD if needs_attention else style.TEXT
-        painter.paragraph(self.prompt, layout.RIBBON_TEXT, style.HEADING - 2, color, smallest=14, centered=True)
+        color = style.WARNING if refused else style.GOLD if needs_attention else style.TEXT
+        painter.paragraph(prompt, layout.RIBBON_TEXT, style.HEADING - 2, color, smallest=14, centered=True)
 
     def _draw_plates(self, painter: Painter, view: MatchView) -> None:
         latest = self.controls.view
@@ -398,16 +525,35 @@ class MatchScreen(Screen):
 
     def _draw_buttons(self, painter: Painter) -> None:
         pass_place = len(self._places) - 1
-        nothing_else = not self.controls.clickable and not self.controls.choice
+        nothing_else = not (self.controls.clickable or self.controls.choice or self.controls.moves.usable)
         for index, widget in enumerate(self._buttons):
             button = self._shown.get(index)
             if not button:
                 continue
-            kind = skin.Kind.PRIMARY if button.primary or index == pass_place and nothing_else else skin.Kind.SECONDARY
-            beat = pulse() if index == pass_place and nothing_else else 0.0
-            skin.draw_button(painter, widget, kind, pulse=beat)
+            passes = index == pass_place
+            ends = passes and button.text == texts.END_TURN
+            primary = button.primary or ends or passes and nothing_else
+            kind = skin.Kind.PRIMARY if primary else skin.Kind.SECONDARY
+            beat = pulse() if passes and nothing_else else 0.0
+            skin.draw_button(painter, widget, kind, PHASE_BUTTON_ICONS.get(button.text), pulse=beat)
+        auto_advance = self.app.preferences.auto_advance
+        skin.draw_toggle(painter, self._auto_button, layout.AUTO_ADVANCE, "icon_auto_advance", auto_advance)
         skin.draw_button(painter, self._close_button, skin.Kind.SECONDARY)
         skin.draw_button(painter, self._surrender_button, skin.Kind.DANGER, "icon_surrender")
+
+
+def _area_at(position: tuple[int, int]) -> Area | None:
+    for area, zone in ZONE_OF.items():
+        if layout.OWN_ZONES[zone].collidepoint(position):
+            return area
+    theirs = (layout.OPPONENT_ZONES[zone] for zone in (Zone.MANA, Zone.BATTLE, Zone.SAFEGUARDS))
+    return Area.THEIRS if any(rect.collidepoint(position) for rect in theirs) else None
+
+
+def _draw_lifted(painter: Painter, lifted: PlacedCard, cards: Mapping[int, Card]) -> None:
+    center = lifted.rect.center
+    painter.halo(center, lifted.size, style.CYAN, 18, lifted.angle, 0.7)
+    painter.card(cards[lifted.view.card], lifted.face, center, lifted.size, lifted.angle)
 
 
 def _show_button(widget, button: Button | None, disabled: bool) -> None:
