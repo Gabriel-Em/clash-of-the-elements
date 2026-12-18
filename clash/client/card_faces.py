@@ -27,8 +27,10 @@ COMPACT_ART = (74, 78, 602, 900)
 COST = (113, 107)
 NAME = (230, 76, 338, 60)
 TYPE_LINE = (96, 610, 558, 52)
-# of its capitals, a little below the middle of the band: a highlight along the top makes that look higher
-TYPE_MIDDLE = 639
+# of its capitals, a little below the middle of the band: a highlight along its top makes that look higher. Judged by
+# eye, it looks centered at the first on the inspected card, up to 427 pixels wide, and at the second on an enlarged
+# card, from 540 pixels wide; in between it moves from one to the other
+TYPE_MIDDLE = {427: 639.0, 540: 636.0}
 # inside the dark panel behind the rules (x 84 to 664, y 682 to 967), with a margin
 RULES_BOX = (104, 698, 540, 253)
 RULES_MARGIN = (20, 16)
@@ -280,7 +282,7 @@ def _draw_printing(image: pygame.Surface, card: Card, width: int) -> None:
     capital = font.render("H", True, "white").get_bounding_rect()
     printed = font.render(kind, True, style.SOFT_TEXT)
     # by the capitals, so that descenders don't lift the line
-    top = math.floor(TYPE_MIDDLE * width / FRAME_WIDTH - (capital.top + capital.bottom) / 2 + 0.5)
+    top = math.floor(_type_middle(width) * width / FRAME_WIDTH - (capital.top + capital.bottom) / 2 + 0.5)
     image.blit(printed, (box.centerx - printed.get_width() // 2, top))
 
     rules = lay_out_rules(card, width)
@@ -295,6 +297,13 @@ def _draw_printing(image: pygame.Surface, card: Card, width: int) -> None:
     if card.power:
         center = _exact_point((593, POWER_MIDDLE), width)
         _centered(image, str(card.power), Typeface.DISPLAY, _pixels(58, width), center, ink=True)
+
+
+def _type_middle(width: int) -> float:
+    """On the frame, for a card this many pixels wide."""
+    (small, at_small), (large, at_large) = TYPE_MIDDLE.items()
+    share = min(1.0, max(0.0, (width - small) / (large - small)))
+    return at_small + (at_large - at_small) * share
 
 
 def _centered(
