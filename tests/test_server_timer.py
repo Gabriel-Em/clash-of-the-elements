@@ -593,6 +593,30 @@ async def test_closing_the_server_stops_every_timer():
         assert server.time.waiting() == []
 
 
+# moves that advance
+
+
+@run_async
+@pytest.mark.parametrize("move", ["play", "creature", "safeguards", "player"])
+async def test_server_passes_the_phases_on_the_way_to_a_move(move):
+    theirs = {"battle": [engaged("Volta")]} | ({"safeguards": []} if move == "player" else {})
+    table = Table(Phase.MANA, {"hand": ["Jollish"], "battle": ["Zrul"]}, theirs)
+    async with new_server() as server:
+        await server.start(table)
+        zrul = table.mine("Zrul", "battle")
+        request = {
+            "play": lambda: m.PlayCard(table.mine("Jollish", "hand"), tuple(table.payment("Jollish")), advance=True),
+            "creature": lambda: m.AttackCreature(zrul, table.theirs("Volta", "battle"), advance=True),
+            "safeguards": lambda: m.AttackSafeguards(zrul, tuple(table.safeguards(1)), advance=True),
+            "player": lambda: m.AttackPlayer(zrul, advance=True),
+        }[move]()
+
+        await server.ask(server.active, request)
+
+        assert not server.active.got(m.Rejected)
+        assert server.active.last(m.MatchUpdate).view.phase is (Phase.SUMMON if move == "play" else Phase.ATTACK)
+
+
 # failures inside the engine
 
 

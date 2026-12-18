@@ -8,10 +8,11 @@ match keeps the paused generator until `answer` is called.
 """
 
 import random
+from collections import Counter
 from collections.abc import Generator, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 
-from clash.cards import Ability, Action, Aura, Card, CardType, Condition, Effect, Side, State, Trigger, Zone
+from clash.cards import Ability, Action, Aura, Card, CardType, Condition, Effect, Element, Side, State, Trigger, Zone
 from clash.rules.events import (
     PUBLIC_ZONES,
     AttackDeclared,
@@ -36,6 +37,7 @@ from clash.rules.events import (
     PhaseChanged,
     PowerChanged,
     ReadiedByEffect,
+    Refusal,
     Result,
     Revealed,
     Shuffled,
@@ -102,14 +104,16 @@ class Attack:
     player: bool
     # for each creature that can be attacked
     forecasts: tuple[Forecast, ...] = ()
+    # why each of the others can't be
+    reasons: tuple[Refusal, ...] = ()
 
 
 @dataclass(frozen=True)
-class Refusal:
-    """Why one of the player's cards can't be used now."""
+class Payment:
+    """Mana that can pay for a card."""
 
     uid: int
-    reason: str
+    mana: tuple[int, ...]
 
 
 @dataclass(frozen=True)
@@ -122,14 +126,16 @@ class Actions:
     attacks: tuple[Attack, ...] = ()
     next_phase: bool = False
     end_turn: bool = False
-    # cards in hand that can't be played and creatures that can't attack, in this phase
+    # cards in hand that can't be played, while summoning isn't over, and creatures that can't attack
     reasons: tuple[Refusal, ...] = ()
     # playable cards of which everything that they do when played would find nothing
     without_targets: tuple[int, ...] = ()
-    # what the next phase would allow, for a move that goes on to it: cards to play after the mana phase, attacks
-    # after the summon phase
+    # what later phases would allow, for a move that advances to them: cards to play after the mana phase, and attacks
+    # before the attack phase
     next_play: tuple[int, ...] = ()
     next_attacks: tuple[Attack, ...] = ()
+    # for each card that can be played now or after the mana phase, mana that keeps the rest of the hand playable
+    payments: tuple[Payment, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -214,21 +220,37 @@ class Match:
             return Actions()
 
         zones = self.zones[player]
-        mana = [card for card in zones[Zone.MANA] if not card.engaged]
-        playable, unplayable = self._playable(player, mana)
         attacks = tuple(attack for attack in map(self._possible_attack, zones[Zone.BATTLE]) if attack)
-        if self.phase is Phase.MANA:
-            return Actions(play_as_mana=_uids(zones[Zone.HAND]), next_phase=True, next_play=_uids(playable))
-        if self.phase is Phase.SUMMON:
-            return Actions(
-                play=_uids(playable),
-                ready_mana=_uids(mana),
-                next_phase=True,
-                reasons=unplayable,
-                without_targets=_uids(card for card in playable if self._lacks_targets(card)),
-                next_attacks=attacks,
-            )
-        return Actions(attacks=attacks, end_turn=not self._reckless_attackers(player), reasons=self._idle(player))
+        idle = self._idle(player)
+        if self.phase is Phase.ATTACK:
+            return Actions(attacks=attacks, end_turn=not self._reckless_attackers(player), reasons=idle)
+
+        mana = self._ready_mana(player)
+        playable, unplayable = self._playable(player, mana)
+        in_mana_phase = self.phase is Phase.MANA
+        return Actions(
+            play_as_mana=_uids(zones[Zone.HAND]) if in_mana_phase else (),
+            play=() if in_mana_phase else _uids(playable),
+            ready_mana=_uids(mana),
+            next_phase=True,
+            reasons=unplayable + idle,
+            without_targets=_uids(card for card in playable if self._lacks_targets(card)),
+            next_play=_uids(playable) if in_mana_phase else (),
+            next_attacks=attacks,
+            payments=self._payments(playable, mana),
+        )
+
+    def _ready_mana(self, player: int) -> list[CardInstance]:
+        return [card for card in self.zones[player][Zone.MANA] if not card.engaged]
+
+    def _payments(self, playable: list[CardInstance], mana: list[CardInstance]) -> tuple[Payment, ...]:
+        costs = {card: self.cost(card) for card in playable}
+        payments = []
+        for card, cost in costs.items():
+            left = len(mana) - cost
+            needed = Counter(other.card.element for other in playable if other is not card and costs[other] <= left)
+            payments.append(Payment(card.uid, _uids(_pay(card.card.element, cost, mana, needed))))
+        return tuple(payments)
 
     def _playable(self, player: int, mana: list[CardInstance]) -> tuple[list[CardInstance], tuple[Refusal, ...]]:
         elements = {card.card.element for card in mana}
@@ -303,13 +325,20 @@ class Match:
 
         defending = self.zones[1 - attacker.owner]
         hunts = Ability.HUNTER in abilities and self.power(attacker)
-        creatures = _uids(
-            card
-            for card in defending[Zone.BATTLE]
-            if card.is_creature and (card.engaged or (hunts and self.power(card) < hunts))
-        )
+        targets, refusals = [], []
+        for card in defending[Zone.BATTLE]:
+            if not card.is_creature:
+                continue
+            if card.engaged or (hunts and self.power(card) < hunts):
+                targets.append(card)
+            elif hunts:
+                refusals.append(Refusal(card.uid, "Hunter only reaches ready creatures with lower power"))
+            else:
+                refusals.append(Refusal(card.uid, "Only engaged creatures can be attacked"))
+        creatures = _uids(targets)
         if Ability.WARDEN in abilities:
             safeguards, player = 0, False
+            refusals += [Refusal(card.uid, "A Warden only attacks creatures") for card in defending[Zone.SAFEGUARDS]]
         else:
             breaks = 2 if Ability.DOUBLE_BREAKER in abilities else 1
             safeguards = min(breaks, len(defending[Zone.SAFEGUARDS]))
@@ -319,7 +348,7 @@ class Match:
             return None
         attacking = self.power(attacker) + self.bloodthirst(attacker)
         forecasts = tuple(self._forecast(attacker, attacking, self._find(1 - attacker.owner, Zone.BATTLE, uid), 0) for uid in creatures)
-        return Attack(attacker.uid, creatures, safeguards, player, forecasts)
+        return Attack(attacker.uid, creatures, safeguards, player, forecasts, tuple(refusals))
 
     def _forecast(self, attacker: CardInstance, attacking: int, defender: CardInstance, fortify: int) -> Forecast:
         defending = self.power(defender) + fortify
@@ -343,7 +372,7 @@ class Match:
         if self.phase is Phase.ATTACK:
             raise IllegalMove("The attack phase is the last one. End your turn instead.")
 
-        self._set_phase(Phase.SUMMON if self.phase is Phase.MANA else Phase.ATTACK)
+        self._set_next_phase()
         return self._complete()
 
     def end_turn(self, player: int) -> list[Event]:
@@ -416,31 +445,38 @@ class Match:
         else:
             self._start_turn(1 - player)
 
-    def play_card(self, player: int, uid: int, mana: Sequence[int]) -> list[Event]:
+    def play_card(self, player: int, uid: int, mana: Sequence[int], advance: bool = False) -> list[Event]:
+        """With `advance`, also from the mana phase, which is then skipped."""
         self._check_turn(player)
-        actions = self.actions(player)
-        if uid not in actions.play:
+        ready = self._ready_mana(player)
+        in_time = self.phase is Phase.SUMMON or (advance and self.phase is Phase.MANA)
+        if not in_time or uid not in _uids(self._playable(player, ready)[0]):
             raise IllegalMove("You can't play this card now.")
 
         instance = self._find(player, Zone.HAND, uid)
         card, cost = instance.card, self.cost(instance)
-        if len(mana) != cost or len(set(mana)) != len(mana) or not set(mana) <= set(actions.ready_mana):
+        if len(mana) != cost or len(set(mana)) != len(mana) or not set(mana) <= set(_uids(ready)):
             raise IllegalMove(f"You must choose {cost} ready mana.")
         payment = [self._find(player, Zone.MANA, mana_uid) for mana_uid in mana]
         if all(paid.card.element != card.element for paid in payment):
             raise IllegalMove(f"At least one mana must be of the {card.element} element.")
 
+        # only now, as a refused move changes nothing
+        self._advance_to(Phase.SUMMON)
         self._engage(payment)
         return self._run(self._enter_battle(instance))
 
-    def attack_creature(self, player: int, attacker: int, target: int) -> list[Event]:
-        attack = self._check_attack(player, attacker)
+    def attack_creature(self, player: int, attacker: int, target: int, advance: bool = False) -> list[Event]:
+        """With `advance`, also from the phases before the attack phase, which are then skipped."""
+        attack = self._check_attack(player, attacker, advance)
         if target not in attack.creatures:
             raise IllegalMove("This creature can't be attacked.")
         return self._start_attack(player, attacker, AttackTarget.CREATURE, [target])
 
-    def attack_safeguards(self, player: int, attacker: int, safeguards: Sequence[int]) -> list[Event]:
-        attack = self._check_attack(player, attacker)
+    def attack_safeguards(
+        self, player: int, attacker: int, safeguards: Sequence[int], advance: bool = False
+    ) -> list[Event]:
+        attack = self._check_attack(player, attacker, advance)
         if not attack.safeguards:
             raise IllegalMove("This creature can't attack safeguards.")
         available = _uids(self.zones[1 - player][Zone.SAFEGUARDS])
@@ -450,8 +486,8 @@ class Match:
             raise IllegalMove("This safeguard can't be attacked.")
         return self._start_attack(player, attacker, AttackTarget.SAFEGUARDS, safeguards)
 
-    def attack_player(self, player: int, attacker: int) -> list[Event]:
-        attack = self._check_attack(player, attacker)
+    def attack_player(self, player: int, attacker: int, advance: bool = False) -> list[Event]:
+        attack = self._check_attack(player, attacker, advance)
         if not attack.player:
             raise IllegalMove("This creature can't attack your opponent.")
         return self._start_attack(player, attacker, AttackTarget.PLAYER, [])
@@ -490,11 +526,12 @@ class Match:
         if player != self.active_player:
             raise IllegalMove("It is not your turn.")
 
-    def _check_attack(self, player: int, attacker: int) -> Attack:
+    def _check_attack(self, player: int, attacker: int, advance: bool) -> Attack:
         self._check_turn(player)
-        for attack in self.actions(player).attacks:
-            if attack.attacker == attacker:
-                return attack
+        if advance or self.phase is Phase.ATTACK:
+            for card in self.zones[player][Zone.BATTLE]:
+                if card.uid == attacker and (attack := self._possible_attack(card)):
+                    return attack
         raise IllegalMove("This creature can't attack now.")
 
     # what cards are now
@@ -655,6 +692,14 @@ class Match:
         deck = self.zones[player][Zone.DECK]
         if deck:
             self._move(deck[0], Zone.HAND)
+
+    def _set_next_phase(self) -> None:
+        self._set_phase(Phase.SUMMON if self.phase is Phase.MANA else Phase.ATTACK)
+
+    def _advance_to(self, phase: Phase) -> None:
+        """Through every phase on the way, as if each had been passed."""
+        while self.phase is not phase:
+            self._set_next_phase()
 
     def _set_phase(self, phase: Phase) -> None:
         self.phase = phase
@@ -820,6 +865,7 @@ class Match:
 
     def _start_attack(self, player: int, attacker: int, target: AttackTarget, uids: Sequence[int]) -> list[Event]:
         attacked = self._attacked(player, target, uids)
+        self._advance_to(Phase.ATTACK)
         return self._run(self._attack(self._find(player, Zone.BATTLE, attacker), target, attacked))
 
     def _attacked(self, player: int, target: AttackTarget, uids: Sequence[int]) -> list[CardInstance]:
@@ -870,24 +916,34 @@ class Match:
             return None
         defender = 1 - attacker.owner
         attacked = targets[0] if target is AttackTarget.CREATURE else None
-        blockers = [
-            card
-            for card in self.zones[defender][Zone.BATTLE]
-            if Ability.DEFENDER in self.abilities(card)
-            and not card.engaged
-            and not any(modifier.prevents_blocking for modifier in card.modifiers)
-            # before Fortify, as it isn't blocking yet
-            and self.power(card) > attacker.card.guardbreaker
-            and card is not attacked
-        ]
+        blockers, refusals = [], []
+        for card in self.zones[defender][Zone.BATTLE]:
+            if reason := self._why_no_block(card, attacker, attacked):
+                refusals.append(Refusal(card.uid, reason))
+            else:
+                blockers.append(card)
         if not blockers:
             return None
         forecasts = tuple(self._forecast(attacker, self.power(attacker), card, card.card.fortify) for card in blockers)
         chosen = yield Decision(
             defender, DecisionKind.BLOCK, _uids(blockers), 0, 1, attacker.uid,
-            attack_target=target, attacked=_uids(targets), forecasts=forecasts,
+            attack_target=target, attacked=_uids(targets), forecasts=forecasts, reasons=tuple(refusals),
         )
         return chosen[0] if chosen else None
+
+    def _why_no_block(self, card: CardInstance, attacker: CardInstance, attacked: CardInstance | None) -> str | None:
+        if card is attacked:
+            return "It is being attacked"
+        if Ability.DEFENDER not in self.abilities(card):
+            return "Not a Defender"
+        if card.engaged:
+            return "Engaged"
+        if any(modifier.prevents_blocking for modifier in card.modifiers):
+            return "Can't block this turn"
+        # before Fortify, as it isn't blocking yet
+        if self.power(card) <= attacker.card.guardbreaker:
+            return f"Power {attacker.card.guardbreaker} or less can't block it"
+        return None
 
     def _battle(self, attacker: CardInstance, defender: CardInstance) -> None:
         attacker_power, defender_power = self.power(attacker), self.power(defender)
@@ -934,6 +990,27 @@ class Match:
 def _outcome(attacker_power: int, defender_power: int, bane: bool) -> tuple[bool, bool]:
     """Whether the attacker and whether the defender is destroyed."""
     return bane or defender_power >= attacker_power, bane or attacker_power >= defender_power
+
+
+def _pay(
+    element: Element, cost: int, mana: Sequence[CardInstance], needed: Mapping[Element, int]
+) -> list[CardInstance]:
+    """One of the element and then whatever is needed least: an element is only used up when nothing else is left,
+    and then the one that the fewest cards need. The payment is in the order of the mana."""
+    left = list(mana)
+    have = Counter(card.card.element for card in mana)
+
+    def harm(card: CardInstance) -> tuple[int, int, int]:
+        kind = card.card.element
+        need = needed.get(kind, 0)
+        return need if have[kind] == 1 else 0, need, -have[kind]
+
+    for index in range(cost):
+        fitting = [card for card in left if index or card.card.element == element]
+        paid = min(fitting, key=harm)
+        left.remove(paid)
+        have[paid.card.element] -= 1
+    return [card for card in mana if card not in left]
 
 
 def _uids(instances: Iterable[CardInstance]) -> tuple[int, ...]:

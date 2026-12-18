@@ -211,23 +211,29 @@ class EndTurn:
 class PlayCard:
     uid: int
     mana: tuple[int, ...]
+    # also from the mana phase, which is then skipped
+    advance: bool = False
 
 
 @dataclass(frozen=True)
 class AttackCreature:
     attacker: int
     target: int
+    # also from the phases before the attack phase, which are then skipped
+    advance: bool = False
 
 
 @dataclass(frozen=True)
 class AttackSafeguards:
     attacker: int
     safeguards: tuple[int, ...]
+    advance: bool = False
 
 
 @dataclass(frozen=True)
 class AttackPlayer:
     attacker: int
+    advance: bool = False
 
 
 @dataclass(frozen=True)

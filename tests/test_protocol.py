@@ -43,6 +43,10 @@ DECKS = (m.DeckInfo(3, "Deck 1", {1: 4, 26: 2}), m.DeckInfo(4, "Empty", {}))
         m.SetReady(False),
         m.PlayCard(5, (1, 2, 3)),
         m.AttackSafeguards(5, ()),
+        m.PlayCard(5, (1, 2), advance=True),
+        m.AttackCreature(5, 6, advance=True),
+        m.AttackSafeguards(5, (1,), advance=True),
+        m.AttackPlayer(5, advance=True),
         m.EndTurn(),
     ],
     ids=lambda request: type(request).__name__,
@@ -155,7 +159,7 @@ def test_malformed_requests_are_rejected(text):
 
 
 def test_messages_are_json_objects_with_a_type():
-    assert json.loads(encode(m.PlayCard(5, (1, 2)))) == {"type": "PlayCard", "uid": 5, "mana": [1, 2]}
+    assert json.loads(encode(m.PlayCard(5, (1, 2)))) == {"type": "PlayCard", "uid": 5, "mana": [1, 2], "advance": False}
 
 
 def test_view_of_a_new_match_stays_small():
@@ -188,4 +192,4 @@ def test_version_changes_with_the_messages_and_the_cards():
     current = PROTOCOL_VERSION, hashlib.sha256(described.encode()).hexdigest()[:16]
 
     # if this fails, increase PROTOCOL_VERSION, then put both values here
-    assert current == (5, "2e92bce1eeffb08d")
+    assert current == (6, "4a5644ddbeabb88c")

@@ -109,3 +109,21 @@ def test_match_with_decks_in_a_fixed_order_is_played_again_the_same():
 
     assert views(again) == views(recorded.match)
     assert [card.card.id for card in again.zones[ME]["safeguards"]] == order[:5]
+
+
+def test_command_that_advanced_is_played_again_the_same():
+    recorded = RecordedMatch(JOLLISH_DECKS, CARDS, seed=7, first_player=ME)
+    first, second = jollish_in_hand(recorded)[:2]
+    recorded.run("play_mana", ME, first)
+    for player in (ME, OPPONENT):
+        recorded.run("next_phase", player)
+        if recorded.match.phase.value == "summon":
+            recorded.run("next_phase", player)
+        recorded.run("end_turn", player)
+    assert recorded.match.phase.value == "mana"
+
+    recorded.run("play_card", ME, second, [first], True)
+
+    again = replay(recorded.decks, CARDS, recorded.seed, recorded.first_player, recorded.commands)
+    assert again.phase.value == "summon"
+    assert views(again) == views(recorded.match)

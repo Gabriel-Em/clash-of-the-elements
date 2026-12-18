@@ -452,14 +452,14 @@ class GameServer:
                 events = run("next_phase", number)
             case m.EndTurn():
                 events = run("end_turn", number)
-            case m.PlayCard(uid=uid, mana=mana):
-                events = run("play_card", number, uid, mana)
-            case m.AttackCreature(attacker=attacker, target=target):
-                events = run("attack_creature", number, attacker, target)
-            case m.AttackSafeguards(attacker=attacker, safeguards=safeguards):
-                events = run("attack_safeguards", number, attacker, safeguards)
-            case m.AttackPlayer(attacker=attacker):
-                events = run("attack_player", number, attacker)
+            case m.PlayCard(uid=uid, mana=mana, advance=advance):
+                events = run("play_card", number, uid, mana, advance)
+            case m.AttackCreature(attacker=attacker, target=target, advance=advance):
+                events = run("attack_creature", number, attacker, target, advance)
+            case m.AttackSafeguards(attacker=attacker, safeguards=safeguards, advance=advance):
+                events = run("attack_safeguards", number, attacker, safeguards, advance)
+            case m.AttackPlayer(attacker=attacker, advance=advance):
+                events = run("attack_player", number, attacker, advance)
             case m.Answer(chosen=chosen, decision=decision):
                 if match.decision and match.decision.player == number and match.decision.number != decision:
                     raise RequestRefused("That choice is over.")

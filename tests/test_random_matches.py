@@ -2,6 +2,7 @@
 
 import random
 from collections import Counter
+from copy import deepcopy
 from dataclasses import fields, is_dataclass, replace
 
 import pytest
@@ -290,3 +291,47 @@ def test_random_matches_with_the_testing_decks_keep_every_rule():
 
     for seed, pair in enumerate((first, second) for first in decks for second in decks):
         assert play_random_match(seed, decks=pair).result
+
+
+def test_skipping_a_phase_is_the_same_as_passing_it_and_then_moving():
+    """The two commands are the reference for the one that advances."""
+    compared = Counter()
+
+    def at_once_and_step_by_step(match, player, passes, name, *arguments):
+        at_once, stepwise = deepcopy(match), deepcopy(match)
+        events = getattr(at_once, name)(player, *arguments, advance=True)
+        expected = []
+        for _ in range(passes):
+            expected += stepwise.next_phase(player)
+        expected += getattr(stepwise, name)(player, *arguments)
+        assert events == expected
+        assert [view_for(at_once, each) for each in (ME, OPPONENT)] == [view_for(stepwise, each) for each in (ME, OPPONENT)]
+        compared[name] += 1
+
+    for seed in range(12):
+        rng = random.Random(seed)
+        match = Match((random_deck(rng), random_deck(rng)), CARDS, random.Random(seed))
+        for _ in range(250):
+            if match.result:
+                break
+            player = match.active_player
+            actions = match.actions(player)
+            if not match.decision and match.phase.value in ("mana", "summon"):
+                in_mana = match.phase.value == "mana"
+                if in_mana:
+                    for payment in actions.payments:
+                        assert payment.uid in actions.next_play
+                        at_once_and_step_by_step(match, player, 1, "play_card", payment.uid, list(payment.mana))
+                for attack in actions.next_attacks:
+                    passes = 2 if in_mana else 1
+                    if attack.safeguards:
+                        chosen = [card.uid for card in match.zones[1 - player][Zone.SAFEGUARDS][: attack.safeguards]]
+                        at_once_and_step_by_step(match, player, passes, "attack_safeguards", attack.attacker, chosen)
+                    if attack.player:
+                        at_once_and_step_by_step(match, player, passes, "attack_player", attack.attacker)
+                    for creature in attack.creatures:
+                        at_once_and_step_by_step(match, player, passes, "attack_creature", attack.attacker, creature)
+            command, arguments = random_command(match, rng, attack_rate=0.8)
+            command(*arguments)
+
+    assert min(compared[name] for name in ("play_card", "attack_safeguards", "attack_creature")) > 20, compared

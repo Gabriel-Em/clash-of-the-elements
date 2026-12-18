@@ -29,7 +29,7 @@ from clash.rules.events import (
     Shuffled,
     TurnEffectsEnded,
 )
-from clash.rules.match import Actions, Attack, CardInstance, IllegalMove, Match, Refusal
+from clash.rules.match import Actions, Attack, CardInstance, IllegalMove, Match, Payment, Refusal
 from clash.rules.view import Bonus, CardState, CardView, MatchView, SideView, view_for
 
 __all__ = [
@@ -67,6 +67,7 @@ __all__ = [
     "ManaOnDestroyGranted",
     "Match",
     "MatchView",
+    "Payment",
     "Phase",
     "PhaseChanged",
     "Result",

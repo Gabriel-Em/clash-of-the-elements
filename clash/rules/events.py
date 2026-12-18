@@ -65,6 +65,14 @@ class Forecast:
 
 
 @dataclass(frozen=True)
+class Refusal:
+    """Why a card can't be used now, or can't be the target."""
+
+    uid: int
+    reason: str
+
+
+@dataclass(frozen=True)
 class Decision:
     """A choice that a player has to make before the match can go on."""
 
@@ -83,6 +91,8 @@ class Decision:
     cards: tuple[int, ...] = ()
     # for blocking, what each blocker's battle would do
     forecasts: tuple[Forecast, ...] = ()
+    # for blocking, why each of the player's other creatures can't
+    reasons: tuple[Refusal, ...] = ()
     # counts the decisions of the match, so that an answer can't be taken for the answer to another one
     number: int = 0
 
@@ -90,7 +100,7 @@ class Decision:
         if player == self.player:
             return self
         # the number of options would tell whether a revealed safeguard can be played, or what a deck holds
-        return replace(self, options=(), minimum=0, maximum=0, revealed_card=None, cards=())
+        return replace(self, options=(), minimum=0, maximum=0, revealed_card=None, cards=(), reasons=())
 
 
 @dataclass(frozen=True)

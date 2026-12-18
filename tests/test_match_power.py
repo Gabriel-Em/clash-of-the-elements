@@ -1,10 +1,14 @@
 """Power, keywords and costs as they are now: printed, changed by auras, by effects until end of turn, and in battle."""
 
+import itertools
+import random
+
 import pytest
 from table import ME, OPPONENT, Table, card, engaged, sick
 
 from clash.cards import Ability, Zone
-from clash.rules import BattleFought, Bonus, DecisionKind, Forecast, Phase, view_for
+from clash.rules import BattleFought, Bonus, DecisionKind, Forecast, Payment, Phase, view_for
+from clash.rules.match import Modifier
 
 GOLEM = card("Golem", power=2000)
 FIRE_IMP = card("Fire Imp", power=1000)
@@ -339,6 +343,166 @@ def test_view_tells_why_a_creature_cant_attack():
         table.mine("Hulor"): "Can't attack",
         table.mine("Warden Imp"): "Nothing to attack",
     }
+
+
+@pytest.mark.parametrize("phase", [Phase.MANA, Phase.SUMMON])
+def test_view_tells_before_the_attack_phase_why_a_creature_could_not_attack(phase):
+    table = Table(phase, {"battle": [engaged(GOLEM), sick(FIRE_IMP), RAGER]})
+
+    assert reasons(table) == {table.mine("Golem"): "Engaged", table.mine("Fire Imp"): "Summoned this turn"}
+    assert [attack.attacker for attack in table.match.actions(ME).next_attacks] == [table.mine("Rager")]
+
+
+def test_view_tells_during_the_mana_phase_what_skipping_it_would_allow():
+    ogre = card("Ogre", cost=4)
+    table = Table(Phase.MANA, {"hand": [ogre, "Jollish", "Black Plague"], "mana": ["June", "Zrul", engaged("Ejzif")]})
+
+    actions = table.match.actions(ME)
+
+    assert actions.ready_mana == (table.mine("June", "mana"), table.mine("Zrul", "mana"))
+    assert reasons(table) == {
+        table.mine("Ogre", "hand"): "Needs 4 mana",
+        table.mine("Black Plague", "hand"): "Needs 5 mana",
+    }
+    assert actions.payments == (Payment(table.mine("Jollish", "hand"), (table.mine("June", "mana"),)),)
+    assert actions.play == () and actions.attacks == ()
+
+
+def test_view_tells_during_the_mana_phase_which_spell_would_do_nothing():
+    table = Table(Phase.MANA, {"hand": ["Elemental Burn"]})
+
+    assert table.match.actions(ME).without_targets == (table.mine("Elemental Burn", "hand"),)
+
+
+def test_nothing_is_suggested_once_summoning_is_over_or_for_the_other_player():
+    table = Table(Phase.ATTACK, {"hand": ["Jollish"]})
+
+    assert table.match.actions(ME).payments == ()
+    assert Table(Phase.SUMMON, {"hand": ["Jollish"]}).match.actions(OPPONENT).payments == ()
+
+
+def test_view_tells_why_a_target_cant_be_attacked():
+    table = Table(
+        Phase.ATTACK,
+        {"battle": [HUNTER, RAGER, card("Warden Imp", power=1000, abilities=["warden"])]},
+        {"battle": [engaged(GOLEM), card("Brute", power=4500), card("Runt", power=500)]},
+    )
+    found = {
+        attack.attacker: {refusal.uid: refusal.reason for refusal in attack.reasons}
+        for attack in table.match.actions(ME).attacks
+    }
+    brute, runt = table.theirs("Brute"), table.theirs("Runt")
+    only_creatures = dict.fromkeys(table.safeguards(1, 2, 3, 4, 5), "A Warden only attacks creatures")
+
+    assert found == {
+        table.mine("Hunter"): {brute: "Hunter only reaches ready creatures with lower power"},
+        table.mine("Rager"): {brute: "Only engaged creatures can be attacked", runt: "Only engaged creatures can be attacked"},
+        table.mine("Warden Imp"): {
+            brute: "Only engaged creatures can be attacked",
+            runt: "Only engaged creatures can be attacked",
+        } | only_creatures,
+    }
+
+
+def test_view_tells_the_defender_why_a_creature_cant_block():
+    walls = [card(name, power=power, abilities=["defender"]) for name, power in (("Able", 3500), ("Weak", 3000), ("Tired", 4000), ("Stunned", 4000))]
+    table = Table(Phase.ATTACK, {"battle": [BREAKER]}, {"battle": [walls[0], walls[1], engaged(walls[2]), walls[3], GOLEM]})
+    table.find(OPPONENT, "Stunned").modifiers = [Modifier(1, prevents_blocking=True)]
+
+    table.attack_safeguards("Breaker", 1)
+
+    decision = table.match.decision
+    assert {refusal.uid: refusal.reason for refusal in decision.reasons} == {
+        table.theirs("Weak"): "Power 3000 or less can't block it",
+        table.theirs("Tired"): "Engaged",
+        table.theirs("Stunned"): "Can't block this turn",
+        table.theirs("Golem"): "Not a Defender",
+    }
+    assert view_for(table.match, OPPONENT).decision.reasons == decision.reasons
+    assert view_for(table.match, ME).decision.reasons == ()
+
+
+def test_attacked_defender_is_told_that_it_cant_block_for_itself():
+    table = Table(Phase.ATTACK, {"battle": [HUNTER]}, {"battle": [WALL, SMALL_WALL]})
+
+    table.attack_creature("Hunter", "Wall")
+
+    assert [(refusal.uid, refusal.reason) for refusal in table.match.decision.reasons] == [
+        (table.theirs("Wall"), "It is being attacked")
+    ]
+
+
+# the suggested payment
+
+
+@pytest.mark.parametrize(
+    ("hand", "mana", "paid"),
+    [
+        # Cyclonius is Air and costs 3. Nobody else needs anything, so the most plentiful pays
+        (["Cyclonius"], ["Flux", "June", "Zrul", "June", "June"], [0, 1, 3]),
+        # Jollish still needs its Water
+        (["Cyclonius", "Jollish"], ["Flux", "June", "Zrul", "Ejzif"], [0, 2, 3]),
+        (["Cyclonius", "Jollish"], ["June", "Volta", "Zrul", "Zrul"], [1, 2, 3]),
+        # two need Water and one Fire, so Fire is given up
+        (["Cyclonius", "Jollish", "Jollish", card("Spit", element="Fire")], ["Flux", "Flux", "Zrul", "June"], [0, 1, 2]),
+        # what couldn't be paid for afterwards keeps nothing
+        (["Cyclonius", "Orkallion"], ["Flux", "June", "Zrul"], [0, 1, 2]),
+        # engaged mana pays nothing
+        (["Cyclonius"], [engaged("Flux"), "June", "June", "Volta"], [1, 2, 3]),
+    ],
+)
+def test_suggested_payment_keeps_the_elements_that_the_rest_of_the_hand_needs(hand, mana, paid):
+    table = Table(mine={"hand": hand, "mana": mana})
+    uids = [instance.uid for instance in table.match.zones[ME][Zone.MANA]]
+
+    suggested = {payment.uid: payment.mana for payment in table.match.actions(ME).payments}
+
+    assert suggested[table.mine("Cyclonius", "hand")] == tuple(uids[index] for index in paid)
+
+
+def test_suggested_payment_follows_a_lowered_cost():
+    table = Table(mine={"hand": [SPARK], "battle": [THINKER], "mana": ["Zrul", "Zrul", "Zrul"]})
+
+    [payment] = table.match.actions(ME).payments
+
+    assert len(payment.mana) == 2
+
+
+def test_no_other_payment_leaves_more_of_the_hand_playable():
+    """Against every way to pay, on small random tables."""
+    rng = random.Random(11)
+    elements = {"Air": "Flux", "Earth": "Terrane", "Ether": "Ejzif", "Fire": "Zrul", "Water": "June"}
+    compared = 0
+    for _ in range(1_500):
+        hand = [
+            card(f"Card {index}", element=rng.choice(list(elements)), cost=rng.randint(1, 4))
+            for index in range(rng.randint(1, 5))
+        ]
+        mana = [elements[rng.choice(list(elements))] for _ in range(rng.randint(1, 7))]
+        table = Table(mine={"hand": hand, "mana": mana})
+        ready = table.match.zones[ME][Zone.MANA]
+        in_hand = table.match.zones[ME][Zone.HAND]
+
+        def playable_after(paying, paid):
+            left = [instance for instance in ready if instance.uid not in paid]
+            kinds = {instance.card.element for instance in left}
+            return sum(
+                other is not paying and other.card.cost <= len(left) and other.card.element in kinds for other in in_hand
+            )
+
+        payments = table.match.actions(ME).payments
+        assert [payment.uid for payment in payments] == list(table.match.actions(ME).play)
+        for payment in payments:
+            paying = next(instance for instance in in_hand if instance.uid == payment.uid)
+            ways = [
+                {instance.uid for instance in way}
+                for way in itertools.combinations(ready, paying.card.cost)
+                if any(instance.card.element == paying.card.element for instance in way)
+            ]
+            assert set(payment.mana) in ways
+            assert playable_after(paying, set(payment.mana)) == max(playable_after(paying, way) for way in ways)
+            compared += 1
+    assert compared > 1_000
 
 
 def test_view_tells_which_playable_cards_would_find_no_target():

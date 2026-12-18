@@ -5,7 +5,7 @@ import pytest
 from table import ANY_DECK, BY_NAME, CARDS, ME, OPPONENT, Table, card, engaged, sick
 
 from clash.cards import Action, Effect, Side, Trigger, Zone
-from clash.rules import AttackDeclared, IllegalMove, Match, Phase
+from clash.rules import AttackDeclared, IllegalMove, Match, Phase, PhaseChanged, view_for
 
 
 def new_match(seed=1, first_player=None):
@@ -554,6 +554,110 @@ def test_only_the_player_who_is_to_act_can_run_out_of_time():
 
     with pytest.raises(IllegalMove):
         table.match.time_out(ME)
+
+
+# moves that go on to their phase
+
+
+def test_playing_from_the_mana_phase_skips_it_in_the_same_command():
+    table = Table(Phase.MANA, {"hand": ["Jollish"], "mana": ["June"]})
+
+    events = table.match.play_card(ME, table.mine("Jollish", "hand"), [table.mine("June", "mana")], advance=True)
+
+    assert events[0] == PhaseChanged(Phase.SUMMON)
+    assert (table.match.phase, table.names(ME, "battle")) == (Phase.SUMMON, ["Jollish"])
+    assert table.match.actions(ME).play_as_mana == ()
+
+
+@pytest.mark.parametrize(
+    ("phase", "advance"), [(Phase.MANA, False), (Phase.ATTACK, False), (Phase.ATTACK, True)],
+)
+def test_card_is_only_played_in_the_summon_phase_or_by_skipping_mana(phase, advance):
+    table = Table(phase, {"hand": ["Jollish"], "mana": ["June"]})
+
+    with pytest.raises(IllegalMove):
+        table.match.play_card(ME, table.mine("Jollish", "hand"), [table.mine("June", "mana")], advance=advance)
+
+    assert (table.match.phase, table.names(ME, "hand")) == (phase, ["Jollish"])
+
+
+@pytest.mark.parametrize("paid", [[], ["Zrul"], ["June", "Zrul"], ["Flux"]], ids=["nothing", "element", "too much", "engaged"])
+def test_refused_play_that_would_skip_mana_leaves_the_phase_as_it_was(paid):
+    table = Table(Phase.MANA, {"hand": ["Jollish"], "mana": ["June", "Zrul", engaged("Flux")]})
+    before = view_for(table.match, ME)
+
+    with pytest.raises(IllegalMove):
+        table.match.play_card(ME, table.mine("Jollish", "hand"), [table.mine(name, "mana") for name in paid], advance=True)
+
+    assert view_for(table.match, ME) == before
+    # nothing is left over for the next command to report
+    assert table.match.next_phase(ME) == [PhaseChanged(Phase.SUMMON)]
+
+
+def test_skipping_mana_in_the_summon_phase_just_plays():
+    table = Table(Phase.SUMMON, {"hand": ["Jollish"], "mana": ["June"]})
+
+    events = table.match.play_card(ME, table.mine("Jollish", "hand"), [table.mine("June", "mana")], advance=True)
+
+    assert not [event for event in events if isinstance(event, PhaseChanged)]
+    assert table.names(ME, "battle") == ["Jollish"]
+
+
+ATTACKS = {
+    "creature": lambda t, uid, advance: t.match.attack_creature(ME, uid, t.theirs("Volta", "battle"), advance),
+    "safeguards": lambda t, uid, advance: t.match.attack_safeguards(ME, uid, t.safeguards(1), advance),
+    "player": lambda t, uid, advance: t.match.attack_player(ME, uid, advance),
+}
+
+
+@pytest.mark.parametrize("kind", ATTACKS)
+@pytest.mark.parametrize(
+    ("phase", "passed"),
+    [(Phase.MANA, [Phase.SUMMON, Phase.ATTACK]), (Phase.SUMMON, [Phase.ATTACK]), (Phase.ATTACK, [])],
+)
+def test_attack_can_pass_the_phases_before_it_in_the_same_command(kind, phase, passed):
+    zones = {"battle": [engaged("Volta")]} | ({"safeguards": []} if kind == "player" else {})
+    table = Table(phase, {"battle": ["Zrul"]}, zones)
+
+    events = ATTACKS[kind](table, table.mine("Zrul", "battle"), True)
+
+    assert events[: len(passed)] == [PhaseChanged(each) for each in passed]
+    assert isinstance(events[len(passed)], AttackDeclared)
+    assert table.match.phase is Phase.ATTACK
+
+
+@pytest.mark.parametrize("kind", ATTACKS)
+@pytest.mark.parametrize("phase", [Phase.MANA, Phase.SUMMON])
+def test_attack_waits_for_its_phase_unless_it_advances(kind, phase):
+    zones = {"battle": [engaged("Volta")]} | ({"safeguards": []} if kind == "player" else {})
+    table = Table(phase, {"battle": ["Zrul"]}, zones)
+
+    with pytest.raises(IllegalMove):
+        ATTACKS[kind](table, table.mine("Zrul", "battle"), False)
+
+    assert table.match.phase is phase
+
+
+@pytest.mark.parametrize(
+    "attack",
+    [
+        lambda t: t.match.attack_creature(ME, t.mine("Zrul", "battle"), t.theirs("Flux", "battle"), True),
+        lambda t: t.match.attack_safeguards(ME, t.mine("Zrul", "battle"), t.safeguards(1, 2), True),
+        lambda t: t.match.attack_player(ME, t.mine("Zrul", "battle"), True),
+        lambda t: t.match.attack_safeguards(ME, t.mine("June", "battle"), t.safeguards(1), True),
+        lambda t: t.match.attack_safeguards(ME, t.theirs("Flux", "battle"), t.safeguards(1), True),
+    ],
+    ids=["ready creature", "two safeguards", "player with safeguards", "summoned this turn", "not mine"],
+)
+def test_refused_attack_that_would_advance_leaves_the_phase_as_it_was(attack):
+    table = Table(Phase.MANA, {"battle": ["Zrul", sick("June")]}, {"battle": ["Flux"]})
+    before = view_for(table.match, ME)
+
+    with pytest.raises(IllegalMove):
+        attack(table)
+
+    assert view_for(table.match, ME) == before
+    assert table.match.next_phase(ME) == [PhaseChanged(Phase.SUMMON)]
 
 
 def test_decisions_are_numbered():
