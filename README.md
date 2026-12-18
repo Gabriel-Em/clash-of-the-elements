@@ -12,7 +12,7 @@ It is a Python remake of [Clash of the Elements](https://github.com/Gabriel-Em/C
 
 # About this remake
 
-The 26 cards and the turn structure come from the original. The code is new: a `pygame` client and a server that talk over WebSockets. The main differences are:
+The 26 cards and the turn structure come from the original, ten of the cards with revised texts. The code is new: a `pygame` client and a server that talk over WebSockets. The main differences are:
 
 - **The server runs the rules.** In the original, each client worked out the results itself. Here the server checks every move and sends each player only what they are allowed to see.
 - **Cards do what they say.** Effects follow the card texts, so "creature" never includes spells. Effects that have a valid card must be used.
@@ -139,7 +139,7 @@ Elements have no strengths or weaknesses against each other, so a battle only co
 
 - The creature with **higher Power wins**, and the loser is destroyed.
 - On a **tie**, both creatures are destroyed.
-- Power bonuses from **Bloodthirst** only apply while the creature is attacking.
+- Power bonuses from **Bloodthirst** only apply while the creature is attacking, and those from **Fortify** only while it is blocking.
 - Some creatures change how a battle ends. For example, Araneidae always takes the other creature down with it.
 
 A destroyed creature goes to its owner's graveyard, unless an effect sends it somewhere else.
@@ -150,18 +150,21 @@ A destroyed creature goes to its owner's graveyard, unless an effect sends it so
 
 | Ability | Effect |
 |---|---|
-| Defender | Can block attacks |
+| Defender | It can block attacks while it is ready |
 | Bloodthirst | Extra Power while attacking |
-| Safeguard Active | Can be played for free when it's revealed from a broken safeguard |
+| Fortify | Extra Power while blocking |
+| Rush | It can attack the turn it is summoned |
+| Cannot Attack | It can never attack |
+| Warden | It can only attack creatures |
+| Unblockable | Its attacks can't be blocked |
+| Double Breaker | It breaks two safeguards with one attack |
+| Crush | Safeguards that it breaks go to the graveyard instead of the hand |
+| Bane | When it battles, both creatures are destroyed |
+| Rebound | After it attacks, it returns to its owner's hand |
+| Safeguard Active | It can be played for free when it is a broken safeguard |
+| Revive | A creature comes back from the graveyard into the battle zone for free, as if summoned |
 
-Many cards also have their own effects, for example:
-
-- drawing cards, destroying creatures, or returning cards to their owner's hand when played,
-- effects that happen whenever the creature attacks,
-- breaking 2 safeguards at once, or sending broken safeguards to the graveyard instead of the hand,
-- being impossible to block, being unable to attack, or attacking the turn it's played.
-
-Each card's text describes exactly what it does.
+Many cards also have their own effects, such as drawing cards, destroying creatures or returning cards to their owner's hand when they are played, or effects that happen whenever the creature attacks. Each card's text describes exactly what it does, and pointing at a card in a match shows what its abilities mean.
 
 ### Choosing cards for an effect
 
@@ -234,9 +237,9 @@ While you hold a card, the zones that it can go to light up, along with the mana
 
 An arrow follows the mouse wherever it goes, and what letting go would attack lights up under it. Pointing it at a creature shows both powers and which of them the battle would destroy, and pointing it at something that can't be attacked says why when you let go. A Double Breaker breaks two safeguards: its first arrow stays where it was let go, and a second one follows the mouse to the other. When you are attacked, the arrow of the attack stays on the board and the Defenders that can block glow; holding one over the attacker shows what blocking would do.
 
-The button that passes is always at the same place on the right and says what it does: **Skip mana**, **To attack**, **End turn**. With **Auto-advance** on, the Mana and Summon phases pass by themselves once there is nothing left to do in them. The Attack phase never does, so a turn only ends when you end it or its time runs out. The setting is kept in `preferences.json` in the current folder.
+The button that passes is always at the same place on the right and says what it does: **Skip mana**, **To attack**, **End turn**. With **Auto-advance** on, which is switched by clicking its icon, the Mana and Summon phases pass by themselves once there is nothing left to do in them. The Attack phase never does, so a turn only ends when you end it or its time runs out. The setting is kept in `preferences.json` in the current folder.
 
-Two marks can appear on creatures: a **moon** means that it can't attack this turn, and a **crystal with a skull** means that it goes to its owner's mana zone when it is destroyed.
+Creatures in the battle zone show the icons of their abilities along their right edge. Two more marks can appear on them: a **moon** means that it can't attack this turn, and a **crystal with a skull** means that it goes to its owner's mana zone when it is destroyed.
 
 # Building and running
 
