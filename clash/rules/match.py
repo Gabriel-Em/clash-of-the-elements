@@ -45,7 +45,7 @@ from clash.rules.events import (
     TurnEffectsEnded,
     TurnStarted,
 )
-from clash.rules.position import Position
+from clash.rules.position import Placement, Position
 
 STARTING_SAFEGUARDS = 5
 STARTING_HAND = 5
@@ -215,19 +215,27 @@ class Match:
         for player, side in enumerate(position.sides):
             for zone in Zone:
                 match.zones[player][zone] = [
-                    CardInstance(
-                        match._new_uid(),
-                        cards[placement.card],
-                        player,
-                        zone,
-                        engaged=placement.engaged,
-                        summoning_sick=placement.summoning_sick,
-                        mana_on_destroy=placement.mana_on_destroy,
-                        safeguard_number=number if zone is Zone.SAFEGUARDS else None,
-                    )
+                    match._placed(placement, cards, player, zone, number)
                     for number, placement in enumerate(getattr(side, zone), start=1)
                 ]
         return match
+
+    def _placed(self, placement: Placement, cards: Mapping[int, Card], player: int, zone: Zone, number: int) -> CardInstance:
+        instance = CardInstance(
+            self._new_uid(),
+            cards[placement.card],
+            player,
+            zone,
+            engaged=placement.engaged,
+            summoning_sick=placement.summoning_sick,
+            mana_on_destroy=placement.mana_on_destroy,
+            safeguard_number=number if zone is Zone.SAFEGUARDS else None,
+        )
+        if placement.power_bonus or placement.cannot_block:
+            instance.modifiers.append(
+                Modifier(instance.uid, power=placement.power_bonus, prevents_blocking=placement.cannot_block)
+            )
+        return instance
 
     def _deal(self, player: int) -> None:
         zones = self.zones[player]

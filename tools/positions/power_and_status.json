@@ -1,0 +1,48 @@
+{
+  "description": "Creatures with more or less power than printed (green and red numbers), one that can't block (red icon), and what the inspector says about each when the mouse is on it",
+  "active_player": 0,
+  "turn": 6,
+  "phase": "attack",
+  "players": [
+    {
+      "battle": [
+        {
+          "card": "Zrul",
+          "power_bonus": 1500
+        },
+        {
+          "card": "Flux",
+          "power_bonus": -2000
+        },
+        "Jugguro, The Protector",
+        {
+          "card": "Qroax",
+          "summoning_sick": true,
+          "power_bonus": 1000
+        }
+      ],
+      "mana": [
+        "Volta",
+        "Volta",
+        "Volta"
+      ]
+    },
+    {
+      "battle": [
+        {
+          "card": "Hulor",
+          "cannot_block": true
+        },
+        {
+          "card": "Volta",
+          "power_bonus": 500
+        },
+        {
+          "card": "Glynrid",
+          "cannot_block": true,
+          "power_bonus": -1000
+        }
+      ]
+    }
+  ]
+}

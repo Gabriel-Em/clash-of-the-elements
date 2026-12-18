@@ -15,6 +15,8 @@ It is written in JSON by card name, for trying cards out without playing the tur
 Whatever isn't said is filled in: there are no cards in the hand, the mana, the battle zone and the graveyard, the
 safeguards are as many as a match starts with, and the deck holds enough cards to draw from for a long time. Those two
 are filler cards, a plain creature each. Saying `"safeguards": []` or `"deck": []` leaves them empty.
+
+A creature of the battle zone can start with `"power_bonus": 1500` (or a negative number) and `"cannot_block": true`, as an effect gives them until the end of the turn.
 """
 
 import json
@@ -39,6 +41,8 @@ FLAGS = {
     "engaged": (Zone.MANA, Zone.BATTLE),
     "summoning_sick": (Zone.BATTLE,),
     "mana_on_destroy": (Zone.BATTLE,),
+    "power_bonus": (Zone.BATTLE,),
+    "cannot_block": (Zone.BATTLE,),
 }
 
 
@@ -54,6 +58,9 @@ class Placement:
     engaged: bool = False
     summoning_sick: bool = False
     mana_on_destroy: bool = False
+    # more or less power, and no blocking, as an effect gives them until the end of the turn
+    power_bonus: int = 0
+    cannot_block: bool = False
 
 
 @dataclass(frozen=True)
@@ -163,8 +170,8 @@ def _parse_placement(entry: Any, zone: Zone, where: str, by_name: Mapping[str, C
     for flag, zones in FLAGS.items():
         if flag not in entry:
             continue
-        if type(entry[flag]) is not bool:
-            raise InvalidPosition(f"{where}: {flag} must be true or false")
+        if type(entry[flag]) is not (int if flag == "power_bonus" else bool):
+            raise InvalidPosition(f"{where}: {flag} must be {'a whole number' if flag == 'power_bonus' else 'true or false'}")
         if zone not in zones:
             raise InvalidPosition(f"{where}: {flag} is only for cards of the {' and '.join(zones)} zone")
         flags[flag] = entry[flag]

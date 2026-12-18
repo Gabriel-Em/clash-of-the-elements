@@ -103,6 +103,44 @@ def test_a_position_that_cannot_be_played_says_where_and_why(data, problem):
     assert problem in str(error.value)
 
 
+def test_a_creature_can_start_with_more_or_less_power_and_unable_to_block():
+    match = build(
+        {
+            "players": [
+                {"battle": [{"card": "Zrul", "power_bonus": 1500}, {"card": "Flux", "power_bonus": -2000}, "Hulor"]},
+                {"battle": [{"card": "Hulor", "cannot_block": True}]},
+            ]
+        }
+    )
+
+    mine = match.zones[0][Zone.BATTLE]
+    assert [match.power(creature) for creature in mine] == [4500, 2000, 3000]
+    assert [creature.modifiers[0].power if creature.modifiers else 0 for creature in mine] == [1500, -2000, 0]
+    assert view_for(match, 0).states[-1].cannot_block and view_for(match, 1).states[0].cannot_block
+    assert not view_for(match, 0).states[0].cannot_block
+
+
+@pytest.mark.parametrize(
+    ("entry", "problem"),
+    [
+        ({"card": "Flux", "power_bonus": 1.5}, "power_bonus"),
+        ({"card": "Flux", "power_bonus": True}, "power_bonus"),
+        ({"card": "Flux", "cannot_block": 1}, "cannot_block"),
+    ],
+)
+def test_power_and_blocking_must_be_given_as_numbers_and_as_true_or_false(entry, problem):
+    with pytest.raises(InvalidPosition) as error:
+        parse_position({"players": [{"battle": [entry]}, {}]}, CARDS)
+
+    assert problem in str(error.value)
+
+
+def test_power_and_blocking_only_belong_to_creatures_of_the_battle_zone():
+    for entry in ({"card": "Flux", "power_bonus": 500}, {"card": "Flux", "cannot_block": True}):
+        with pytest.raises(InvalidPosition, match="only for cards of the battle zone"):
+            parse_position({"players": [{"hand": [entry]}, {}]}, CARDS)
+
+
 # building a match
 
 
