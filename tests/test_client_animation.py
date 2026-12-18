@@ -1,20 +1,22 @@
+import math
 import random
 from dataclasses import replace
 
 import pytest
-from table import ANY_DECK, CARDS, ME, OPPONENT, PLENTY_OF_MANA, Table, engaged
-from test_client_match import MatchWindow
+from table import ANY_DECK, BY_NAME, CARDS, ME, OPPONENT, PLENTY_OF_MANA, Table, engaged
+from test_client_match import MatchWindow, ribbon_texts
 from test_random_matches import play_random_match
 from window import NoScreen
 
 from clash.cards import Zone
 from clash.client import layout, style
-from clash.client.animation import BANNER_MARGIN, Banner, Glide, Stage, Step, banner_layout, deal_steps, is_untouched, steps_for
-from clash.client.board import Board
+from clash.client.animation import BANNER_MARGIN, Arrow, Banner, Glide, Stage, Step, banner_layout, deal_steps, draw_arrow, is_untouched, steps_for
+from clash.client.board import Board, InPlace
 from clash.client.layout import OPPONENT_ZONES, OWN_ZONES
 from clash.client.match_controls import MatchControls
 from clash.client.match_events import apply_event, describe_event
 from clash.client.painter import Painter
+from clash.client.preferences import SafeguardAsking
 from clash.client.screens.result import ResultScreen
 from clash.protocol import messages as m
 from clash.protocol import pacing
@@ -394,6 +396,22 @@ def test_next_update_waits_until_the_first_one_has_been_shown():
     assert window.stage.view == window.screen.controls.view == view_for(table.match, OPPONENT)
 
 
+def test_the_ribbon_stays_while_an_answer_that_the_game_gives_is_on_its_way():
+    table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"safeguards": ["Flux", "June"]})
+    window = AnimatedWindow(table, OPPONENT)
+    window.app.preferences.set_safeguard_asking(SafeguardAsking.NEVER)
+    window.happens(table.attack_safeguards("Zrul", 1))
+
+    window.wait(10)
+
+    # the server has not replied, so nothing has changed that would take the ribbon away
+    assert window.sent == [m.Answer((), 1)]
+    assert ribbon_texts(window)
+    window.happens(table.match.answer(OPPONENT, []))
+    window.wait(10)
+    assert ribbon_texts(window) == []
+
+
 def test_input_stays_locked_between_two_updates():
     table = Table(Phase.ATTACK, {"battle": ["Tsunami"]}, {"hand": ["Flux", "June"], "deck": ["Zrul"]})
     window = AnimatedWindow(table, OPPONENT)
@@ -569,6 +587,117 @@ def test_moves_are_described(source, destination, text):
     table.match._move(table.match.zones[ME][source][0], destination)
 
     assert describe_event(table.match._complete()[0], before, CARDS) == text
+
+
+# arrows
+
+
+class LightRecorder:
+    def __init__(self):
+        self.lights = []
+
+    def light(self, name, center, size, angle=0.0, opacity=1.0, color="white"):
+        self.lights.append((name, tuple(center), tuple(size), angle))
+
+
+def test_the_bright_head_of_an_arrow_lies_under_its_tip():
+    recorder = LightRecorder()
+
+    draw_arrow(recorder, (100, 300), (700, 300), 1.0)
+
+    name, center, size, angle = recorder.lights[-1]
+    assert name == "trail"
+    # the image's brightest point lies at 0.756 of its width, measured from the file, along the angle it is turned to
+    along = (0.756 - 0.5) * size[0]
+    head = center[0] + along * math.cos(math.radians(angle)), center[1] + along * math.sin(math.radians(angle))
+    assert head == pytest.approx((700, 300), abs=1)
+
+
+@pytest.mark.parametrize("viewer", [ME, OPPONENT])
+def test_an_arrow_runs_from_the_spell_to_the_card_that_it_chooses_before_the_card_moves(viewer):
+    table = Table(mine={"hand": ["Cataclysm"]}, theirs={"mana": ["June", "Flux"]})
+    before = view_for(table.match, viewer)
+    june = table.theirs("June", "mana")
+    events = table.play("Cataclysm") + table.choose(june)
+
+    steps = steps_for(before, seen(events, viewer), CARDS)
+
+    kinds = [type(step) for step in steps]
+    [arrow] = [step for step in steps if isinstance(step, Arrow)]
+    assert arrow._targets == (june,)
+    assert arrow.duration == pacing.ATTACK_TIME
+    # the spell is in the battle zone and June is still in the mana zone when the arrow runs
+    shown = arrow.after
+    assert BY_NAME["Cataclysm"].id in [card.card for card in shown.own.battle + shown.opponent.battle]
+    assert june in {card.uid for card in shown.own.mana + shown.opponent.mana}
+    # and it is the move to the hand, not the arrow, that comes last
+    assert kinds.index(Arrow) < max(index for index, kind in enumerate(kinds) if kind is Glide)
+
+
+def test_an_arrow_points_at_the_top_of_the_graveyard_for_a_card_that_lies_below_it():
+    table = Table(mine={"hand": ["Lydia Von Stein"], "graveyard": ["Zrul", "Flux", "Hulor"]})
+    before = view_for(table.match, ME)
+    zrul = table.mine("Zrul", "graveyard")
+    events = table.play("Lydia Von Stein") + table.choose(zrul, table.mine("Flux", "graveyard"))
+
+    steps = steps_for(before, seen(events, ME), CARDS)
+
+    [arrow] = [step for step in steps if isinstance(step, Arrow)]
+    arrow.start(Board(arrow.after), Board(arrow.after))
+    top = next(card for card in Board(arrow.after).cards if card.view.uid == arrow.after.own.graveyard[-1].uid)
+    assert [(card.view.uid, card.rect.center) for card in arrow._target_cards] == [(top.view.uid, top.rect.center)] * 2
+
+
+def test_a_target_that_the_player_cannot_follow_draws_no_arrow():
+    table = Table(mine={"hand": ["Cataclysm"]}, theirs={"mana": ["June"]})
+    before = view_for(table.match, ME)
+    events = table.play("Cataclysm") + table.choose(table.theirs("June", "mana"))
+    hidden = [replace(event, uids=(), owners=()) if type(event).__name__ == "EffectTargeted" else event for event in events]
+
+    steps = steps_for(before, hidden, CARDS)
+
+    assert not any(isinstance(step, Arrow) for step in steps)
+
+
+class Marks:
+    """What is drawn, in order, with whatever else the test says in between."""
+
+    def __init__(self):
+        self.calls = []
+
+    def light(self, *arguments, **options):
+        self.calls.append("light")
+
+    def halo(self, *arguments, **options):
+        self.calls.append("halo")
+
+
+def test_the_arrow_of_an_attack_is_drawn_under_what_the_screen_puts_over_the_cards():
+    table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"safeguards": ["Flux", "June"]})
+    before = view_for(table.match, ME)
+    [arrow] = [step for step in steps_for(before, table.attack_safeguards("Zrul", 1), CARDS) if isinstance(step, Arrow)]
+    arrow.start(Board(before), Board(arrow.after))
+    marks = Marks()
+
+    def draw_board(board, in_place):
+        marks.calls.append("cards")
+        in_place.over_cards()
+        marks.calls.append("ribbon")
+
+    arrow.draw(marks, 1.0, draw_board)
+
+    assert marks.calls[0] == "cards" and marks.calls[-1] == "ribbon"
+    assert "light" in marks.calls and "halo" in marks.calls
+
+
+def test_whatever_waits_to_be_drawn_over_the_cards_is_drawn_after_them():
+    table = Table(mine={"battle": ["Zrul"]})
+    controls = MatchControls(CARDS, view_for(table.match, ME), lambda request: None, lambda *question: None)
+    drawn = []
+
+    Board(view_for(table.match, ME)).draw(Painter(NoScreen()), controls, None, in_place=InPlace(over_cards=lambda: drawn.append(1)))
+
+    assert drawn == [1]
 
 
 # banners

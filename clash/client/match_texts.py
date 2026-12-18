@@ -22,11 +22,37 @@ MANA_IS_OVER = "Cards can only become mana during the Mana phase."
 SUMMONING_IS_OVER = "Summoning is over for this turn."
 
 # what the opponent can tell when only Safeguard Active is asked about
-SAFEGUARD_ACTIVE_TITLE = "Ask for Safeguard Active"
+SAFEGUARD_ACTIVE_TITLE = "Ask only for Safeguard Active"
 SAFEGUARD_ACTIVE_TELLS = (
     "Your opponent will be able to tell when one of your broken safeguards has Safeguard Active, because the game "
     "then waits for you to choose, while every other safeguard goes to your hand at once."
 )
+
+# the settings of a match
+SETTINGS_TITLE = "Settings"
+AUTO_ADVANCE_TITLE = "Auto-advance"
+AUTO_ADVANCE_TEXT = (
+    "The Mana and Summon phases pass by themselves once there is nothing left to do in them. The Attack phase never "
+    "does, so a turn only ends when you end it or its time runs out."
+)
+SAFEGUARDS_TITLE = "When a safeguard of yours is broken"
+# the title and the explanation of each way of being asked, by name
+SAFEGUARD_ASKING = {
+    "always": (
+        "Ask me every time",
+        "You choose for each broken safeguard: take it to your hand or, if it has Safeguard Active, play it for free.",
+    ),
+    "safeguard_active": (
+        SAFEGUARD_ACTIVE_TITLE,
+        "A broken safeguard that couldn't be played goes to your hand at once, and you are only asked about one that "
+        "could. Your opponent can tell when that happens.",
+    ),
+    "never": (
+        "Never ask me",
+        "Every broken safeguard goes to your hand at once, also one with Safeguard Active. Several broken together go "
+        "in the order of their numbers.",
+    ),
+}
 
 # on the guard on what is attacked
 GUARD = "Block"

@@ -12,7 +12,9 @@ from clash.cards import Card
 from clash.client import typesetting
 from clash.client.card_faces import ASPECT
 from clash.client.drawing import card_image, draw_panel
+from clash.client import match_texts as texts
 from clash.client.look import GOLD, GREEN
+from clash.client.preferences import SafeguardAsking
 from clash.client.style import Typeface
 from clash.client.style import font as typeface_font
 from clash.protocol.messages import ChatLine
@@ -220,6 +222,41 @@ class CardPreview:
         if self.card:
             position = self._rect.left + self.PADDING, self._rect.top + self.PADDING
             surface.blit(card_image(self.card.id, self._image_size), position)
+
+
+class SettingsPanel(UIWindow):
+    """What the player can set during a match. Nothing else can be used until it is closed. What it shows is read from
+    the preferences whenever it is drawn."""
+
+    WIDTH, HEIGHT = 760, 650
+    CLOSE = pygame.Rect(0, 0, 160, 44)
+
+    def __init__(
+        self,
+        ui: UIManager,
+        change_auto_advance: Callable[[], None],
+        choose_asking: Callable[[SafeguardAsking], None],
+        closed: Callable[[], None],
+    ):
+        rect = pygame.Rect(0, 0, self.WIDTH, self.HEIGHT)
+        rect.center = ui.window_resolution[0] // 2, ui.window_resolution[1] // 2
+        super().__init__(rect, ui, draggable=False, always_on_top=True)
+        width = self.WIDTH - 60
+        self._closed = closed
+        # their texts are drawn by the game; the widgets are the places to click
+        self.auto_advance = add_button(ui, (28, 70, width, 92), texts.AUTO_ADVANCE_TITLE, change_auto_advance, None, self)
+        self.asking: dict[SafeguardAsking, UIButton] = {}
+        for index, asking in enumerate(SafeguardAsking):
+            title = texts.SAFEGUARD_ASKING[asking][0]
+            area = (28, 232 + index * 112, width, 102)
+            self.asking[asking] = add_button(ui, area, title, lambda asking=asking: choose_asking(asking), None, self)
+        close = (self.WIDTH - 28 - self.CLOSE.width, self.HEIGHT - 70, self.CLOSE.width, self.CLOSE.height)
+        self.close_button = add_button(ui, close, "Close", self.close, "primary", self)
+        self.set_blocking(True)
+
+    def close(self) -> None:
+        self.kill()
+        self._closed()
 
 
 class Dialog(UIWindow):

@@ -52,6 +52,8 @@ class InPlace:
     cards: Mapping[int, Callable[[], None]] = field(default_factory=dict)
     # under every card, such as the top of a graveyard that a card arriving there covers
     beneath: Sequence[Callable[[], None]] = ()
+    # over the cards, but under what the screen puts over the board, such as the ribbon
+    over_cards: Callable[[], None] | None = None
 
 
 def pulse() -> float:
@@ -121,6 +123,8 @@ class Board:
             if side.graveyard:
                 _draw_count(painter, zones[Zone.GRAVEYARD], len(side.graveyard), shade)
         draw_cards(painter, rising, controls, hovered)
+        if in_place.over_cards:
+            in_place.over_cards()
 
 
 class GraveyardView:
@@ -231,7 +235,13 @@ def highlights(controls: MatchControls) -> Mapping[int, Highlight]:
     """By uid."""
     if controls.busy:
         return {}
-    highlights = {controls.choice.source: ATTACKER} if controls.choice else {}
+    highlights = {}
+    if controls.choice:
+        in_graveyard = {card.uid for side in (controls.view.own, controls.view.opponent) for card in side.graveyard}
+        # a card in a graveyard that asks, such as one that has just been destroyed, can't be chosen like the others
+        # and dims like them; the card of the board that asks is where the arrow of the choice starts
+        if controls.choice.source not in in_graveyard:
+            highlights[controls.choice.source] = ATTACKER
     highlights |= {uid: CLICKABLE for uid in controls.clickable}
     moves = controls.moves
     if moves.holding is None:

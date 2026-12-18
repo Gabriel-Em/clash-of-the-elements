@@ -14,6 +14,7 @@ from clash.rules import (
     CardsEngaged,
     CardsReadied,
     CardView,
+    EffectTargeted,
     EngagedByEffect,
     Event,
     LookedAt,
@@ -132,6 +133,8 @@ def describe_event(event: Event, view: MatchView, cards: Mapping[int, Card]) -> 
             return f"{'You attack' if own else 'Your opponent attacks'} {what} with {name(attacker)}."
         case Blocked(attacker=attacker, blocker=blocker):
             return f"{name(blocker)} blocks {name(attacker)}."
+        case EffectTargeted(source=source, uids=uids) if uids:
+            return f"{name(source)} targets {_list_targets([visible[uid] for uid in uids], cards)}."
         case Revealed(owner=owner, card=card):
             return f"{'You reveal' if owner == view.player else 'Your opponent reveals'} {cards[card].name}."
         case Shuffled(player=player):
@@ -155,6 +158,17 @@ def describe_event(event: Event, view: MatchView, cards: Mapping[int, Card]) -> 
             return f"{subject} can't block until the end of the turn."
         case _:
             return None
+
+
+def _list_targets(targets: list[CardView], cards: Mapping[int, Card]) -> str:
+    """For example "June", "safeguard 2" or "3 cards": whatever the player can tell about them."""
+    if len(targets) > 2:
+        return f"{len(targets)} cards"
+    names = [
+        cards[card.card].name if card.card else f"safeguard {card.safeguard_number}" if card.safeguard_number else "a card"
+        for card in targets
+    ]
+    return " and ".join(names)
 
 
 def _describe_move(event: CardMoved, own: bool, cards: Mapping[int, Card]) -> str | None:

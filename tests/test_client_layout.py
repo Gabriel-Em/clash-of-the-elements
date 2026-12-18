@@ -22,9 +22,7 @@ PANELS = {
     "chat": layout.CHAT,
     "surrender": layout.SURRENDER,
     "pass": layout.PASS_BUTTON,
-    "auto-advance": layout.AUTO_ADVANCE,
-    "safeguards to hand": layout.SAFEGUARDS_TO_HAND,
-    "ask for safeguard active": layout.ASK_FOR_SAFEGUARD_ACTIVE,
+    "settings": layout.SETTINGS,
     **{f"action {index}": rect for index, rect in enumerate(layout.ACTION_BUTTONS)},
 }
 
@@ -263,9 +261,9 @@ def test_deck_lies_halfway_between_the_safeguards_and_the_graveyard(side):
 
 
 def test_right_column_has_one_middle():
-    buttons = [layout.PASS_BUTTON, *layout.TOGGLES, *layout.ACTION_BUTTONS]
+    buttons = [layout.PASS_BUTTON, *layout.ACTION_BUTTONS]
 
-    assert [rect.centerx for rect in [layout.TURN_PANEL, layout.CHAT, *buttons]] == [1745] * 8
+    assert [rect.centerx for rect in [layout.TURN_PANEL, layout.CHAT, *buttons]] == [1745] * 5
 
 
 def test_tilted_card_is_hit_where_it_is_drawn():

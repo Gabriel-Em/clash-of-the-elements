@@ -168,7 +168,7 @@ Many cards also have their own effects, such as drawing cards, destroying creatu
 
 ### Choosing cards for an effect
 
-- If an effect asks for cards and valid ones exist, you **must** choose as many as it asks for, or all of them if there are fewer, even if the text says "up to", "you can" or "you may". You can't do anything else in the match until you have.
+- If an effect asks for cards and valid ones exist, you **must** choose as many as it asks for, or all of them if there are fewer. You can't do anything else in the match until you have.
 - If no valid card exists, that effect is skipped. The card itself is still played.
 - An effect that says "creature" can only choose creatures, never spells.
 - A creature that another card puts into the battle zone counts as summoned, so its own effects happen too. For example, if Ejzif brings back Murriephan, you must return a card from your mana zone to your hand.
@@ -227,7 +227,7 @@ Running out of time never loses a match by itself, however often it happens.
 | Match | Drag an arrow from one of your creatures to what it attacks | Attacks an engaged creature, a safeguard, or, once they have no safeguards left, your opponent, where their hand is at the top. During the Mana or Summon phase this also skips the phases before the attack, after asking |
 | Match | Left click on one of your creatures, then on what it attacks | The same as dragging the arrow |
 | Match | Drag a Defender onto what is attacked, marked **Block** | Blocks, when your opponent attacks and you are asked: onto the attacked safeguard, either of two, the attacked creature, or your hand for an attack on you. Left click on the Defender, then on the mark, does the same |
-| Match | Left click on a card for an effect | Chooses it: at once when the effect takes one card, otherwise it can be taken back until Confirm. An arrow runs from the card whose effect it is to the mouse. Cards that can be chosen glow blue, chosen ones glow gold |
+| Match | Left click on a card for an effect | Chooses it: at once when the effect takes one card of the board, otherwise it can be taken back until Confirm. Cards of a graveyard are always chosen with Confirm, next to Close above the graveyards, which says how many are chosen. An arrow runs from the card whose effect it is to the mouse. Cards that can be chosen glow blue and chosen ones glow gold, while those that can't be chosen are dimmed |
 | Match | Right click or Escape while holding a card or an arrow | Puts it back. With two arrows, takes back the first |
 | Match | Escape | Closes the graveyards, or deselects your mana |
 | Match | Hold the right button on a card | Enlarges it |
@@ -237,7 +237,7 @@ While you hold a card, the zones that it can go to light up, along with the mana
 
 An arrow follows the mouse wherever it goes, and what letting go would attack lights up under it. Pointing it at a creature shows both powers and which of them the battle would destroy, and pointing it at something that can't be attacked says why when you let go. A Double Breaker breaks two safeguards: its first arrow stays where it was let go, and a second one follows the mouse to the other. When you are attacked, the arrow of the attack stays on the board, the Defenders that can block glow, and **Block** marks what is attacked; holding a Defender over the mark makes it glow brighter and the Defender green, bends the arrow of the attack onto the Defender, says in the banner that letting go blocks, and shows what the battle would do. A Defender on either of two attacked safeguards blocks the whole attack. Let go there, the Defender flies back to its place and blocks from there.
 
-The button that passes is always at the same place on the right and says what it does: **Skip mana**, **To attack**, **End turn**. With **Auto-advance** on, which is switched by clicking its icon, the Mana and Summon phases pass by themselves once there is nothing left to do in them. The Attack phase never does, so a turn only ends when you end it or its time runs out. Two more switches below it decide what happens to your broken safeguards. With **Safeguards to hand** on, every one goes to your hand without asking, also one with Safeguard Active, and several broken at once go in the order of their numbers. With **Ask for Safeguard Active** on, a safeguard that couldn't be played goes to your hand at once, and you are only asked about one that could; your opponent can then tell when you have one, which the game says before switching it on. The first switch counts over the second. All three settings are kept in `preferences.json` in the current folder.
+The button that passes is always at the same place on the right and says what it does: **Skip mana**, **To attack**, **End turn**. The gear at the bottom right opens the settings. With **Auto-advance** on, the Mana and Summon phases pass by themselves once there is nothing left to do in them. The Attack phase never does, so a turn only ends when you end it or its time runs out. What happens to your broken safeguards is one of three choices. **Ask me every time**, the default, asks about each one. **Ask only for Safeguard Active** sends a safeguard that couldn't be played to your hand at once and only asks about one that could; your opponent can then tell when you have one, which the game says before the choice is made. **Never ask me** sends every one to your hand, also one with Safeguard Active, and several broken at once go in the order of their numbers. Both settings are kept in `preferences.json` in the current folder.
 
 In the chat of a match your name is cyan and your opponent's gold. The mouse wheel scrolls it row by row, and a click on a message copies its text. In its text field a click puts the cursor between two letters, dragging selects, a double click selects a word, and Ctrl+C, Ctrl+X, Ctrl+V and Ctrl+A copy, cut, paste and select everything. Creatures in the battle zone show the icons of their abilities along their right edge. Two more marks can appear on them: a **moon** means that it can't attack this turn, and a **crystal with a skull** means that it goes to its owner's mana zone when it is destroyed.
 
@@ -377,6 +377,17 @@ To skip logging in and meeting in a room, the duel starts such a server together
 ```
 uv run python -m tools.duel Deaths Blocking
 ```
+
+#### Starting in the middle of a match
+
+A position is a match that starts in the middle of play, for trying a card out without playing the turns that lead to it. Each is a file of `tools/positions`, written by card name: what each player has in the hand, the mana, the battle zone, the safeguards, the graveyard and the deck, which cards are engaged or summoning sick, whose turn it is, and in which phase. What isn't said is filled in: the zones that are empty at the start stay empty, the safeguards are five filler cards, and the deck is twenty, so that nobody runs out of cards. `"deck": []` or `"safeguards": []` leaves them empty. The top of the file `clash/rules/position.py` shows the format, and a file that can't be played says where and why.
+
+```
+uv run python -m tools.duel --list
+uv run python -m tools.duel --position rockoz_dies
+```
+
+The duel starts the server and the two windows as above. A match from a position has no time limit, and it counts for nobody's record. Only whoever starts the server can ask for one, with `--position FILE` of `python -m clash.server`, and only on this computer: the server refuses any other address, there is no message with which a player could ask for a position, and the position files aren't part of what the players get.
 
 #### Changing dependencies
 

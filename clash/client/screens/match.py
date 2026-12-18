@@ -10,31 +10,31 @@ from clash.client import match_texts as texts
 from clash.client.animation import Glide, Return, Stage, Step, deal_steps, draw_arrow, is_untouched, steps_for
 from clash.client.board import ZONE_OF, Board, GraveyardView, InPlace, collection, pulse
 from clash.client.card_faces import Face
-from clash.client.countdown import Countdown
+from clash.client.countdown import NO_LIMIT, Countdown
 from clash.client.cursors import Cursor
+from clash.client.hidden_notices import Notice
 from clash.client.layout import PlacedCard
 from clash.client.match_controls import Button, MatchControls
 from clash.client.match_moves import Area, Question, Spot
 from clash.client.match_panels import Inspector, MatchChat, Plate, avatars_for, draw_rope, draw_tooltip, draw_turn
 from clash.client.painter import Painter
+from clash.client.preferences import SafeguardAsking
 from clash.client.screens.base import Screen
 from clash.client.style import Typeface
-from clash.client.widgets import Dialog, add_button
+from clash.client.widgets import Dialog, SettingsPanel, add_button
 from clash.protocol import messages as m
 from clash.rules import CardView, MatchView, Phase
 
 # how long the last position stays visible before the result is shown
 FINAL_PAUSE = 0.8
 # the button that passed to the attack phase ends the turn next, which a double click must not do
-ARMING_TIME = 0.5
+ARMING_TIME = 0.3
+# of the button that sends the cards chosen in a graveyard
+TRAY_CONFIRM_WIDTH = 190
 # a question appears under the mouse that has just let go of a card, where the second click of a double click lands
 QUESTION_HOLD = 0.4
-# what each toggle is called, by its preference
-TOGGLE_LABELS = {
-    "auto_advance": "Auto-advance",
-    "safeguards_to_hand": "Safeguards to hand",
-    "ask_only_for_safeguard_active": "Ask for Safeguard Active",
-}
+# what lies behind the ribbon, such as the middle line of the arena, hardly shows through it
+RIBBON_OPACITY = 0.95
 # of every frame, for making images of cards before they appear
 PREPARING_TIME = 0.003
 # more would push each other out of the cache
@@ -84,6 +84,8 @@ class MatchScreen(Screen):
         self._prepared_scale: float | None = None
         self._seen_phase = state.view.turn, state.view.phase
         self._arming = 0.0
+        # what the ribbon last said, which stays while the match is busy with what comes next
+        self._ribbon_held: tuple[str, bool, bool] = ("", False, False)
         self._question: Dialog | None = None
         # where a card was let go, which it keeps until the match moves it
         self._dropped: PlacedCard | None = None
@@ -119,21 +121,13 @@ class MatchScreen(Screen):
         tray = layout.TRAY
         close = pygame.Rect(tray.right - 160, tray.top + 14, 140, 52)
         self._close_button = add_button(self.ui, close, "Close", self._close_graveyards)
+        # next to it, while cards of a graveyard are chosen
+        confirm = pygame.Rect(close.left - 24 - TRAY_CONFIRM_WIDTH, close.top, TRAY_CONFIRM_WIDTH, close.height)
+        self._tray_confirm = add_button(self.ui, confirm, "Confirm", self._press_tray_confirm)
+        self._tray_button: Button | None = None
         self._surrender_button = add_button(self.ui, layout.SURRENDER, "Surrender", self._ask_to_surrender)
-        self._toggles = {
-            name: (add_button(self.ui, layout.toggle_icon(strip), "", toggle), strip, icon)
-            for name, strip, icon, toggle in (
-                ("auto_advance", layout.AUTO_ADVANCE, "icon_auto_advance", self._toggle_auto_advance),
-                ("safeguards_to_hand", layout.SAFEGUARDS_TO_HAND, "icon_hand", self._toggle_safeguards_to_hand),
-                (
-                    "ask_only_for_safeguard_active",
-                    layout.ASK_FOR_SAFEGUARD_ACTIVE,
-                    "icon_safeguard_active",
-                    self._toggle_ask_for_safeguard_active,
-                ),
-            )
-        }
-        self._label_toggles()
+        self._settings_button = add_button(self.ui, layout.SETTINGS, "Settings", self._open_settings)
+        self._settings: SettingsPanel | None = None
 
     # the state of the match
 
@@ -143,6 +137,7 @@ class MatchScreen(Screen):
 
     def _play(self, steps: list[Step], view: MatchView) -> None:
         """Shows the steps, after the ones that are still running. The view is the one that the server sent."""
+        chose_in_tray = bool(self.controls.choice and self.controls.choice.in_tray)
         self.controls.start_animations()
         self._end_question()
         if self._dropped and self._dropped.zone is Zone.BATTLE:
@@ -153,7 +148,7 @@ class MatchScreen(Screen):
             for step in steps:
                 if isinstance(step, Glide):
                     step.start_from(self._dropped)
-        if self._graveyards and self._opened_for_choice:
+        if self._graveyards and (self._opened_for_choice or chose_in_tray):
             # the choice has been made, and what it does happens on the board
             self._close_graveyards()
         self._stage.add([*steps, Step(view, done=lambda: self._settle(view))])
@@ -164,8 +159,9 @@ class MatchScreen(Screen):
             self.controls.set_view(view)
             phase = view.turn, view.phase
             if phase != self._seen_phase and view.phase is Phase.ATTACK and self.controls.is_own_turn:
-                # whether a press or auto-advance got here
-                self._arming = ARMING_TIME
+                # only a mouse resting on the button can double click it; after a play it rests on the card
+                if layout.PASS_BUTTON.collidepoint(self.app.pointer()):
+                    self._arming = ARMING_TIME
             self._seen_phase = phase
             self._show_view()
 
@@ -195,25 +191,42 @@ class MatchScreen(Screen):
         pass_place = len(self._places) - 1
         placed: dict[int, Button] = {}
         actions = 0
+        in_tray = self._chooses_in_tray()
+        tray_button = None
         for button in self.controls.buttons:
             if button.passes:
                 placed[pass_place] = button
+            elif in_tray and button.primary:
+                tray_button = button
             else:
                 placed[actions] = button
                 actions += 1
         self._shown = placed
+        self._tray_button = tray_button
         arming = self._arming > 0
 
-        shown = arming, tuple((index, button.text, button.enabled) for index, button in placed.items())
+        tray = tray_button and (tray_button.text, tray_button.enabled)
+        shown = arming, tray, tuple((index, button.text, button.enabled) for index, button in placed.items())
         if shown == self._shown_buttons:
             return
         self._shown_buttons = shown
         for index, widget in enumerate(self._buttons):
             _show_button(widget, placed.get(index), disabled=arming and index == pass_place)
+        _show_button(self._tray_confirm, tray_button, disabled=False)
+
+    def _chooses_in_tray(self) -> bool:
+        """Whether cards of a graveyard are being chosen, with the graveyards open."""
+        choice = self.controls.choice
+        return bool(self._graveyards and choice and choice.in_tray)
 
     def _press(self, index: int) -> None:
         if button := self._shown.get(index):
             button.press()
+            self._show_buttons()
+
+    def _press_tray_confirm(self) -> None:
+        if self._tray_button:
+            self._tray_button.press()
             self._show_buttons()
 
     def _pause(self, seconds_left: int) -> None:
@@ -239,10 +252,15 @@ class MatchScreen(Screen):
             return f"{self._opponent} was disconnected and has {self._countdown} to come back. The match is paused."
         moves = self.controls.moves
         blocking = texts.lets_go_to_block(self.controls.card(moves.holding).name) if moves.would_block else ""
-        prompt = moves.refusal or self._stage.text or blocking or self.controls.prompt
+        prompt = moves.refusal or self._stage.text or blocking or self._choice_prompt()
         if self._plays_on:
             return f"{self._opponent} was disconnected. Their turns are short until they are back. {prompt}".rstrip()
         return prompt
+
+    def _choice_prompt(self) -> str:
+        """What the player is asked, with how many of the cards that are asked for have been chosen."""
+        prompt, progress = self.controls.prompt, self.controls.progress
+        return f"{prompt} ({progress})" if prompt and progress else prompt
 
     def _ask_to_surrender(self) -> None:
         self.app.ask(
@@ -251,13 +269,15 @@ class MatchScreen(Screen):
             [("Surrender", self._surrender), ("Cancel", None)],
         )
 
-    def _confirm(self, question: Question, proceed: Callable[[], None]) -> None:
+    def _confirm(self, question: Question, proceed: Callable[[], None], about_the_match: bool = True) -> None:
+        """A question about the match is taken back when the match goes on."""
         if question.notice in self.app.notices:
             proceed()
             return
 
         def answered(confirmed: bool) -> None:
-            self._question = None
+            if about_the_match:
+                self._question = None
             then = proceed if confirmed else None
             if dialog.hidden:
                 self.app.hide_notice(question.notice, then)
@@ -267,7 +287,8 @@ class MatchScreen(Screen):
         buttons = [(question.go_on, lambda: answered(True)), ("Cancel", lambda: answered(False))]
         dialog = self.app.ask(question.title, question.text, buttons, hideable=True)
         dialog.hold(QUESTION_HOLD)
-        self._question = dialog
+        if about_the_match:
+            self._question = dialog
 
     def _end_question(self) -> None:
         """What was asked is about a match that has gone on."""
@@ -275,33 +296,36 @@ class MatchScreen(Screen):
             self._question.dismiss()
         self._question = None
 
-    def _label_toggles(self) -> None:
-        preferences = self.app.preferences
-        for name, (button, _, _) in self._toggles.items():
-            text = f"{TOGGLE_LABELS[name]}: {'on' if getattr(preferences, name) else 'off'}"
-            if button.text != text:
-                button.set_text(text)
+    def _open_settings(self) -> None:
+        if self._settings:
+            return
+        self.controls.moves.cancel()
+        self._settings = SettingsPanel(self.ui, self._toggle_auto_advance, self._choose_asking, self._settings_closed)
+
+    def _settings_closed(self) -> None:
+        self._settings = None
 
     def _toggle_auto_advance(self) -> None:
         preferences = self.app.preferences
-        self.app.save_preference("Auto-advance", lambda: preferences.set_auto_advance(not preferences.auto_advance))
+        self.app.save_preference(
+            texts.AUTO_ADVANCE_TITLE, lambda: preferences.set_auto_advance(not preferences.auto_advance)
+        )
 
-    def _toggle_safeguards_to_hand(self) -> None:
+    def _choose_asking(self, asking: SafeguardAsking) -> None:
         preferences = self.app.preferences
-        on = not preferences.safeguards_to_hand
-        self.app.save_preference(TOGGLE_LABELS["safeguards_to_hand"], lambda: preferences.set_safeguards_to_hand(on))
+        if asking is preferences.safeguard_asking:
+            return
 
-    def _toggle_ask_for_safeguard_active(self) -> None:
-        preferences = self.app.preferences
-        title = texts.SAFEGUARD_ACTIVE_TITLE
+        def choose() -> None:
+            self.app.save_preference(texts.SAFEGUARDS_TITLE, lambda: preferences.set_safeguard_asking(asking))
 
-        def change(on: bool) -> None:
-            self.app.save_preference(title, lambda: preferences.set_ask_only_for_safeguard_active(on))
-
-        if preferences.ask_only_for_safeguard_active:
-            change(False)
+        if asking is SafeguardAsking.SAFEGUARD_ACTIVE:
+            question = Question(
+                Notice.SAFEGUARD_ACTIVE_TELLS, texts.SAFEGUARD_ACTIVE_TITLE, texts.SAFEGUARD_ACTIVE_TELLS, "Turn it on"
+            )
+            self._confirm(question, choose, about_the_match=False)
         else:
-            self.app.ask(title, texts.SAFEGUARD_ACTIVE_TELLS, [("Turn it on", lambda: change(True)), ("Cancel", None)])
+            choose()
 
     def _surrender(self) -> None:
         # the match can end while the player is asked
@@ -333,7 +357,8 @@ class MatchScreen(Screen):
                 self.controls.paused = False
             case m.ClockChanged():
                 self._time_of = update.player
-                self._time = Countdown(update.milliseconds / 1000, update.starts_in / 1000, update.running)
+                limit = update.milliseconds / 1000
+                self._time = None if limit > NO_LIMIT else Countdown(limit, update.starts_in / 1000, update.running)
             case m.RoomChat(line=line):
                 self.chat.add(line)
             case m.Rejected():
@@ -366,7 +391,9 @@ class MatchScreen(Screen):
         elif event.type == pygame.MOUSEBUTTONUP and event.button == pygame.BUTTON_RIGHT:
             self._enlarged = None
         elif event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
-            if moves.holding is not None:
+            if self._settings:
+                self._settings.close()
+            elif moves.holding is not None:
                 moves.back()
             elif self._graveyards:
                 self._close_graveyards()
@@ -447,7 +474,7 @@ class MatchScreen(Screen):
             return Cursor.POINT
         if placed and placed.view.uid in self.controls.clickable:
             choice = self.controls.choice
-            return Cursor.TARGET if choice and choice.aimed else Cursor.POINT
+            return Cursor.TARGET if choice and choice.aimed and not choice.in_tray else Cursor.POINT
         if placed and not self._graveyards and moves.takes_click(placed.view.uid):
             return Cursor.POINT
         if placed and placed.view.card:
@@ -471,12 +498,10 @@ class MatchScreen(Screen):
             self._dropped = None
         preferences = self.app.preferences
         if not self.app.dialog:
-            self.controls.take_safeguards_by_itself(
-                preferences.safeguards_to_hand, preferences.ask_only_for_safeguard_active
-            )
+            self.controls.take_safeguards_by_itself(preferences.safeguard_asking)
         if preferences.auto_advance and not (self.app.dialog or self._graveyards):
             self.controls.moves.advance_by_itself()
-        self._label_toggles()
+        self._ribbon_held = self._ribbon_look()
         self._show_buttons()
 
         position = self.mouse_position()
@@ -547,6 +572,11 @@ class MatchScreen(Screen):
         self._draw_forecast(painter, self.board)
         if self._graveyards:
             self._graveyards.draw(painter, self.controls, self._hovered)
+            if self._chooses_in_tray():
+                # between the titles and the buttons, as the ribbon is behind the graveyards
+                room = pygame.Rect(layout.TRAY.left + 430, layout.TRAY.top + 10, 0, 66)
+                room.width = self._tray_confirm.rect.left - 20 - room.left
+                painter.paragraph(self._choice_prompt(), room, style.BODY - 2, style.GOLD, smallest=13)
 
         view = self._stage.view
         self._draw_plates(painter, view)
@@ -584,18 +614,26 @@ class MatchScreen(Screen):
             if time.perf_counter() - started >= PREPARING_TIME:
                 break
 
-    def _draw_ribbon(self, painter: Painter) -> None:
+    def _ribbon_look(self) -> tuple[str, bool, bool]:
+        """What the ribbon says, whether that is a refusal, and whether it asks for attention. In the moments between
+        one text and the next, while the match is busy, it is what the ribbon last said, so that the ribbon doesn't
+        leave and come back."""
         prompt = self.prompt
+        if prompt:
+            refused = bool(self.controls.moves.refusal)
+            return prompt, refused, bool(self.controls.choice or self._countdown or refused)
+        return self._ribbon_held if self.controls.waiting or self._stage.is_busy else ("", False, False)
+
+    def _draw_ribbon(self, painter: Painter) -> None:
+        prompt, refused, needs_attention = self._ribbon_look()
         if not prompt:
             return
         rect = layout.RIBBON
-        refused = bool(self.controls.moves.refusal)
-        needs_attention = bool(self.controls.choice or self._countdown or refused)
         if needs_attention:
             painter.halo(rect.center, rect.size, style.GOLD, 20, strength=0.3 + 0.3 * pulse())
             painter.nine_slice("banner_3slice", rect, 32)
         else:
-            painter.nine_slice("banner_3slice", rect, 32, opacity=0.55)
+            painter.nine_slice("banner_3slice", rect, 32, opacity=RIBBON_OPACITY)
         color = style.WARNING if refused else style.GOLD if needs_attention else style.TEXT
         painter.paragraph(prompt, layout.RIBBON_TEXT, style.HEADING - 2, color, smallest=14, centered=True)
 
@@ -623,7 +661,8 @@ class MatchScreen(Screen):
     ) -> tuple[tuple[int, int], tuple[int, int]] | None:
         """From the card whose effect chooses cards to the mouse, while the player chooses them."""
         choice = self.controls.choice
-        if not (choice and choice.aimed and mouse) or self._stage.is_busy or self._graveyards:
+        # cards of a graveyard are chosen where they lie, with nothing to aim at
+        if not (choice and choice.aimed and not choice.in_tray and mouse) or self._stage.is_busy or self._graveyards:
             return None
         source = next((placed for placed in board.cards if placed.view.uid == choice.source), None)
         return (source.rect.center, mouse) if source else None
@@ -732,10 +771,12 @@ class MatchScreen(Screen):
             kind = skin.Kind.PRIMARY if primary else skin.Kind.SECONDARY
             beat = pulse() if passes and nothing_else else 0.0
             skin.draw_button(painter, widget, kind, PHASE_BUTTON_ICONS.get(button.text), pulse=beat)
-        for name, (button, strip, icon) in self._toggles.items():
-            skin.draw_toggle(painter, button, strip, icon, getattr(self.app.preferences, name))
         skin.draw_button(painter, self._close_button, skin.Kind.SECONDARY)
+        skin.draw_button(painter, self._tray_confirm, skin.Kind.PRIMARY)
         skin.draw_button(painter, self._surrender_button, skin.Kind.DANGER, "icon_surrender")
+        skin.draw_icon_button(painter, self._settings_button, "icon_settings")
+        if self._settings:
+            skin.draw_settings(painter, self._settings, self.app.preferences)
 
 
 def _area_at(position: tuple[int, int]) -> Area | None:

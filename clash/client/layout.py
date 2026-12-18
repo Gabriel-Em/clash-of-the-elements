@@ -57,14 +57,10 @@ INSPECTOR_NOTES = pygame.Rect(18, 620, 320, 300)
 TURN_PANEL = pygame.Rect(1590, 20, 310, 216)
 # the one that passes never moves; the others are stacked above it
 PASS_BUTTON = pygame.Rect(1601, 435, 288, 74)
-AUTO_ADVANCE = pygame.Rect(1601, 384, 288, 42)
 ACTION_BUTTONS = (pygame.Rect(1601, 314, 288, 62), pygame.Rect(1601, 244, 288, 62))
-# under the button that passes, until the settings take them over
-SAFEGUARDS_TO_HAND = pygame.Rect(1601, 520, 288, 42)
-ASK_FOR_SAFEGUARD_ACTIVE = pygame.Rect(1601, 566, 288, 42)
-TOGGLES = (AUTO_ADVANCE, SAFEGUARDS_TO_HAND, ASK_FOR_SAFEGUARD_ACTIVE)
 CHAT = pygame.Rect(1590, 618, 310, 378)
 SURRENDER = pygame.Rect(1700, 1008, 200, 52)
+SETTINGS = pygame.Rect(1634, 1008, 52, 52)
 
 TRAY = pygame.Rect(BOARD_LEFT, 84, BOARD_WIDTH, 900)
 OPPONENT_TRAY_TOP = TRAY.top + 74
@@ -234,11 +230,6 @@ def guards_on(attacked: Sequence[pygame.Rect]) -> list[pygame.Rect]:
     guard = pygame.Rect((0, 0), card_size(BATTLE_WIDTH))
     guard.center = OWN_ZONES[Zone.HAND].center
     return [guard]
-
-
-def toggle_icon(toggle: pygame.Rect) -> pygame.Rect:
-    """Only the icon of a toggle takes clicks."""
-    return pygame.Rect(toggle.left + 12, toggle.top + 2, 38, 38)
 
 
 def hand_of(own: bool) -> pygame.Rect:

@@ -7,9 +7,10 @@ What is allowed comes from the server: the actions and the pending decision in t
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 
-from clash.cards import Card
+from clash.cards import Card, Zone
 from clash.client import match_texts as texts
 from clash.client.match_moves import Confirm, MatchMoves
+from clash.client.preferences import SafeguardAsking
 from clash.protocol import messages as m
 from clash.rules import AttackTarget, DecisionKind, MatchView, Phase
 
@@ -33,11 +34,13 @@ class Choice:
     ordered: bool = False
     # chosen for an effect of the source, which an arrow from it points at
     aimed: bool = False
+    # the cards lie in a graveyard, which the player looks through before choosing, so a click only selects
+    in_tray: bool = False
 
     @property
     def at_once(self) -> bool:
-        """A single card for an effect is chosen by the click on it, as the preview is on hover."""
-        return self.aimed and self.minimum == self.maximum == 1
+        """A single card of the board for an effect is chosen by the click on it, as the preview is on hover."""
+        return self.aimed and not self.in_tray and self.minimum == self.maximum == 1
 
 
 @dataclass(frozen=True)
@@ -92,6 +95,8 @@ class MatchControls:
     def refused(self) -> None:
         """The server refused the last request, so nothing has changed."""
         self.waiting = False
+        if not self.choice and not self.busy:
+            self.choice = self._choice_for_decision()
 
     # what the screen shows
 
@@ -120,7 +125,7 @@ class MatchControls:
     def revealed_card(self) -> int | None:
         """The broken safeguard that this player is looking at."""
         decision = self.view.decision
-        return decision.revealed_card if decision and not self.busy else None
+        return decision.revealed_card if decision and self.choice and not self.busy else None
 
     @property
     def clickable(self) -> Sequence[int]:
@@ -139,6 +144,14 @@ class MatchControls:
         if decision and decision.player != self.view.player:
             return self._describe_waiting()
         return ""
+
+    @property
+    def progress(self) -> str:
+        """How many of the cards that an effect asks for are chosen, such as "1 / 2". Empty when it asks for one."""
+        choice = self.choice
+        if not (choice and choice.aimed and choice.maximum > 1):
+            return ""
+        return f"{len(self.selected)} / {choice.maximum}"
 
     @property
     def buttons(self) -> list[Button]:
@@ -172,19 +185,27 @@ class MatchControls:
         elif len(self.selected) < self.choice.maximum:
             self.selected.append(uid)
 
-    def take_safeguards_by_itself(self, all_of_them: bool, unless_playable: bool) -> None:
+    def take_safeguards_by_itself(self, asking: SafeguardAsking) -> None:
         """Answers for the player as they prefer: a broken safeguard goes to the hand, every one or each that couldn't be
         played anyway. Safeguards broken together are then taken in the order of their numbers, when all go to the
         hand, as the order matters only for what is played."""
         decision = self.view.decision
         if self.waiting or self.paused or self.busy or not self.choice or decision.player != self.view.player:
             return
+        all_of_them = asking is SafeguardAsking.NEVER
+        unless_playable = asking is SafeguardAsking.SAFEGUARD_ACTIVE
         match decision.kind:
             case DecisionKind.REVEAL_SAFEGUARD if all_of_them or (unless_playable and not decision.options):
-                self.send(m.Answer((), decision.number))
+                request = m.Answer((), decision.number)
             case DecisionKind.ORDER_SAFEGUARDS if all_of_them:
                 in_order = sorted(decision.options, key=lambda uid: self._visible[uid].safeguard_number)
-                self.send(m.Answer(tuple(in_order), decision.number))
+                request = m.Answer(tuple(in_order), decision.number)
+            case _:
+                return
+        self.send(request)
+        # already answered, so the board must not dim as for a choice until the server has replied
+        self.choice = None
+        self.selected = []
 
     def send(self, request: m.Request) -> None:
         self.waiting = True
@@ -209,7 +230,7 @@ class MatchControls:
         if not decision or decision.player != self.view.player:
             return None
 
-        ordered = aimed = False
+        ordered = aimed = in_tray = False
         decline = None
         maximum = decision.maximum
         match decision.kind:
@@ -217,6 +238,7 @@ class MatchControls:
                 source = self.card(decision.source)
                 prompt = f"{source.name}: {texts.describe_effect(decision.effect, decision.maximum)}"
                 confirm, aimed = "Confirm", True
+                in_tray = decision.effect.zone is Zone.GRAVEYARD
             case DecisionKind.BLOCK:
                 prompt = f"{self._describe_attack()} {self._block_consequence()}"
                 # a Defender blocks by being dragged onto the attacker, so the only button doesn't block
@@ -241,6 +263,7 @@ class MatchControls:
             decline,
             ordered=ordered,
             aimed=aimed,
+            in_tray=in_tray,
         )
 
     def _describe_waiting(self) -> str:

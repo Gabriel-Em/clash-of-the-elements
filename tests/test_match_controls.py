@@ -2,10 +2,12 @@ import pytest
 from table import BY_NAME, CARDS, ME, OPPONENT, Table, card, engaged, sick
 
 from clash.cards import Action, CardType, Effect, Side, State, Trigger, Zone
+from clash.client.board import ATTACKER, CLICKABLE, highlights
 from clash.client.hidden_notices import Notice
 from clash.client.match_controls import MatchControls
 from clash.client.match_moves import Area
 from clash.client.match_texts import describe_effect
+from clash.client.preferences import SafeguardAsking
 from clash.protocol import messages as m
 from clash.rules import Phase, view_for
 
@@ -730,6 +732,44 @@ def test_lydia_can_only_be_confirmed_with_two_creatures_when_there_are_as_many()
     assert table.names(ME, "hand") == ["Flux", "June"]
 
 
+def test_a_single_card_of_a_graveyard_is_selected_by_its_click_and_chosen_by_confirming():
+    player = Player(Table(mine={"hand": ["Ejzif"], "graveyard": ["Flux", "Zrul"]}))
+    table = player.table
+    table.play("Ejzif")
+    player.look()
+    assert player.buttons() == {"Confirm": False}
+
+    player.click(table.mine("Flux"))
+    assert (player.sent, player.controls.selected) == ([], [table.mine("Flux")])
+    assert player.buttons() == {"Confirm": True}
+    # a card is taken back by clicking it again, and another one replaces it
+    player.click(table.mine("Flux"))
+    assert (player.controls.selected, player.buttons()) == ([], {"Confirm": False})
+    player.click(table.mine("Flux"))
+    player.click(table.mine("Zrul", "graveyard"))
+    assert player.controls.selected == [table.mine("Zrul", "graveyard")]
+    player.press("Confirm")
+
+    assert player.sent == [m.Answer((table.mine("Zrul", "graveyard"),), 1)]
+
+
+def test_the_cards_chosen_so_far_are_counted_only_when_an_effect_asks_for_several():
+    player = Player(Table(mine={"hand": ["Lydia Von Stein"], "graveyard": ["Flux", "Volta"]}))
+    table = player.table
+    table.play("Lydia Von Stein")
+    player.look()
+    assert player.controls.progress == "0 / 2"
+
+    player.click(table.mine("Flux"))
+
+    assert player.controls.progress == "1 / 2"
+    single = Player(Table(mine={"hand": ["Baraq"]}, theirs={"battle": ["Zrul", "Volta"]}))
+    single.table.play("Baraq")
+    single.look()
+    assert single.controls.progress == ""
+    assert Player(Table()).controls.progress == ""
+
+
 @pytest.mark.parametrize(
     ("attack", "text"),
     [
@@ -1004,6 +1044,35 @@ def test_every_kind_of_choice_is_described(effect, count, text):
     assert describe_effect(effect, count) == text
 
 
+# what lights up while cards are chosen
+
+
+def test_a_card_in_a_graveyard_that_asks_is_not_lit_and_the_others_that_can_be_chosen_are():
+    table = Table(
+        Phase.ATTACK, {"battle": ["Eliondrox"]}, {"battle": [engaged("Rockoz")], "graveyard": ["Zrul", "Gulgurd"]}
+    )
+    table.match.attack_creature(ME, table.mine("Eliondrox"), table.theirs("Rockoz"))
+    player = Player(table, OPPONENT)
+    rockoz, zrul = table.theirs("Rockoz", "graveyard"), table.theirs("Zrul", "graveyard")
+
+    lit = highlights(player.controls)
+
+    assert rockoz not in lit
+    assert lit[zrul] == CLICKABLE
+    # Gulgurd costs too much
+    assert table.theirs("Gulgurd", "graveyard") not in lit
+
+
+def test_a_card_on_the_board_that_asks_is_lit_as_the_start_of_the_arrow():
+    table = Table(Phase.SUMMON, {"hand": ["Cataclysm"]}, {"mana": ["June"]})
+    table.play("Cataclysm")
+    player = Player(table)
+
+    lit = highlights(player.controls)
+
+    assert lit[player.controls.choice.source] == ATTACKER
+
+
 # broken safeguards taken to the hand without asking
 
 
@@ -1017,7 +1086,7 @@ def broken(safeguards, *numbers, attacker="Zrul"):
 def test_every_broken_safeguard_goes_to_the_hand_when_the_player_prefers_so(safeguard):
     table, player = broken([safeguard], 1)
 
-    player.controls.take_safeguards_by_itself(all_of_them=True, unless_playable=False)
+    player.controls.take_safeguards_by_itself(SafeguardAsking.NEVER)
 
     assert player.sent == [m.Answer((), 1)]
     player.deliver()
@@ -1028,7 +1097,7 @@ def test_every_broken_safeguard_goes_to_the_hand_when_the_player_prefers_so(safe
 def test_only_a_safeguard_that_could_be_played_is_asked_about_when_the_player_prefers_so(safeguard, asked):
     table, player = broken([safeguard], 1)
 
-    player.controls.take_safeguards_by_itself(all_of_them=False, unless_playable=True)
+    player.controls.take_safeguards_by_itself(SafeguardAsking.SAFEGUARD_ACTIVE)
 
     assert player.sent == ([] if asked else [m.Answer((), 1)])
     # asked, the player still has to answer; otherwise the answer is on its way
@@ -1039,7 +1108,7 @@ def test_only_a_safeguard_that_could_be_played_is_asked_about_when_the_player_pr
 def test_every_broken_safeguard_is_asked_about_by_default(safeguard):
     table, player = broken([safeguard], 1)
 
-    player.controls.take_safeguards_by_itself(all_of_them=False, unless_playable=False)
+    player.controls.take_safeguards_by_itself(SafeguardAsking.ALWAYS)
 
     assert player.sent == []
 
@@ -1049,7 +1118,7 @@ def test_safeguards_broken_together_are_taken_in_the_order_of_their_numbers_when
     first, third = table.safeguards(1, 3)
     assert player.controls.choice.ordered
 
-    player.controls.take_safeguards_by_itself(all_of_them=True, unless_playable=False)
+    player.controls.take_safeguards_by_itself(SafeguardAsking.NEVER)
 
     assert player.sent == [m.Answer((first, third), 1)]
 
@@ -1057,9 +1126,31 @@ def test_safeguards_broken_together_are_taken_in_the_order_of_their_numbers_when
 def test_order_is_still_asked_for_when_only_safeguard_active_is_asked_about():
     table, player = broken(["Flux", "June", "Baraq"], 3, 1, attacker="Rockoz")
 
-    player.controls.take_safeguards_by_itself(all_of_them=False, unless_playable=True)
+    player.controls.take_safeguards_by_itself(SafeguardAsking.SAFEGUARD_ACTIVE)
 
     assert player.sent == []
+
+
+@pytest.mark.parametrize("safeguard", ["Flux", "Decadence of Life"])
+def test_nothing_is_shown_as_chosen_while_the_answer_given_by_itself_is_on_its_way(safeguard):
+    table, player = broken([safeguard], 1)
+    assert player.controls.choice and player.controls.revealed_card
+
+    player.controls.take_safeguards_by_itself(SafeguardAsking.NEVER)
+
+    assert player.controls.choice is None
+    assert player.controls.revealed_card is None
+    assert player.controls.clickable == ()
+
+
+def test_a_refused_answer_given_by_itself_brings_the_choice_back():
+    table, player = broken(["Flux"], 1)
+    player.controls.take_safeguards_by_itself(SafeguardAsking.NEVER)
+
+    player.controls.refused()
+
+    assert player.controls.choice
+    assert not player.controls.waiting
 
 
 def test_a_safeguard_is_taken_only_once_and_not_for_the_other_player():
@@ -1067,7 +1158,7 @@ def test_a_safeguard_is_taken_only_once_and_not_for_the_other_player():
     attacker = Player(table, ME)
 
     for _ in range(3):
-        player.controls.take_safeguards_by_itself(all_of_them=True, unless_playable=False)
-        attacker.controls.take_safeguards_by_itself(all_of_them=True, unless_playable=False)
+        player.controls.take_safeguards_by_itself(SafeguardAsking.NEVER)
+        attacker.controls.take_safeguards_by_itself(SafeguardAsking.NEVER)
 
     assert (player.sent, attacker.sent) == ([m.Answer((), 1)], [])

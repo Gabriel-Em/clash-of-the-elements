@@ -19,7 +19,7 @@ from clash.client.match_moves import Area
 from clash.client import match_panels
 from clash.client.match_panels import AVATARS, MatchChat, Plate, avatars_for, mana_by_element
 from clash.client.painter import Painter
-from clash.client.preferences import Preferences
+from clash.client.preferences import Preferences, SafeguardAsking
 from clash.client.screens.match import MatchScreen
 from clash.client.style import Typeface
 from clash.protocol import messages as m
@@ -1416,40 +1416,67 @@ def test_phase_with_something_to_do_never_passes_by_itself():
     assert window.sent == []
 
 
-def test_toggle_turns_auto_advance_on_and_off_and_advances_at_once():
+def open_settings(window):
+    window.click("Settings")
+    assert window.shows("When a safeguard of yours is broken")
+
+
+def test_auto_advance_is_switched_in_the_settings_and_advances_at_once():
     window = MatchWindow(Table(Phase.MANA))
     assert window.sent == []
+    open_settings(window)
 
-    window.click("Auto-advance: off")
+    window.click("Auto-advance")
 
     assert window.app.preferences.auto_advance
     assert window.sent == [m.NextPhase()]
-    window.click("Auto-advance: on")
+    window.click("Auto-advance")
     assert not window.app.preferences.auto_advance
 
 
-def test_only_the_icon_of_the_toggle_turns_auto_advance_on_and_off():
-    window = MatchWindow(Table(Phase.MANA, {"hand": ["Flux"]}))
-    icon = window.button("Auto-advance: off").rect
+def test_settings_close_with_the_button_and_with_escape():
+    window = MatchWindow(Table(Phase.MANA))
 
-    window.click_at((layout.AUTO_ADVANCE.right - 40, layout.AUTO_ADVANCE.centery))
-    assert not window.app.preferences.auto_advance
-    window.click_at(icon.center)
+    open_settings(window)
+    window.click("Close")
+    assert not window.shows("When a safeguard of yours is broken")
+    open_settings(window)
+    window.press(pygame.K_ESCAPE)
 
-    assert window.app.preferences.auto_advance
-    assert layout.AUTO_ADVANCE.contains(icon) and icon.width == icon.height < layout.AUTO_ADVANCE.width // 4
+    assert not window.shows("When a safeguard of yours is broken")
+    open_settings(window)
 
 
-def test_broken_safeguard_goes_to_the_hand_without_asking_once_the_toggle_is_on():
+def test_nothing_of_the_match_takes_a_click_while_the_settings_are_open():
+    table = Table(Phase.MANA, {"hand": ["Flux"]})
+    window = MatchWindow(table)
+    open_settings(window)
+
+    window.click_at(window.button("Skip mana").rect.center)
+
+    assert window.sent == []
+
+
+def test_broken_safeguards_are_asked_about_every_time_by_default():
+    table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"safeguards": ["Flux"]})
+    table.attack_safeguards("Zrul", 1)
+    window = MatchWindow(table, OPPONENT)
+
+    assert window.app.preferences.safeguard_asking is SafeguardAsking.ALWAYS
+    assert window.sent == []
+
+
+def test_broken_safeguard_goes_to_the_hand_without_asking_once_the_player_never_wants_to_be_asked():
     table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"safeguards": ["Decadence of Life"]})
     table.attack_safeguards("Zrul", 1)
     window = MatchWindow(table, OPPONENT)
     assert window.shows("Decadence of Life")
     assert window.sent == []
+    open_settings(window)
 
-    window.click("Safeguards to hand: off")
+    window.click("Never ask me")
 
-    assert window.app.preferences.safeguards_to_hand
+    assert window.app.preferences.safeguard_asking is SafeguardAsking.NEVER
     assert window.sent == [m.Answer((), 1)]
 
 
@@ -1457,28 +1484,57 @@ def test_asking_only_for_safeguard_active_says_first_that_the_opponent_can_tell(
     table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"safeguards": ["Flux"]})
     table.attack_safeguards("Zrul", 1)
     window = MatchWindow(table, OPPONENT)
+    open_settings(window)
 
-    window.click("Ask for Safeguard Active: off")
+    window.click("Ask only for Safeguard Active")
     assert window.app.dialog.text.startswith("Your opponent will be able to tell")
     window.answer("Cancel")
-    assert not window.app.preferences.ask_only_for_safeguard_active
+    assert window.app.preferences.safeguard_asking is SafeguardAsking.ALWAYS
     assert window.sent == []
-    window.click("Ask for Safeguard Active: off")
+    window.click("Ask only for Safeguard Active")
     window.answer("Turn it on")
 
-    assert window.app.preferences.ask_only_for_safeguard_active
+    assert window.app.preferences.safeguard_asking is SafeguardAsking.SAFEGUARD_ACTIVE
     # Flux could not be played, so it goes to the hand
     assert window.sent == [m.Answer((), 1)]
-    window.click("Ask for Safeguard Active: on")
-    assert not window.app.preferences.ask_only_for_safeguard_active
+    # the settings are still open behind the question
+    assert window.shows("When a safeguard of yours is broken")
 
 
-def test_toggle_that_can_not_be_saved_says_so_and_still_works(tmp_path, caplog):
+def test_the_warning_about_safeguard_active_can_be_dismissed_for_good():
+    window = MatchWindow(Table(Phase.MANA))
+    open_settings(window)
+    window.click("Ask only for Safeguard Active")
+    window.click_at(window.app.dialog.hide_box.rect.center)
+    window.answer("Turn it on")
+    assert Notice.SAFEGUARD_ACTIVE_TELLS in window.app.notices
+
+    window.click("Ask me every time")
+    window.click("Ask only for Safeguard Active")
+
+    assert window.app.dialog is None
+    assert window.app.preferences.safeguard_asking is SafeguardAsking.SAFEGUARD_ACTIVE
+
+
+def test_the_warning_is_not_shown_when_choosing_the_other_ways_of_being_asked():
+    window = MatchWindow(Table(Phase.MANA))
+    open_settings(window)
+
+    window.click("Never ask me")
+    assert window.app.dialog is None
+    window.click("Ask me every time")
+
+    assert window.app.dialog is None
+    assert window.app.preferences.safeguard_asking is SafeguardAsking.ALWAYS
+
+
+def test_setting_that_can_not_be_saved_says_so_and_still_works(tmp_path, caplog):
     window = MatchWindow(Table(Phase.MANA, {"hand": ["Flux"]}))
     window.app.preferences = Preferences(tmp_path / "no_such_folder" / "preferences.json")
     window.frames()
+    open_settings(window)
 
-    window.click("Auto-advance: on")
+    window.click("Auto-advance")
 
     assert window.app.dialog.text.startswith("Your choice could not be saved on this computer")
     assert not window.app.preferences.auto_advance
@@ -1523,9 +1579,10 @@ def test_advancing_waits_for_the_animations():
     assert window.sent == [m.NextPhase()]
 
 
-def test_end_turn_takes_no_click_at_first_when_the_phases_passed_by_themselves():
+def test_end_turn_takes_no_click_at_first_when_the_phases_passed_by_themselves_under_the_mouse():
     table = Table(Phase.MANA, {"mana": []})
     window = MatchWindow(table, auto_advance=True)
+    window.hover(layout.PASS_BUTTON.center)
     table.match.next_phase(ME)
     window.match_changed()
     table.match.next_phase(ME)
@@ -1571,6 +1628,19 @@ def test_ribbon_gives_the_reason_of_a_refusal_for_five_seconds():
     window.frames(20)
     assert not window.shows("can't be played")
     assert ribbon_texts(window) == []
+
+
+def test_ribbon_is_hardly_transparent_whatever_it_says(monkeypatch):
+    window = MatchWindow(Table(Phase.MANA, {"hand": ["Flux"]}))
+    window.screen._ribbon_look = lambda: ("The attack goes on.", False, False)
+    drawn = []
+    painter = Painter(Written())
+    nine_slice = painter.nine_slice
+    monkeypatch.setattr(painter, "nine_slice", lambda *a, **k: drawn.append((a[0], k.get("opacity", 1.0))) or nine_slice(*a, **k))
+
+    window.screen._draw_ribbon(painter)
+
+    assert drawn == [("banner_3slice", pytest.approx(0.95))]
 
 
 # the cursor
@@ -1704,6 +1774,81 @@ def test_graveyards_opened_for_a_choice_close_after_it():
     assert window.screen._graveyards is None
 
 
+def test_cards_of_a_graveyard_are_chosen_with_a_button_in_the_graveyard_that_counts_them():
+    table = Table(mine={"hand": ["Lydia Von Stein"], "graveyard": ["Flux", "June", "Volta"]})
+    table.play("Lydia Von Stein")
+    window = MatchWindow(table)
+    confirm = window.button("Confirm")
+    assert layout.TRAY.contains(confirm.rect)
+    assert not confirm.is_enabled
+    assert window.shows("Choose 2 creatures in your graveyard to return to your hand. (0 / 2)")
+
+    window.click_card(table.mine("Flux"))
+    assert window.shows("(1 / 2)")
+    assert not confirm.is_enabled
+    window.click_card(table.mine("June", "graveyard"))
+    assert window.shows("(2 / 2)")
+    assert window.sent == []
+    window.click("Confirm")
+
+    assert window.sent == [m.Answer((table.mine("Flux"), table.mine("June", "graveyard")), 1)]
+
+
+def ejzif_window():
+    table = Table(mine={"hand": ["Ejzif"], "graveyard": ["Flux", "Zrul"]})
+    table.play("Ejzif")
+    return table, MatchWindow(table)
+
+
+def test_cards_of_a_graveyard_show_the_pointing_cursor_and_not_the_one_for_aiming():
+    table, window = ejzif_window()
+
+    assert cursor_at(window, window.card_position(table.mine("Flux", "graveyard"))) == Cursor.POINT
+
+
+def test_no_arrow_runs_from_the_card_that_asks_while_the_cards_to_choose_are_in_a_graveyard():
+    table, window = ejzif_window()
+    screen = window.screen
+    assert screen._choice_arrow(screen.board, (500, 500)) is None
+
+    window.click("Close")
+
+    assert screen._choice_arrow(screen.board, (500, 500)) is None
+
+
+def test_an_arrow_runs_from_the_card_that_asks_while_the_cards_to_choose_are_on_the_board():
+    table = Table(mine={"hand": ["Baraq"]}, theirs={"battle": ["Zrul", "Volta"]})
+    table.play("Baraq")
+    window = MatchWindow(table)
+
+    assert window.screen._choice_arrow(window.screen.board, (500, 500)) is not None
+
+
+def test_graveyards_that_were_closed_and_opened_again_close_when_the_choice_is_confirmed():
+    table, window = ejzif_window()
+    window.click("Close")
+    window.click_at(OWN_ZONES[Zone.GRAVEYARD].center)
+    assert window.screen._graveyards
+
+    window.click_card(table.mine("Flux", "graveyard"))
+    window.click("Confirm")
+    table.choose(table.mine("Flux", "graveyard"))
+    window.match_changed()
+
+    assert window.screen._graveyards is None
+
+
+def test_the_button_for_the_chosen_cards_moves_to_the_right_column_while_the_graveyards_are_closed():
+    table = Table(mine={"hand": ["Ejzif"], "graveyard": ["Flux"]})
+    table.play("Ejzif")
+    window = MatchWindow(table)
+    assert layout.TRAY.contains(window.button("Confirm").rect)
+
+    window.click("Close")
+
+    assert not layout.TRAY.colliderect(window.button("Confirm").rect)
+
+
 def test_effects_of_creatures_that_come_back_are_chosen_one_after_the_other():
     table = Table(
         mine={
@@ -1724,6 +1869,10 @@ def test_effects_of_creatures_that_come_back_are_chosen_one_after_the_other():
         assert window.shows(prompt)
         assert bool(window.screen._graveyards) == (zone == "graveyard")
         window.click_card(table.mine(name, zone))
+        if zone == "graveyard":
+            # what lies in a graveyard is looked through first, so the click only selects it
+            assert window.sent == []
+            window.click("Confirm")
         assert window.sent.pop() == m.Answer((table.mine(name, zone),), number)
         table.choose(table.mine(name, zone))
         window.match_changed()
@@ -1786,6 +1935,19 @@ def test_double_click_on_to_attack_does_not_end_the_turn():
         window.frames(1)
     window.click_at(position)
     assert window.sent == [m.NextPhase(), m.EndTurn()]
+
+
+def test_end_turn_works_at_once_when_the_phase_came_with_a_play_and_the_mouse_is_not_on_the_button():
+    table = Table(Phase.SUMMON, {"hand": ["Zrul"]})
+    window = MatchWindow(table)
+    window.hover(window.card_position(table.match.zones[ME][Zone.HAND][0].uid))
+    table.match.next_phase(ME)
+    window.match_changed()
+    position = window.button("End turn").rect.center
+
+    window.click_at(position)
+
+    assert window.sent == [m.EndTurn()]
 
 
 def test_end_turn_works_at_once_when_the_phase_did_not_just_change():

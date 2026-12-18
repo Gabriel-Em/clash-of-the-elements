@@ -2,19 +2,30 @@
 
 import json
 import logging
+from enum import StrEnum
 from pathlib import Path
 
 # in the current folder
 PREFERENCES_FILE = Path("preferences.json")
 
+
+
+class SafeguardAsking(StrEnum):
+    """When the player is asked what to do with a broken safeguard of theirs."""
+
+    # every one is asked about: to the hand, or played for free where it can be
+    ALWAYS = "always"
+    # only one that could be played for free is asked about, which the opponent can tell; the others go to the hand
+    SAFEGUARD_ACTIVE = "safeguard_active"
+    # every one goes to the hand, also one that could be played for free
+    NEVER = "never"
+
+
 # the name of each preference in the file, with its default
 DEFAULTS = {
     # a phase with nothing to do passes by itself
     "auto_advance": True,
-    # every broken safeguard goes to the hand without asking, also one that could be played for free
-    "safeguards_to_hand": False,
-    # a broken safeguard is only asked about when it could be played for free, which the opponent can tell
-    "ask_only_for_safeguard_active": False,
+    "safeguard_asking": SafeguardAsking.ALWAYS,
 }
 
 logger = logging.getLogger(__name__)
@@ -25,24 +36,20 @@ class Preferences:
 
     def __init__(self, path: Path | None):
         self._path = path
-        self.auto_advance = DEFAULTS["auto_advance"]
-        self.safeguards_to_hand = DEFAULTS["safeguards_to_hand"]
-        self.ask_only_for_safeguard_active = DEFAULTS["ask_only_for_safeguard_active"]
+        self.auto_advance: bool = DEFAULTS["auto_advance"]
+        self.safeguard_asking: SafeguardAsking = DEFAULTS["safeguard_asking"]
         if path:
             self._load()
 
     def set_auto_advance(self, on: bool) -> None:
         self._set("auto_advance", on)
 
-    def set_safeguards_to_hand(self, on: bool) -> None:
-        self._set("safeguards_to_hand", on)
+    def set_safeguard_asking(self, asking: SafeguardAsking) -> None:
+        self._set("safeguard_asking", asking)
 
-    def set_ask_only_for_safeguard_active(self, on: bool) -> None:
-        self._set("ask_only_for_safeguard_active", on)
-
-    def _set(self, name: str, on: bool) -> None:
+    def _set(self, name: str, value: bool | SafeguardAsking) -> None:
         """It holds even if it can't be saved, and then the error is raised."""
-        setattr(self, name, on)
+        setattr(self, name, value)
         if self._path:
             values = {name: getattr(self, name) for name in DEFAULTS}
             self._path.write_text(json.dumps(values), encoding="utf-8")
@@ -55,8 +62,11 @@ class Preferences:
             # a newer client may have preferences that this one doesn't, and an older file fewer
             found = {name: values[name] for name in DEFAULTS if name in values}
             for name, value in found.items():
-                if not isinstance(value, bool):
-                    raise TypeError(f"{name} is true or false, not {value!r}")
+                if isinstance(DEFAULTS[name], bool):
+                    if not isinstance(value, bool):
+                        raise TypeError(f"{name} is true or false, not {value!r}")
+                else:
+                    found[name] = SafeguardAsking(value)
         except FileNotFoundError:
             return
         except (OSError, ValueError, TypeError) as error:

@@ -5,15 +5,18 @@ they look like is drawn here.
 """
 
 import functools
+from collections.abc import Callable
 from enum import StrEnum
 
 import pygame
 from pygame_gui.elements import UIButton
 
+from clash.client import match_texts as texts
 from clash.client import style
 from clash.client.painter import Painter
+from clash.client.preferences import Preferences, SafeguardAsking
 from clash.client.style import Typeface
-from clash.client.widgets import CheckBox, Dialog, TextField
+from clash.client.widgets import CheckBox, Dialog, SettingsPanel, TextField
 
 # the size that the theme gives text fields, with the font and padding that pygame_gui finds the caret with
 FIELD_FONT, FIELD_PADDING = 19, 10
@@ -76,20 +79,6 @@ def _label_drop(pixels: int) -> float:
         return (ink.top + ink.bottom) / 2
 
     return (middle("H") + middle("x")) / 2 - font.size("H")[1] / 2
-
-
-def draw_toggle(painter: Painter, button: UIButton, area: pygame.Rect, icon: str, on: bool) -> None:
-    """The button is the icon; its text lies beside it in the area, and only the icon lights up."""
-    if not button.visible:
-        return
-    painter.nine_slice("tooltip_9slice", area, 14, opacity=0.7)
-    rect = pygame.Rect(button.rect)
-    glow = (0.7 if on else 0.0) + (0.3 if button.hovered else 0.0)
-    if glow:
-        painter.halo(rect.center, rect.size, style.CYAN, 12, strength=glow)
-    painter.image(f"ui/icon_button{'_hover' if on else ''}.png", rect)
-    painter.image(f"icons/{icon}.png", rect.inflate(-14, -14), color=style.CYAN if on else style.FAINT_TEXT)
-    painter.text(button.text, (rect.right + 12, area.centery), style.SMALL, style.TEXT)
 
 
 def draw_icon_button(painter: Painter, button: UIButton, icon: str) -> None:
@@ -163,6 +152,45 @@ def draw_dialog(painter: Painter, dialog: Dialog) -> None:
         draw_check_box(painter, dialog.hide_box)
     for index, button in enumerate(dialog.buttons):
         draw_button(painter, button, Kind.PRIMARY if index == 0 else Kind.SECONDARY)
+
+
+def draw_settings(painter: Painter, panel: SettingsPanel, preferences: Preferences) -> None:
+    painter.shade(0.62)
+    rect = pygame.Rect(panel.rect)
+    painter.panel(rect, opacity=1.0)
+    painter.text(texts.SETTINGS_TITLE, (rect.left + 30, rect.top + 40), style.HEADING, style.GOLD, Typeface.DISPLAY)
+
+    def row(button: UIButton, title: str, text: str, drawn: Callable[[pygame.Rect, bool], None], on: bool) -> None:
+        area = pygame.Rect(button.rect)
+        painter.nine_slice("tooltip_9slice", area, 14, opacity=0.85 if on else 0.55)
+        if button.hovered:
+            painter.halo(area.center, area.size, style.CYAN, 10, strength=0.3)
+        mark = pygame.Rect(area.left + 20, area.centery - 15, 30, 30)
+        drawn(mark, button.hovered)
+        painter.text(title, (area.left + 72, area.top + 26), style.BODY, style.GOLD if on else style.TEXT, Typeface.DISPLAY)
+        words = pygame.Rect(area.left + 72, area.top + 46, area.width - 92, area.height - 54)
+        painter.paragraph(text, words, style.SMALL, style.SOFT_TEXT, smallest=14)
+
+    def box(mark: pygame.Rect, hovered: bool) -> None:
+        painter.nine_slice("input_9slice", mark, 8)
+        if preferences.auto_advance:
+            painter.fill(mark.inflate(-12, -12), style.CYAN)
+
+    row(panel.auto_advance, texts.AUTO_ADVANCE_TITLE, texts.AUTO_ADVANCE_TEXT, box, preferences.auto_advance)
+    heading = panel.asking[SafeguardAsking.ALWAYS].rect
+    painter.text(texts.SAFEGUARDS_TITLE, (rect.left + 30, heading.top - 24), style.BODY, style.TEXT, Typeface.DISPLAY)
+    for asking, button in panel.asking.items():
+        chosen = preferences.safeguard_asking is asking
+        title, text = texts.SAFEGUARD_ASKING[asking]
+
+        def radio(mark: pygame.Rect, hovered: bool, chosen: bool = chosen) -> None:
+            painter.image(f"ui/icon_button{'_hover' if chosen else ''}.png", mark)
+            if chosen:
+                painter.halo(mark.center, mark.size, style.CYAN, 8, strength=0.7)
+                painter.image("icons/icon_confirm.png", mark.inflate(-10, -10), color=style.CYAN)
+
+        row(button, title, text, radio, chosen)
+    draw_button(painter, panel.close_button, Kind.PRIMARY)
 
 
 def draw_check_box(painter: Painter, box: CheckBox) -> None:

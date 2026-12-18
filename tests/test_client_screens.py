@@ -495,7 +495,16 @@ def test_clock_shows_whose_time_runs(match):
     assert match.app.screen.clock_text == "Their time 0:09"
 
 
-def test_countdown_never_goes_below_zero():
+def test_a_clock_of_more_than_a_day_is_not_shown(match):
+    match.receive(m.ClockChanged(ME, 65_000, 0, True))
+    assert match.app.screen.clock_text
+
+    match.receive(m.ClockChanged(ME, 10_000_000_000, 0, True))
+
+    assert match.app.screen.clock_text == ""
+
+
+
     assert str(Countdown(180)) == "3:00"
     assert str(Countdown(61)) == "1:01"
     assert str(Countdown(-5)) == "0:00"

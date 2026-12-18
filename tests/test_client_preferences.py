@@ -5,7 +5,7 @@ import logging
 
 import pytest
 
-from clash.client.preferences import Preferences
+from clash.client.preferences import Preferences, SafeguardAsking
 
 
 def test_auto_advance_is_on_by_default(tmp_path):
@@ -39,8 +39,9 @@ def test_preference_without_a_file_lasts_while_the_client_runs():
         '{"auto_advance": 1}',
         '{"auto_advance": "no"}',
         '{"auto_advance": null}',
-        '{"safeguards_to_hand": "yes"}',
-        '{"ask_only_for_safeguard_active": 0}',
+        '{"safeguard_asking": "sometimes"}',
+        '{"safeguard_asking": true}',
+        '{"safeguard_asking": []}',
         "\udcff",
     ],
 )
@@ -74,18 +75,21 @@ def test_preference_that_cant_be_saved_still_holds_and_the_error_is_raised(tmp_p
 
 def test_safeguards_are_asked_about_one_by_one_by_default(tmp_path):
     for preferences in (Preferences(tmp_path / "preferences.json"), Preferences(None)):
-        assert not preferences.safeguards_to_hand
-        assert not preferences.ask_only_for_safeguard_active
+        assert preferences.safeguard_asking is SafeguardAsking.ALWAYS
 
 
-def test_each_preference_lasts_and_leaves_the_others_as_they_are(tmp_path):
+@pytest.mark.parametrize("asking", list(SafeguardAsking))
+def test_the_way_of_being_asked_lasts_and_the_other_preferences_stay(tmp_path, asking):
     path = tmp_path / "preferences.json"
     preferences = Preferences(path)
 
     preferences.set_auto_advance(False)
-    preferences.set_safeguards_to_hand(True)
-    preferences.set_ask_only_for_safeguard_active(True)
-    preferences.set_safeguards_to_hand(False)
+    preferences.set_safeguard_asking(asking)
 
     again = Preferences(path)
-    assert (again.auto_advance, again.safeguards_to_hand, again.ask_only_for_safeguard_active) == (False, False, True)
+    assert (again.auto_advance, again.safeguard_asking) == (False, asking)
+    assert json.loads(path.read_text(encoding="utf-8"))["safeguard_asking"] == asking.value
+
+
+def test_names_in_the_file_are_the_ones_of_the_ways_of_being_asked():
+    assert [asking.value for asking in SafeguardAsking] == ["always", "safeguard_active", "never"]

@@ -22,6 +22,8 @@ class Notice(StrEnum):
     ATTACK_FROM_MANA = "attack_from_mana"
     # an attack during the summon phase while cards could still be played
     ATTACK_FROM_SUMMON = "attack_from_summon"
+    # asking only for Safeguard Active, which lets the opponent tell that the player has one
+    SAFEGUARD_ACTIVE_TELLS = "safeguard_active_tells"
 
 
 class HiddenNotices:

@@ -40,6 +40,7 @@ from clash.rules import (
     CardMoved,
     CardsEngaged,
     CardsReadied,
+    EffectTargeted,
     EngagedByEffect,
     Event,
     ManaOnDestroyGranted,
@@ -53,6 +54,10 @@ from clash.rules import (
 MAX_WAITING_TIME = 6.0
 # of a banner, the least width, and the room between its title and each of its ends, which are ornaments
 BANNER_WIDTH, BANNER_MARGIN = 900, 110
+# the largest letters of a title, small enough to leave the gems of the banner room
+BANNER_TITLE = 46
+# the trail at the tip of an arrow, and how far its brightest point lies ahead of its middle, in widths
+TRAIL_SIZE, TRAIL_HEAD = (170, 86), 0.256
 # for a card that the player let go of to go back where it lies; only shown to that player, so kept short
 RETURN_TIME = 0.3
 
@@ -220,7 +225,7 @@ def _draw_between(painter: Painter, start: _Pose, end: _Pose, progress: float) -
 
 
 class Arrow(Step):
-    """An attack or a block."""
+    """An attack, a block, or an effect that acts on chosen cards."""
 
     def __init__(self, after: MatchView, text: str | None, source: int, targets: Sequence[int], own_attack: bool):
         super().__init__(after, ATTACK_TIME, text)
@@ -229,21 +234,28 @@ class Arrow(Step):
     def start(self, before: Board, after: Board) -> None:
         super().start(before, after)
         cards = {placed.view.uid: placed for placed in before.cards}
-        self._source_card = cards[self._source]
-        self._target_cards = [cards[uid] for uid in self._targets]
+        # a card in a graveyard lies under the one on top, where the arrow points
+        piles = {
+            card.uid: side.graveyard[-1].uid for side in (before.view.own, before.view.opponent) for card in side.graveyard
+        }
+        self._source_card = cards[piles.get(self._source, self._source)]
+        self._target_cards = [cards[piles.get(uid, uid)] for uid in self._targets]
 
     def draw(self, painter: Painter, progress: float, draw_board: DrawBoard) -> None:
-        draw_board(self._before, InPlace())
-        start = self._source_card.rect.center
-        _draw_highlight(painter, self._source_card, ATTACKER)
-        length = min(1.0, progress * 2.5)
-        for target in self._target_cards:
-            if length == 1.0:
-                _draw_highlight(painter, target, ATTACKED)
-            draw_arrow(painter, start, target.rect.center, length)
-        if not self._target_cards:
-            # directly at a player
-            draw_arrow(painter, start, layout.hand_of(not self._own_attack).center, length)
+        def arrows() -> None:
+            start = self._source_card.rect.center
+            _draw_highlight(painter, self._source_card, ATTACKER)
+            length = min(1.0, progress * 2.5)
+            for target in self._target_cards:
+                if length == 1.0:
+                    _draw_highlight(painter, target, ATTACKED)
+                draw_arrow(painter, start, target.rect.center, length)
+            if not self._target_cards:
+                # directly at a player
+                draw_arrow(painter, start, layout.hand_of(not self._own_attack).center, length)
+
+        # under the ribbon, which says what happens, so that the arrow doesn't run through its text
+        draw_board(self._before, InPlace(over_cards=arrows))
 
 
 def _draw_highlight(painter: Painter, placed: PlacedCard, highlight: Highlight) -> None:
@@ -269,7 +281,9 @@ def draw_arrow(painter: Painter, start: Sequence[float], end: Sequence[float], l
         painter.light("glow", middle, (step.length() * 3.4, 54), angle, strength, ATTACKER.color)
         painter.light("glow", middle, (step.length() * 2.6, 18), angle, 1.0, "#ffe0c0")
     step = shown[-1] - shown[-2]
-    painter.light("trail", shown[-1], (170, 86), math.degrees(math.atan2(step.y, step.x)), 1.0, "#ff8a5c")
+    # the head of the trail's image is a quarter of its width ahead of the image's middle
+    head = shown[-1] - step.normalize() * (TRAIL_SIZE[0] * TRAIL_HEAD)
+    painter.light("trail", head, TRAIL_SIZE, math.degrees(math.atan2(step.y, step.x)), 1.0, "#ff8a5c")
 
 
 class Battle(Step):
@@ -341,7 +355,7 @@ class Banner(Step):
 def banner_layout(title: str) -> tuple[int, int]:
     """How wide a banner is and how large its title, so that the whole title fits inside its ends and the banner stays
     on the board: as wide as the title needs, at least as wide as for a short one, and only then smaller letters."""
-    size = style.HUGE
+    size = BANNER_TITLE
     while size > style.HEADING and _title_width(title, size) + 2 * BANNER_MARGIN > layout.BOARD_WIDTH:
         size -= 1
     return max(BANNER_WIDTH, min(layout.BOARD_WIDTH, _title_width(title, size) + 2 * BANNER_MARGIN)), size
@@ -404,6 +418,8 @@ def _step_for(group: Sequence[Event], before: MatchView, after: MatchView, text:
             return Arrow(after, text, attacker, () if target is AttackTarget.PLAYER else uids, own_turn)
         case Blocked(attacker=attacker, blocker=blocker):
             return Arrow(after, text, blocker, (attacker,), own_turn)
+        case EffectTargeted(source=source, uids=uids):
+            return Arrow(after, text, source, uids, own_turn) if uids else Step(after)
         case BattleFought() as event:
             return Battle(after, event, f"{event.attacker_power} against {event.defender_power} power.")
         case ManaOnDestroyGranted(uids=uids):

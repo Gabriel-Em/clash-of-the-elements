@@ -1,6 +1,9 @@
 import math
 import time
 
+# in seconds; a match that lasts for longer has no time limit, such as one played to try cards out
+NO_LIMIT = 24 * 3600
+
 
 class Countdown:
     def __init__(self, seconds: float, starts_in: float = 0.0, running: bool = True):
