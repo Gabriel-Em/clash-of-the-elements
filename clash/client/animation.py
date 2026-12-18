@@ -231,6 +231,11 @@ class Arrow(Step):
         super().__init__(after, ATTACK_TIME, text)
         self._source, self._targets, self._own_attack = source, targets, own_attack
 
+    @property
+    def at_player(self) -> bool:
+        """Whether it is an attack on a player, at their portrait."""
+        return not self._targets
+
     def start(self, before: Board, after: Board) -> None:
         super().start(before, after)
         cards = {placed.view.uid: placed for placed in before.cards}
@@ -252,7 +257,7 @@ class Arrow(Step):
                 draw_arrow(painter, start, target.rect.center, length)
             if not self._target_cards:
                 # directly at a player
-                draw_arrow(painter, start, layout.hand_of(not self._own_attack).center, length)
+                draw_arrow(painter, start, layout.portrait(not self._own_attack).center, length)
 
         # under the ribbon, which says what happens, so that the arrow doesn't run through its text
         draw_board(self._before, InPlace(over_cards=arrows))
@@ -493,6 +498,11 @@ class Stage:
     @property
     def is_busy(self) -> bool:
         return bool(self._steps)
+
+    @property
+    def current(self) -> Step | None:
+        """The step that is shown now."""
+        return self._steps[0] if self._steps else None
 
     @property
     def final_view(self) -> MatchView:

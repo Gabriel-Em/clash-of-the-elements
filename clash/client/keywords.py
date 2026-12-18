@@ -1,5 +1,6 @@
 """The keywords of a card, each with its icon and the one definition that is shown for it."""
 
+from collections.abc import Collection
 from dataclasses import dataclass
 
 from clash.cards import Ability, Action, Card, Effect, Zone
@@ -38,8 +39,10 @@ REVIVE = Keyword(
 )
 
 
-def keywords_of(card: Card) -> list[Keyword]:
-    found = [keyword for ability, keyword in BY_ABILITY.items() if ability in card.abilities]
+def keywords_of(card: Card, abilities: Collection[Ability] | None = None) -> list[Keyword]:
+    """Those of the abilities that it has now, which can be more or fewer than are printed; by default the printed ones."""
+    has = card.abilities if abilities is None else abilities
+    found = [keyword for ability, keyword in BY_ABILITY.items() if ability in has]
     if card.bloodthirst:
         found.append(
             Keyword(
@@ -59,6 +62,28 @@ def keywords_of(card: Card) -> list[Keyword]:
     if any(_revives(effect) for effect in card.effects):
         found.append(REVIVE)
     return found
+
+
+@dataclass(frozen=True)
+class Shown:
+    """A keyword as a creature has it now."""
+
+    keyword: Keyword
+    # given by an aura, and not printed on the card
+    granted: bool = False
+    # printed or granted, but of no use now: Defender while the creature can't block, or what an aura took away
+    cancelled: bool = False
+
+
+def keywords_now(card: Card, abilities: Collection[Ability] | None = None, cannot_block: bool = False) -> list[Shown]:
+    """The keywords of a creature as auras have left them. Without abilities, those that are printed."""
+    printed = keywords_of(card)
+    now = keywords_of(card, abilities)
+    names = {keyword.name for keyword in printed}
+    defender = BY_ABILITY[Ability.DEFENDER].name
+    shown = [Shown(keyword, keyword.name not in names, cannot_block and keyword.name == defender) for keyword in now]
+    current = {keyword.name for keyword in now}
+    return shown + [Shown(keyword, cancelled=True) for keyword in printed if keyword.name not in current]
 
 
 def _revives(effect: Effect) -> bool:

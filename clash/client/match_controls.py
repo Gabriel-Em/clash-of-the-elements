@@ -12,7 +12,7 @@ from clash.client import match_texts as texts
 from clash.client.match_moves import Confirm, MatchMoves
 from clash.client.preferences import SafeguardAsking
 from clash.protocol import messages as m
-from clash.rules import AttackTarget, DecisionKind, MatchView, Phase
+from clash.rules import AttackTarget, CardState, DecisionKind, MatchView, Phase
 
 
 @dataclass(frozen=True)
@@ -62,6 +62,8 @@ class MatchControls:
         self.moves = MatchMoves(self, confirm)
         # while the opponent is disconnected
         self.paused = False
+        # what was sent last
+        self.last_request: m.Request | None = None
         # while animations are running
         self.busy = False
         self.set_view(view)
@@ -114,6 +116,15 @@ class MatchControls:
     def card(self, uid: int) -> Card:
         return self._cards[self._visible[uid].card]
 
+    def name_of(self, uid: int) -> str | None:
+        """The name of a card that this player can tell, which a hidden one doesn't have."""
+        visible = self._visible.get(uid)
+        return self._cards[visible.card].name if visible and visible.card else None
+
+    def state(self, uid: int) -> CardState | None:
+        """What a card of the hand or of either battle zone is now: its power, abilities and bonuses."""
+        return next((state for state in self.view.states if state.uid == uid), None)
+
     def cost(self, uid: int) -> int:
         """What the card costs now."""
         return next(state.cost for state in self.view.states if state.uid == uid)
@@ -126,6 +137,11 @@ class MatchControls:
         """The broken safeguard that this player is looking at."""
         decision = self.view.decision
         return decision.revealed_card if decision and self.choice and not self.busy else None
+
+    @property
+    def revealed(self) -> Card | None:
+        """The card of the broken safeguard that this player is looking at."""
+        return None if self.revealed_card is None else self._cards[self.revealed_card]
 
     @property
     def clickable(self) -> Sequence[int]:
@@ -209,6 +225,7 @@ class MatchControls:
 
     def send(self, request: m.Request) -> None:
         self.waiting = True
+        self.last_request = request
         self._send_request(request)
 
     # choices that the player starts
@@ -250,7 +267,9 @@ class MatchControls:
                 number = self._visible[decision.source].safeguard_number
                 prompt = f"Your safeguard {number} was {self._cards[decision.revealed_card].name}."
                 if decision.options:
-                    prompt += " You can play it for free."
+                    prompt += " You can play it for free: drag it to the battle zone, or to your hand."
+                else:
+                    prompt += " Drag it to your hand."
                 confirm, decline = "Play it for free", "Take it to your hand"
         return Choice(
             prompt,
@@ -291,7 +310,7 @@ class MatchControls:
         attacker = self.card(decision.source).name
         match decision.attack_target:
             case AttackTarget.PLAYER:
-                guarded, lost = "your hand", "lose the match"
+                guarded, lost = "your portrait", "lose the match"
             case AttackTarget.CREATURE:
                 attacked = self.card(decision.attacked[0]).name
                 guarded, lost = attacked, f"let {attacked} fight {attacker}"

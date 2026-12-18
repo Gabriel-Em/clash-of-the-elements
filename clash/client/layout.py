@@ -85,14 +85,66 @@ FAN_DROP = 14
 # a held card leans as if it pointed away from this spot far below the middle of the hand, and never further than this
 TILT_PIVOT = (OWN_ZONES[Zone.HAND].centerx, SCREEN.bottom + 700)
 MAX_TILT = 30.0
-# around an attacked card, of the guard on it
-GUARD_MARGIN = 6
 
 ELEMENT_ORDER = {element: index for index, element in enumerate(Element)}
 
 
 def card_size(width: int) -> tuple[int, int]:
     return width, round(width * ASPECT)
+
+
+# a broken safeguard that its owner looks at, large and on the left of the middle of the board
+REVEALED_WIDTH = 250
+REVEALED = pygame.Rect((0, 0), card_size(REVEALED_WIDTH))
+REVEALED.center = (620, RIBBON.centery)
+# where the ribbon writes meanwhile: to the right of that card
+RIBBON_TEXT_BESIDE = pygame.Rect(REVEALED.right + 20, RIBBON_TEXT.top, RIBBON_TEXT.right - REVEALED.right - 20, RIBBON_TEXT.height)
+
+
+class Round(pygame.Rect):
+    """The square around a circle, whose points are only those of the circle."""
+
+    @property
+    def radius(self) -> float:
+        return self.width / 2
+
+    def collidepoint(self, *point) -> bool:
+        x, y = point[0] if len(point) == 1 else point
+        return (x - self.centerx) ** 2 + (y - self.centery) ** 2 <= self.radius**2
+
+
+def round_at(center: tuple[int, int], diameter: int) -> Round:
+    rect = Round(0, 0, diameter, diameter)
+    rect.center = center
+    return rect
+
+
+# the player's portrait in its round frame, as large as it comes to meet a direct attack. At rest it lies in the row of the
+# back row of its side where the safeguards would be, which a player with none left no longer has, clear of the cards
+# of the battle zone
+PORTRAIT_SIZE = 220
+OPPONENT_PORTRAIT = round_at((OPPONENT_HAND.centerx, 120), PORTRAIT_SIZE)
+# in the middle of what lies under the battle zone: the back row of the player and the hand, with no safeguards and a hand that
+# has slid away
+OWN_PORTRAIT = round_at(
+    (OWN_ZONES[Zone.HAND].centerx, (OWN_ZONES[Zone.BATTLE].bottom + SCREEN.bottom) // 2), PORTRAIT_SIZE
+)
+# how far the cards of the hand slide away while the portrait comes: the own ones down, the opponent's ones up
+HAND_SLIDE = 250
+OPPONENT_HAND_SLIDE = 130
+
+
+# how far a guard reaches around what it guards: a rectangle around a card, a circle around the portrait
+GUARD_MARGIN = 6
+# where a Defender is dragged to block an attack on the player
+OWN_GUARD = round_at(OWN_PORTRAIT.center, PORTRAIT_SIZE + 2 * GUARD_MARGIN)
+
+
+def portrait(own: bool, progress: float = 1.0) -> Round:
+    """Where the portrait is while it slides in from the edge of the screen: out of view at 0, at rest at 1."""
+    rest = OWN_PORTRAIT if own else OPPONENT_PORTRAIT
+    hidden = SCREEN.bottom - rest.top if own else -rest.bottom
+    return round_at((rest.centerx, rest.centery + round(hidden * (1 - progress))), PORTRAIT_SIZE)
 
 
 @dataclass(frozen=True, eq=False)
@@ -224,17 +276,10 @@ def place_hand(views: Sequence[CardView]) -> list[PlacedCard]:
 
 def guards_on(attacked: Sequence[pygame.Rect]) -> list[pygame.Rect]:
     """Where a Defender is dragged to block: on each attacked card, a little larger than it, or for an attack on the
-    player, on their hand, as large as a battle card."""
+    player, on their portrait."""
     if attacked:
         return [rect.inflate(2 * GUARD_MARGIN, 2 * GUARD_MARGIN) for rect in attacked]
-    guard = pygame.Rect((0, 0), card_size(BATTLE_WIDTH))
-    guard.center = OWN_ZONES[Zone.HAND].center
-    return [guard]
-
-
-def hand_of(own: bool) -> pygame.Rect:
-    """Where a player's hand is, which a direct attack on them aims at."""
-    return OWN_ZONES[Zone.HAND] if own else OPPONENT_HAND
+    return [OWN_GUARD]
 
 
 def held_tilt(point: tuple[float, float]) -> float:

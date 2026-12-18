@@ -493,3 +493,28 @@ def test_window_draws_a_texture_from_the_edge_it_is_given_whether_its_width_is_o
         display.close()
 
     assert texture.drawn == [pygame.Rect(300, 200, width, 23)]
+
+
+# the discs around a portrait
+
+
+def test_disc_images_are_a_disc_a_ring_and_a_glow_around_it():
+    radius, soft = 100, 20
+    middle = radius + soft
+
+    def alpha(image, dx, dy):
+        return image.get_at((middle + dx, middle + dy)).a
+
+    fill = painter_module._disc_image(radius, soft, "fill")
+    ring = painter_module._disc_image(radius, soft, "ring")
+    glow = painter_module._disc_image(radius, soft, "glow")
+
+    assert fill.get_size() == ring.get_size() == glow.get_size() == (2 * (radius + soft),) * 2
+    assert alpha(fill, 0, 0) == 255 and alpha(fill, radius - 3, 0) == 255 and alpha(fill, radius + 3, 0) == 0
+    assert alpha(fill, 0, -radius + 3) == 255 and alpha(fill, 0, radius + 3) == 0
+    # the corner of the square around it is empty
+    assert alpha(fill, radius - 5, radius - 5) == 0
+    assert alpha(ring, radius - 1, 0) > 0 and alpha(ring, radius // 2, 0) == 0
+    # the glow leaves the inside dark and lights what is just outside the edge
+    assert alpha(glow, 0, 0) == 0 and alpha(glow, radius // 2, 0) == 0
+    assert alpha(glow, radius + 4, 0) > 20 and alpha(glow, 0, -radius - 4) > 20

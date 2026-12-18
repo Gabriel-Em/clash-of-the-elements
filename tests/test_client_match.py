@@ -6,9 +6,9 @@ from table import ANY_DECK, BY_NAME, CARDS, ME, OPPONENT, Table, engaged, sick
 from window import NoScreen, Window
 
 from clash.cards import Element, Zone
-from clash.client import layout, style
+from clash.client import board, layout, style
 from clash.client.animation import Glide, Return
-from clash.client.board import ATTACKER, CLICKABLE, GRANTED, SELECTED, Board, dims, glowing_zones, highlights, zone_lights
+from clash.client.board import ATTACKER, CLICKABLE, DEFENDED, GRANTED, SELECTED, Board, dims, glowing_zones, highlights, zone_lights
 from clash.client.card_faces import Face
 from clash.client.cursors import Cursor
 from clash.client.layout import OPPONENT_PLATE, OPPONENT_ZONES, OWN_PLATE, OWN_ZONES, SCREEN, spread
@@ -20,10 +20,15 @@ from clash.client import match_panels
 from clash.client.match_panels import AVATARS, MatchChat, Plate, avatars_for, mana_by_element
 from clash.client.painter import Painter
 from clash.client.preferences import Preferences, SafeguardAsking
-from clash.client.screens.match import MatchScreen
+from clash.client.match_panels import AURA_ICON, Aura
+from clash.client.screens.match import MatchScreen, _describe_state
 from clash.client.style import Typeface
 from clash.protocol import messages as m
-from clash.rules import LookedAt, Phase, view_for
+from clash.rules import DecisionKind, LookedAt, Phase, view_for
+from clash.cards import Ability
+from clash.client import board as board_module
+from clash.rules import CardState
+from clash.rules.match import Modifier
 
 PROFILE = m.Profile("alice", "Alice", "alice@example.com", 0, 0)
 AREA = pygame.Rect(100, 50, 400, 100)
@@ -575,18 +580,161 @@ def test_attacking_a_creature_by_dragging_an_arrow_and_being_told_why_another_ca
 
 
 @pytest.mark.parametrize("hand", [["Flux", "June"], []])
-def test_attacking_the_opponent_where_their_hand_is(hand):
+def test_attacking_the_opponent_on_their_portrait_that_comes_in_when_a_creature_that_can_attack_them_is_held(hand):
     table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"safeguards": [], "hand": hand})
     window = MatchWindow(table)
     zrul = window.card_position(table.mine("Zrul", "battle"))
+    assert window.screen._portrait[False] == 0
     window.drag(zrul, OPPONENT_PLATE.center)
+    assert window.sent == []
+    # where the hand hangs is no target any longer, with cards in it or without, away from the portrait
+    window.drag(zrul, (layout.OPPONENT_HAND.left + 12, layout.OPPONENT_HAND.centery))
     assert window.sent == []
 
     window.click_card(table.mine("Zrul", "battle"))
-    assert cursor_at(window, layout.OPPONENT_HAND.center) == Cursor.ATTACK
-    window.click_at(layout.OPPONENT_HAND.center)
+    window.frames(30)
+    assert window.screen._portrait[False] == 1.0
+    assert cursor_at(window, layout.OPPONENT_PORTRAIT.center) == Cursor.ATTACK
+    window.click_at(layout.OPPONENT_PORTRAIT.center)
 
     assert window.sent == [m.AttackPlayer(table.mine("Zrul", "battle"))]
+
+
+def portrait_progress(window, own, frames=1, step=0.02):
+    values = []
+    for _ in range(frames):
+        window.app.step(step)
+        values.append(window.screen._portrait[own])
+    return values
+
+
+def test_the_portrait_of_the_opponent_stays_in_from_the_moment_it_is_dropped_on_until_the_attack_is_settled():
+    table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"safeguards": [], "battle": ["Jugguro, The Protector"]})
+    window = MatchWindow(table)
+    window.click_card(table.mine("Zrul", "battle"))
+    window.frames(30)
+    window.click_at(layout.OPPONENT_PORTRAIT.center)
+    assert [type(request) for request in window.sent] == [m.AttackPlayer]
+
+    # while the server decides, while the attack is shown and while the opponent decides, it never moves out
+    before = []
+    before += portrait_progress(window, False, 30)
+    events = table.attack_player("Zrul")
+    window.receive(m.MatchUpdate(tuple(event.seen_by(ME) for event in events), view_for(table.match, ME)))
+    before += portrait_progress(window, False, 200)
+
+    assert set(before) == {1.0}
+    assert window.screen.controls.view.decision
+
+
+def test_the_portrait_goes_out_after_the_attack_that_was_blocked_is_settled():
+    table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"safeguards": [], "battle": ["Jugguro, The Protector"]})
+    window = MatchWindow(table)
+    window.click_card(table.mine("Zrul", "battle"))
+    window.frames(30)
+    window.click_at(layout.OPPONENT_PORTRAIT.center)
+    events = table.attack_player("Zrul")
+    window.receive(m.MatchUpdate(tuple(event.seen_by(ME) for event in events), view_for(table.match, ME)))
+    window.frames(60)
+    assert window.screen._portrait[False] == 1.0
+
+    events = table.match.answer(OPPONENT, [table.theirs("Jugguro, The Protector")])
+    window.receive(m.MatchUpdate(tuple(event.seen_by(ME) for event in events), view_for(table.match, ME)))
+    window.frames(100)
+
+    assert window.screen._portrait[False] == 0.0
+
+
+def test_the_portrait_stays_while_the_question_about_the_attack_is_open():
+    table = Table(Phase.SUMMON, {"battle": ["Zrul"], "hand": ["Flux"]}, {"safeguards": []})
+    window = MatchWindow(table)
+    window.click_card(table.mine("Zrul", "battle"))
+    window.frames(30)
+
+    window.click_at(layout.OPPONENT_PORTRAIT.center)
+    assert window.app.dialog
+    shown = portrait_progress(window, False, 40)
+
+    assert set(shown) == {1.0}
+    window.answer("Cancel")
+    window.frames(60)
+    assert window.screen._portrait[False] == 0.0
+
+
+def test_the_hand_of_the_opponent_slides_out_of_view_as_their_portrait_slides_in(monkeypatch):
+    table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"safeguards": [], "hand": ["Flux", "June"]})
+    window = MatchWindow(table)
+    cards = []
+
+    def backs():
+        painter = Painter(Written())
+        monkeypatch.setattr(painter, "card", lambda card, face, center, *a, **k: cards.append(center) if card is None and face is Face.COMPACT else None)
+        cards.clear()
+        window.screen.board.draw(
+            painter, window.screen.controls, None, hand_lift=round(window.screen._portrait[False] * layout.OPPONENT_HAND_SLIDE)
+        )
+        return [center for center in cards if layout.OPPONENT_HAND.left <= center[0] <= layout.OPPONENT_HAND.right]
+
+    resting = backs()
+    window.click_card(table.mine("Zrul", "battle"))
+    window.frames(30)
+    lifted = backs()
+
+    assert len(resting) == len(lifted) == 2
+    assert all(after[1] <= before[1] - layout.OPPONENT_HAND_SLIDE for before, after in zip(resting, lifted))
+    # nothing of it is left on the screen
+    assert all(center[1] + layout.card_size(layout.OPPONENT_HAND_WIDTH)[1] / 2 <= 0 for center in lifted)
+
+
+def test_the_portraits_rest_clear_of_the_cards_of_the_battle_zones():
+    # the cards of a battle zone lie between 245 and 441 for the opponent and 503 and 699 for the player
+    opponent_cards = max(card.rect.top for card in layout.place_side(view_for(Table(theirs={"battle": ["Zrul"]}).match, ME).opponent, False, CARDS) if card.zone is Zone.BATTLE)
+    own_cards = min(card.rect.bottom for card in layout.place_side(view_for(Table(mine={"battle": ["Zrul"]}).match, ME).own, True, CARDS) if card.zone is Zone.BATTLE)
+
+    assert layout.OPPONENT_PORTRAIT.bottom <= opponent_cards
+    assert layout.OWN_PORTRAIT.top >= own_cards
+
+
+def test_the_portrait_of_the_opponent_goes_out_again_when_the_creature_is_let_go():
+    table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"safeguards": []})
+    window = MatchWindow(table)
+    window.click_card(table.mine("Zrul", "battle"))
+    window.frames(30)
+    assert window.screen._portrait[False] == 1.0
+
+    window.press(pygame.K_ESCAPE)
+    window.frames(30)
+
+    assert window.screen._portrait[False] == 0.0
+    assert window.screen._spot_at(layout.OPPONENT_PORTRAIT.center) is not Area.OPPONENT
+
+
+def test_the_portrait_is_not_there_for_creatures_that_cannot_attack_the_opponent_or_while_they_have_safeguards():
+    table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"safeguards": ["Flux"]})
+    window = MatchWindow(table)
+
+    window.click_card(table.mine("Zrul", "battle"))
+    window.frames(30)
+
+    assert window.screen._portrait[False] == 0.0
+
+
+def test_the_portrait_of_the_opponent_glows_red_while_the_arrow_is_over_it(monkeypatch):
+    table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"safeguards": []})
+    window = MatchWindow(table)
+    window.click_card(table.mine("Zrul", "battle"))
+    window.frames(30)
+    painter, lights = Painter(Written()), []
+    monkeypatch.setattr(painter, "disc", lambda center, radius, color, **options: lights.append((color, options)))
+
+    window.screen._draw_portraits(painter)
+    assert lights == []
+    window.hover(layout.OPPONENT_PORTRAIT.center)
+    window.screen._draw_portraits(painter)
+
+    # three lights at full strength, as strong as around what a Defender would save: wide, as around a card, and tight
+    assert [(color, options["light"]) for color, options in lights] == [(style.DANGER, 1.0)] * 3
+    assert [options["reach"] for _, options in lights] == [DEFENDED.reach, ATTACKER.reach, 8]
 
 
 def test_arrow_shows_the_forecast_on_the_creature_it_points_at():
@@ -738,12 +886,81 @@ def test_guard_lies_on_the_attacked_creature():
     assert window.sent == [m.Answer((jugguro,), 1)]
 
 
-def test_guard_of_a_direct_attack_lies_on_the_hand():
+def test_a_direct_attack_brings_the_own_portrait_in_as_the_guard_and_the_hand_slides_away():
+    table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"battle": ["Jugguro, The Protector"], "safeguards": [], "hand": ["Flux"]})
+    table.attack_player("Zrul")
+    window = MatchWindow(table, OPPONENT)
+    window.frames(30)
+    flux = next(placed for placed in window.screen.board.cards if placed.view.card == BY_NAME["Flux"].id)
+    jugguro = window.card_position(table.theirs("Jugguro, The Protector"))
+    [portrait] = guards(window)
+
+    assert isinstance(portrait, layout.Round) and portrait == layout.OWN_GUARD
+    assert window.screen._portrait[True] == 1.0
+    # the hand has slid out of view and takes no click, so that nothing of it lies under the portrait
+    assert window.screen.board.card_at(flux.rect.center) is None
+    # the corner of the square around the portrait is no part of it
+    window.drag(jugguro, (portrait.left + 4, portrait.top + 4))
+    assert window.sent == []
+    assert window.shows("Block")
+
+    window.drag(jugguro, portrait.center)
+
+    assert window.sent == [m.Answer((table.theirs("Jugguro, The Protector"),), 1)]
+
+
+def test_the_guard_of_the_portrait_is_a_circle_over_it_that_looks_as_the_other_guards_do(monkeypatch):
     table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"battle": ["Jugguro, The Protector"], "safeguards": []})
     table.attack_player("Zrul")
     window = MatchWindow(table, OPPONENT)
+    window.frames(30)
+    painter, discs, others = Painter(Written()), [], []
+    monkeypatch.setattr(painter, "disc", lambda center, radius, color, **options: discs.append((center, radius, color, options)))
+    monkeypatch.setattr(painter, "image", lambda name, *a, **k: others.append(name))
+    monkeypatch.setattr(painter, "text", lambda text, *a, **k: others.append(text))
 
-    assert OWN_ZONES[Zone.HAND].contains(guard(window))
+    window.screen._draw_guard(painter, window.screen.board)
+
+    # a translucent panel with an edge, and the light of a guard, both a soft one and a tight one, over the portrait
+    [(center, radius, color, soft), (_, _, _, tight)] = discs
+    assert center == layout.OWN_PORTRAIT.center and radius == layout.OWN_GUARD.width / 2 > layout.OWN_PORTRAIT.width / 2
+    assert color == style.CYAN and (soft["fill"], soft["ring"]) == (0.55, 0.9)
+    assert soft["reach"] > tight["reach"] and 0.6 <= soft["light"] <= 1.0 and tight["light"] == soft["light"]
+    assert others == ["icons/icon_shield.png", "Block"]
+
+
+def test_the_portrait_glows_strongly_and_in_gold_while_a_defender_is_held_over_its_guard(monkeypatch):
+    table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"battle": ["Jugguro, The Protector"], "safeguards": []})
+    table.attack_player("Zrul")
+    window = MatchWindow(table, OPPONENT)
+    window.frames(30)
+    painter, lights = Painter(Written()), []
+    monkeypatch.setattr(painter, "disc", lambda center, radius, color, **options: lights.append((color, options)))
+    window.screen._draw_portraits(painter)
+    assert lights == []
+
+    window.click_card(table.theirs("Jugguro, The Protector"))
+    window.hover(layout.OWN_GUARD.center)
+    assert window.screen.controls.moves.would_block
+    window.screen._draw_portraits(painter)
+
+    assert [(color, options["light"]) for color, options in lights] == [(DEFENDED.color, 1.0)] * 3
+    assert [options["reach"] for _, options in lights] == [DEFENDED.reach, DEFENDED.inner, 8]
+
+
+def test_the_hand_slides_back_and_the_portrait_goes_out_when_the_block_is_made():
+    table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"battle": ["Jugguro, The Protector"], "safeguards": [], "hand": ["Flux"]})
+    table.attack_player("Zrul")
+    window = MatchWindow(table, OPPONENT)
+    window.frames(30)
+    assert window.screen._portrait[True] == 1.0 and window.screen.board.hand_away
+
+    events = table.match.answer(OPPONENT, [table.theirs("Jugguro, The Protector")])
+    window.receive(m.MatchUpdate(tuple(event.seen_by(OPPONENT) for event in events), view_for(table.match, OPPONENT)))
+    window.frames(60)
+
+    assert not table.match.result
+    assert window.screen._portrait[True] == 0.0 and not window.screen.board.hand_away
 
 
 def test_guard_is_shown_only_to_the_player_who_decides_on_the_block():
@@ -830,9 +1047,54 @@ def test_defender_held_over_the_guard_shows_what_blocking_would_do():
     assert cursor_at(window, guard(window).center) == Cursor.BLOCK
 
     controls = window.screen.controls
-    assert {highlights(controls)[uid] for uid in (jugguro, zrul, attacked)} == {GRANTED}
+    assert {highlights(controls)[uid] for uid in (jugguro, zrul)} == {GRANTED}
+    # what it would save glows gold and stronger than the light of a chosen card
+    assert highlights(controls)[attacked] == DEFENDED
+    assert DEFENDED.color == style.GOLD and DEFENDED.reach > SELECTED.reach
+    # two lights, as around the Defender that is held over the guard (18 and 34)
+    assert (DEFENDED.inner, DEFENDED.reach) == (18, 34)
     assert window.shows("3000  vs  7000")
     assert window.shows("Zrul is destroyed")
+
+
+class Strokes:
+    """What a guard is drawn with, without how strong the light pulses at that moment."""
+
+    def __init__(self):
+        self.drawn = []
+
+    def halo(self, center, size, color, reach, angle=0.0, strength=1.0, hollow=False):
+        self.drawn.append(("halo", tuple(center), tuple(size), color, reach, hollow))
+
+    def nine_slice(self, name, rect, border, opacity=1.0, color="white"):
+        self.drawn.append(("panel", name, tuple(rect), opacity))
+
+    def image(self, name, rect, *arguments, **options):
+        self.drawn.append(("image", name, tuple(rect), options.get("color")))
+
+    def text(self, text, *arguments, **options):
+        self.drawn.append(("text", text))
+
+
+@pytest.mark.parametrize("attacked", [("safeguards", 3), ("creature", "Flux")])
+def test_guard_looks_the_same_with_a_defender_held_over_it_and_without(attacked):
+    kind, target = attacked
+    table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"battle": ["Jugguro, The Protector", engaged("Flux")]})
+    table.attack_safeguards("Zrul", target) if kind == "safeguards" else table.attack_creature("Zrul", target)
+    window = MatchWindow(table, OPPONENT)
+    jugguro = table.theirs("Jugguro, The Protector")
+
+    def drawn():
+        strokes = Strokes()
+        window.screen._draw_guard(strokes, window.screen.board)
+        return strokes.drawn
+
+    before = drawn()
+    window.click_card(jugguro)
+    window.hover(guard(window).center)
+    assert window.screen.controls.moves.would_block
+
+    assert before and drawn() == before
 
 
 def test_revealed_safeguard_is_shown_and_other_cards_can_still_be_looked_at():
@@ -852,7 +1114,7 @@ def test_revealed_safeguard_is_shown_and_other_cards_can_still_be_looked_at():
     x, y = window.card_position(table.mine("Zrul", "battle"))
     window.hover((x + 1, y))
     assert window.screen._preview.card.name == "Zrul"
-    window.hover(window.card_position(table.safeguards(1)[0]))
+    window.hover(layout.REVEALED.center)
     assert window.screen._preview.card.name == "Decadence of Life"
 
     window.click("Play it for free")
@@ -1125,6 +1387,131 @@ def test_mouse_released_outside_the_window_plays_nothing(end):
 
     assert window.sent == []
     assert window.screen.controls.moves.holding is None
+
+
+# the match goes on while the player is holding something
+
+
+def test_an_update_while_a_card_is_held_lets_go_of_it_and_the_button_that_comes_up_plays_nothing():
+    table = Table(Phase.MANA, {"hand": ["Flux"]})
+    window = MatchWindow(table)
+    start = window.card_position(table.mine("Flux"))
+    pygame.mouse.set_pos(start)
+    pygame.event.post(pygame.Event(pygame.MOUSEBUTTONDOWN, button=pygame.BUTTON_LEFT, pos=start))
+    window.frames(1)
+    pygame.mouse.set_pos(OWN_ZONES[Zone.MANA].center)
+    pygame.event.post(pygame.Event(pygame.MOUSEMOTION, pos=OWN_ZONES[Zone.MANA].center, rel=(1, 1), buttons=(1, 0, 0)))
+    window.frames(1)
+    assert window.screen.controls.moves.carrying
+
+    # the turn ends, as it does when the time runs out
+    table.match.time_out(ME)
+    window.match_changed()
+    pygame.event.post(pygame.Event(pygame.MOUSEBUTTONUP, button=pygame.BUTTON_LEFT, pos=OWN_ZONES[Zone.MANA].center))
+    window.frames()
+
+    assert window.screen.controls.moves.holding is None
+    assert window.sent == []
+
+
+def test_an_update_while_an_arrow_is_aimed_takes_it_back():
+    table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"safeguards": ["Flux"]})
+    window = MatchWindow(table)
+    window.click_card(table.mine("Zrul", "battle"))
+    assert window.screen.controls.moves.aiming
+
+    table.match.time_out(ME)
+    window.match_changed()
+
+    assert not window.screen.controls.moves.aiming and window.screen.controls.moves.holding is None
+    assert window.sent == []
+
+
+def test_an_update_while_a_defender_is_held_lets_go_of_it():
+    table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"battle": ["Jugguro, The Protector"]})
+    table.attack_safeguards("Zrul", 1)
+    window = MatchWindow(table, OPPONENT)
+    window.click_card(table.theirs("Jugguro, The Protector"))
+    assert window.screen.controls.moves.holding
+
+    # the time to block runs out, and the server answers for the player
+    table.match.time_out(OPPONENT)
+    window.receive(m.MatchUpdate((), view_for(table.match, OPPONENT)))
+
+    assert window.screen.controls.moves.holding is None
+    # the block was answered, and what comes next is asked on its own
+    assert window.screen.controls.view.decision.kind is not DecisionKind.BLOCK
+
+
+# the opponent goes away while the player chooses
+
+
+def choosing_windows():
+    ejzif = Table(mine={"hand": ["Ejzif"], "graveyard": ["Flux", "Zrul"]})
+    ejzif.play("Ejzif")
+    baraq = Table(mine={"hand": ["Baraq"]}, theirs={"battle": ["Zrul", "Volta"]})
+    baraq.play("Baraq")
+    revealed = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"safeguards": ["Decadence of Life", "Flux"]})
+    revealed.attack_safeguards("Zrul", 1)
+    blocking = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"battle": ["Jugguro, The Protector"]})
+    blocking.attack_safeguards("Zrul", 1)
+    ordering = Table(Phase.ATTACK, {"battle": ["Rockoz"]}, {"safeguards": ["Flux", "June", "Baraq"]})
+    ordering.attack_safeguards("Rockoz", 1, 2)
+    return {
+        "cards of a graveyard": (ejzif, ME),
+        "cards of the board": (baraq, ME),
+        "a broken safeguard": (revealed, OPPONENT),
+        "a block": (blocking, OPPONENT),
+        "the order of safeguards": (ordering, OPPONENT),
+    }
+
+
+@pytest.mark.parametrize("name", list(choosing_windows()))
+def test_a_choice_waits_while_the_opponent_is_gone_and_goes_on_when_they_are_back(name):
+    table, player = choosing_windows()[name]
+    window = MatchWindow(table, player)
+    controls = window.screen.controls
+    asked = controls.prompt
+    assert asked and (controls.buttons or controls.clickable or controls.moves.can_pick_up(controls.view.decision.source))
+
+    window.receive(m.OpponentDisconnected(40))
+
+    assert not controls.buttons and not controls.clickable
+    assert controls.moves.holding is None
+    assert window.shows("to come back")
+    window.receive(m.OpponentReconnected())
+
+    assert controls.prompt == asked
+    assert controls.buttons or controls.clickable or controls.moves.can_pick_up(controls.view.decision.source)
+    assert not window.shows("to come back")
+
+
+@pytest.mark.parametrize("name", list(choosing_windows()))
+def test_a_player_who_rejoins_in_the_middle_of_a_choice_can_make_it(name):
+    """A window that is opened for a rejoined match is shown the match as it stands, with the choice."""
+    table, player = choosing_windows()[name]
+    window = MatchWindow(table, player)
+
+    window.frames(3)
+
+    controls = window.screen.controls
+    assert controls.view.decision and controls.view.decision.player == player
+    assert controls.choice
+    assert window.shows(controls.choice.prompt[:30])
+    answers = {
+        "cards of a graveyard": lambda: (window.click_card(table.mine("Flux", "graveyard")), window.click("Confirm")),
+        "cards of the board": lambda: window.click_card(table.theirs("Zrul")),
+        "a broken safeguard": lambda: window.click("Take it to your hand"),
+        "a block": lambda: window.click("Don't block"),
+        "the order of safeguards": lambda: (
+            window.click_card(*table.safeguards(2, 1)),
+            window.click("Confirm"),
+        ),
+    }
+
+    answers[name]()
+
+    assert [type(request) for request in window.sent] == [m.Answer]
 
 
 def test_escape_takes_the_selection_of_mana_back():
@@ -1630,6 +2017,218 @@ def test_ribbon_gives_the_reason_of_a_refusal_for_five_seconds():
     assert ribbon_texts(window) == []
 
 
+# a broken safeguard that is looked at
+
+
+def revealed_window(safeguard="Decadence of Life"):
+    table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"safeguards": [safeguard, "Hulor"]})
+    table.attack_safeguards("Zrul", 1)
+    return table, MatchWindow(table, OPPONENT)
+
+
+def test_revealed_safeguard_lies_large_beside_the_ribbon_and_not_in_its_place():
+    table, window = revealed_window()
+    uid = window.screen.controls.view.decision.source
+
+    large = window.screen._card_at(layout.REVEALED.center)
+
+    assert (large.view.uid, large.view.card, large.rect) == (uid, BY_NAME["Decadence of Life"].id, layout.REVEALED)
+    assert large.face is Face.FULL and large.rect.width >= 240
+    # where it lay, there is nothing to pick up
+    assert window.screen._card_at(window.card_position(uid)) in (None, large)
+    screen = Written()
+    window.screen._draw_ribbon(Painter(screen))
+    assert all(rect.left >= layout.REVEALED.right for _, rect in screen.drawn if rect.height < 45)
+
+
+def test_revealed_safeguard_is_dragged_to_the_battle_zone_or_the_hand():
+    for zone, answer in ((Zone.BATTLE, lambda uid: (uid,)), (Zone.HAND, lambda uid: ())):
+        table, window = revealed_window()
+        uid = window.screen.controls.view.decision.source
+
+        window.drag(layout.REVEALED.center, OWN_ZONES[zone].center)
+
+        assert window.sent == [m.Answer(answer(uid), 1)]
+
+
+def test_revealed_safeguard_is_moved_by_clicking_it_and_then_where_it_goes():
+    table, window = revealed_window("Flux")
+
+    window.click_at(layout.REVEALED.center)
+    window.click_at(OWN_ZONES[Zone.HAND].center)
+
+    assert window.sent == [m.Answer((), 1)]
+
+
+def test_the_places_for_a_revealed_safeguard_light_up_and_only_those_that_it_can_go_to():
+    for safeguard, zones in (("Decadence of Life", {Zone.BATTLE, Zone.HAND}), ("Flux", {Zone.HAND})):
+        table, window = revealed_window(safeguard)
+
+        assert set(board.zone_lights(window.screen.controls)) == zones
+
+
+def test_cursor_over_a_revealed_safeguard_is_the_hand_and_it_is_carried_to_where_it_goes():
+    table, window = revealed_window("Flux")
+
+    assert cursor_at(window, layout.REVEALED.center) == Cursor.GRAB
+    window.click_at(layout.REVEALED.center)
+    assert cursor_at(window, OWN_ZONES[Zone.HAND].center) == Cursor.GRABBING
+    assert cursor_at(window, OWN_ZONES[Zone.BATTLE].center) == Cursor.FORBIDDEN
+
+
+# what a creature is now
+
+
+def boosted_table():
+    table = Table(mine={"battle": ["Zrul", "Flux"]}, theirs={"battle": ["Hulor"]})
+    zrul = table.match.zones[ME]["battle"][0]
+    zrul.modifiers.append(Modifier(source=zrul.uid, power=1500))
+    hulor = table.match.zones[OPPONENT]["battle"][0]
+    hulor.modifiers.append(Modifier(source=zrul.uid, prevents_blocking=True))
+    return table
+
+
+def drawn_board(window, monkeypatch):
+    painter = Painter(Written())
+    cards, images = [], []
+    monkeypatch.setattr(painter, "card", lambda card, face, *a, **k: cards.append((card and card.name, k.get("power"))))
+    image = painter.image
+    monkeypatch.setattr(painter, "image", lambda name, *a, **k: images.append(name) or image(name, *a, **k))
+    window.screen.board.draw(painter, window.screen.controls, None)
+    return cards, images
+
+
+def test_creatures_of_the_battle_zone_show_the_power_that_they_have_now(monkeypatch):
+    window = MatchWindow(boosted_table())
+
+    cards, _ = drawn_board(window, monkeypatch)
+
+    assert ("Zrul", 4500) in cards and ("Flux", 4000) in cards and ("Hulor", 3000) in cards
+
+
+def test_a_defender_that_can_not_block_shows_the_shield_crossed_in_place_of_its_own_icon(monkeypatch):
+    table = boosted_table()
+    window = MatchWindow(table)
+
+    _, images = drawn_board(window, monkeypatch)
+
+    # Hulor is the only Defender, and its mark is the crossed one; nothing else is added
+    assert images.count("icons/icon_cannot_block.png") == 1
+    assert images.count("icons/icon_defender.png") == 0
+    assert images.count("icons/icon_cannot_attack.png") == 1
+
+
+def test_a_creature_without_defender_that_can_not_block_shows_nothing_for_it(monkeypatch):
+    table = Table(mine={"battle": ["Zrul"]})
+    table.match.zones[ME]["battle"][0].modifiers.append(Modifier(source=1, prevents_blocking=True))
+    window = MatchWindow(table)
+
+    _, images = drawn_board(window, monkeypatch)
+
+    assert "icons/icon_cannot_block.png" not in images and "icons/icon_defender.png" not in images
+
+
+def test_what_an_aura_does_is_told_in_green_when_it_helps_and_in_red_when_it_harms(monkeypatch):
+    table = boosted_table()
+    window = MatchWindow(table)
+    boosted = table.match.zones[ME]["battle"][0]
+    boosted.modifiers.append(Modifier(source=boosted.uid, power=-500))
+    window.match_changed()
+    screen = window.screen
+
+    hulor = screen._describe_auras(screen.controls.state(table.theirs("Hulor")))
+    zrul = screen._describe_auras(screen.controls.state(table.mine("Zrul")))
+
+    assert hulor == (Aura("It can't block until the end of the turn.", good=False),)
+    # the card that gives it is named when it can be seen
+    assert zrul == (
+        Aura("+1500 power until the end of the turn, from Zrul.", good=True),
+        Aura("-500 power until the end of the turn, from Zrul.", good=False),
+    )
+    assert screen._describe_auras(None) == ()
+    # what is not an aura stays among the notes
+    assert _describe_state(screen.board.view.own.battle[0]) == ()
+
+
+def test_the_keywords_of_the_inspector_are_those_that_the_creature_has_now(monkeypatch):
+    table = boosted_table()
+    window = MatchWindow(table)
+    painter = Painter(Written())
+    drawn = []
+    monkeypatch.setattr(painter, "image", lambda name, rect, *a, **k: drawn.append((name, k.get("color"))))
+    monkeypatch.setattr(painter, "text", lambda text, *a, **k: drawn.append((text, k.get("color") or a[2:3])))
+    monkeypatch.setattr(painter, "fill", lambda rect, color, *a: drawn.append(("strike", color)))
+    window.hover(window.card_position(table.theirs("Hulor")))
+    window.frames()
+
+    window.screen._preview.draw(painter)
+
+    # the Defender is cancelled: crossed shield in red, its name struck through, and no icon of a Defender
+    assert ("icons/icon_cannot_block.png", style.DANGER) in drawn
+    assert ("strike", style.DANGER) in drawn
+    assert not [name for name, _ in drawn if name == "icons/icon_defender.png"]
+
+
+def test_a_granted_keyword_is_green_and_a_cancelled_defender_is_a_red_crossed_shield_on_the_card(monkeypatch):
+    zrul = BY_NAME["Zrul"]
+    placed = layout.PlacedCard(
+        view_for(Table(mine={"battle": ["Zrul"]}).match, ME).own.battle[0], Zone.BATTLE, pygame.Rect(0, 0, 140, 196), (140, 196), Face.COMPACT
+    )
+    painter = Painter(Written())
+    drawn = []
+    monkeypatch.setattr(painter, "image", lambda name, rect, *a, **k: drawn.append((name, str(k.get("color")))))
+
+    def marks(abilities, cannot_block):
+        drawn.clear()
+        state = CardState(placed.view.uid, 3000, abilities, 0, (), cannot_block, 3)
+        board_module._draw_marks(painter, placed, zrul, "white", state)
+        return [call for call in drawn if call[0] != "ui/icon_button.png"]
+
+    assert marks((Ability.RUSH, Ability.DEFENDER), False) == [
+        ("icons/icon_defender.png", str(pygame.Color(style.GOOD))),
+        ("icons/icon_rush.png", str(pygame.Color(style.KEYWORD))),
+    ]
+    assert marks((Ability.RUSH, Ability.DEFENDER), True) == [
+        ("icons/icon_cannot_block.png", str(pygame.Color(style.DANGER))),
+        ("icons/icon_rush.png", str(pygame.Color(style.KEYWORD))),
+    ]
+
+
+def test_effects_that_last_are_listed_under_the_title_aura_with_no_empty_row_between_them(monkeypatch):
+    painter = Painter(Written())
+    drawn = []
+    monkeypatch.setattr(painter, "paragraph", lambda text, rect, *a, **k: drawn.append(("paragraph", text, pygame.Rect(rect), a[1] if len(a) > 1 else None)))
+    monkeypatch.setattr(painter, "text", lambda text, *a, **k: drawn.append(("text", text, a[0])))
+    monkeypatch.setattr(painter, "image", lambda name, rect, *a, **k: drawn.append(("image", name, pygame.Rect(rect))))
+    auras = (Aura("It can't block until the end of the turn.", good=False), Aura("+1000 power until the end of the turn.", good=True))
+    inspector = match_panels.Inspector()
+    inspector.show(BY_NAME["Glynrid"], (), None, auras)
+
+    inspector.draw(painter)
+
+    title = next(call for call in drawn if call[:2] == ("text", "Aura"))
+    icon = next(call for call in drawn if call[:2] == ("image", f"icons/{AURA_ICON}.png"))
+    lines = [call for call in drawn if call[0] == "paragraph" and call[1] in [aura.text for aura in auras]]
+    first, second = [line[2] for line in lines]
+    assert abs(icon[2].centery - title[2][1]) <= 4
+    # each takes the rows of its own text, and there is only a little air between them
+    assert first.top > title[2][1] and 0 <= second.top - first.bottom <= 2
+    assert first.height == round(painter.paragraph_height(auras[0].text, 260, 17) + 2)
+    # red for what harms, green for what helps
+    assert [line[3] for line in lines] == [style.DANGER, style.GOOD]
+
+
+def test_the_inspector_shows_the_power_of_a_creature_that_the_mouse_is_on():
+    table = boosted_table()
+    window = MatchWindow(table)
+
+    window.hover(window.card_position(table.mine("Zrul", "battle")))
+
+    assert window.screen._preview.power == 4500
+    window.hover(window.card_position(table.mine("Flux", "battle")))
+    assert window.screen._preview.power == 4000
+
+
 def test_ribbon_is_hardly_transparent_whatever_it_says(monkeypatch):
     window = MatchWindow(Table(Phase.MANA, {"hand": ["Flux"]}))
     window.screen._ribbon_look = lambda: ("The attack goes on.", False, False)
@@ -1836,6 +2435,55 @@ def test_graveyards_that_were_closed_and_opened_again_close_when_the_choice_is_c
     window.match_changed()
 
     assert window.screen._graveyards is None
+
+
+def test_cards_that_can_be_chosen_come_first_in_the_graveyard_without_changing_their_order():
+    table = Table(mine={"hand": ["Ejzif"], "graveyard": ["Gulgurd", "Flux", "Baraq", "Zrul", "Hulor"]})
+    table.play("Ejzif")
+    window = MatchWindow(table)
+
+    names = {card.uid: card.card.name for card in table.match.zones[ME]["graveyard"]}
+
+    def order():
+        placed = sorted(window.screen._graveyards.cards, key=lambda card: card.rect.left)
+        return [names[card.view.uid] for card in placed if card.view.uid in names]
+
+    # Gulgurd and Baraq cost too much
+    assert order() == ["Flux", "Zrul", "Hulor", "Gulgurd", "Baraq"]
+    window.click("Close")
+    window.click_at(OWN_ZONES[Zone.GRAVEYARD].center)
+    assert order() == ["Flux", "Zrul", "Hulor", "Gulgurd", "Baraq"]
+
+
+def test_graveyard_is_in_the_order_in_which_the_cards_came_once_the_choice_is_made():
+    table = Table(mine={"hand": ["Ejzif"], "graveyard": ["Gulgurd", "Flux", "Baraq", "Zrul", "Hulor"]})
+    table.play("Ejzif")
+    window = MatchWindow(table)
+    window.click_card(table.mine("Zrul", "graveyard"))
+    window.click("Confirm")
+    table.choose(table.mine("Zrul", "graveyard"))
+    window.match_changed()
+    assert window.screen._graveyards is None
+
+    window.click_at(OWN_ZONES[Zone.GRAVEYARD].center)
+
+    names = {card.uid: card.card.name for card in table.match.zones[ME]["graveyard"]}
+    placed = sorted(window.screen._graveyards.cards, key=lambda card: card.rect.left)
+    shown = [names[card.view.uid] for card in placed if card.view.uid in names]
+    assert shown == ["Gulgurd", "Flux", "Baraq", "Hulor"]
+    assert shown == [card.card.name for card in table.match.zones[ME]["graveyard"]]
+    # and the pile on the board has the last card to come on top
+    assert window.screen.board.view.own.graveyard[-1].uid == table.mine("Hulor", "graveyard")
+
+
+def test_graveyards_that_are_only_looked_at_keep_the_order_of_the_cards():
+    table = Table(mine={"graveyard": ["Gulgurd", "Flux", "Zrul"]})
+    window = MatchWindow(table)
+    window.click_at(OWN_ZONES[Zone.GRAVEYARD].center)
+
+    placed = sorted(window.screen._graveyards.cards, key=lambda card: card.rect.left)
+
+    assert [window.screen.controls.card(card.view.uid).name for card in placed] == ["Gulgurd", "Flux", "Zrul"]
 
 
 def test_the_button_for_the_chosen_cards_moves_to_the_right_column_while_the_graveyards_are_closed():

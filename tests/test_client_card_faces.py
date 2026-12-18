@@ -500,3 +500,74 @@ def test_keywords_with_amounts_and_revive_have_tooltips_with_their_amounts():
 def test_every_tooltip_has_its_icon():
     for keyword in [*keywords.BY_ABILITY.values(), *keywords.keywords_of(BY_NAME["Qroax"]), *keywords.keywords_of(BY_NAME["Ejzif"])]:
         assert assets.path(f"icons/{keyword.icon}.png")
+
+
+# the power that a creature has now
+
+PLATE = pygame.Rect(card_faces.power_plate(750))
+
+
+@pytest.mark.parametrize("face", [Face.COMPACT, Face.FULL])
+def test_power_that_is_not_the_printed_one_is_drawn_in_green_when_more_and_red_when_less(face):
+    zrul = BY_NAME["Zrul"]
+    plate = PLATE if face is Face.FULL else pygame.Rect(211, 925, 328, 80)
+
+    def counts(power):
+        image = card_faces.render(zrul, face, 750, power=power)
+        patch = image.subsurface(plate.clip(image.get_rect())).copy()
+        greens = reds = 0
+        for x in range(patch.get_width()):
+            for y in range(patch.get_height()):
+                red, green, blue, alpha = patch.get_at((x, y))
+                greens += alpha > 200 and green > red + 60 and green > blue + 40
+                reds += alpha > 200 and red > green + 80 and red > blue + 60
+        return greens, reds
+
+    printed, more, less = counts(None), counts(4500), counts(1000)
+    assert counts(zrul.power) == printed
+    assert more[0] > printed[0] + 100 and more[1] <= printed[1]
+    assert less[1] > printed[1] + 100 and less[0] <= printed[0]
+
+
+def test_power_that_is_the_printed_one_is_drawn_exactly_as_printed():
+    zrul = BY_NAME["Zrul"]
+
+    same = card_faces.render(zrul, Face.COMPACT, 300, power=zrul.power)
+    printed = card_faces.render(zrul, Face.COMPACT, 300)
+
+    assert pygame.image.tobytes(same, "RGBA") == pygame.image.tobytes(printed, "RGBA")
+    assert pygame.image.tobytes(card_faces.render(zrul, Face.COMPACT, 300, power=1), "RGBA") != pygame.image.tobytes(printed, "RGBA")
+
+
+# the keywords that a creature has now
+
+def now(card, abilities=None, cannot_block=False):
+    return [(shown.keyword.name, shown.granted, shown.cancelled) for shown in keywords.keywords_now(card, abilities, cannot_block)]
+
+
+def test_keywords_now_are_the_printed_ones_when_nothing_changes_them():
+    hulor = BY_NAME["Hulor"]
+
+    assert now(hulor) == [("Defender", False, False), ("Cannot Attack", False, False)]
+    assert now(hulor, hulor.abilities) == now(hulor)
+
+
+def test_a_keyword_that_an_aura_grants_is_marked_as_granted():
+    zrul = BY_NAME["Zrul"]
+
+    assert now(zrul, {Ability.RUSH, Ability.DEFENDER}) == [("Defender", True, False), ("Rush", False, False)]
+
+
+def test_defender_that_can_not_block_is_cancelled_whether_it_is_printed_or_granted():
+    hulor, zrul = BY_NAME["Hulor"], BY_NAME["Zrul"]
+
+    assert ("Defender", False, True) in now(hulor, hulor.abilities, cannot_block=True)
+    assert ("Defender", True, True) in now(zrul, {Ability.RUSH, Ability.DEFENDER}, cannot_block=True)
+    # no Defender, nothing to cancel, as it could not block anyway
+    assert now(zrul, zrul.abilities, cannot_block=True) == [("Rush", False, False)]
+
+
+def test_a_printed_keyword_that_an_aura_takes_away_is_cancelled():
+    hulor = BY_NAME["Hulor"]
+
+    assert now(hulor, {Ability.CANNOT_ATTACK}) == [("Cannot Attack", False, False), ("Defender", False, True)]

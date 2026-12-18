@@ -19,7 +19,7 @@ from clash.cards import Zone
 from clash.client import connection as client_connection
 from clash.client.connection import Connected, Connection, Disconnected, VersionMismatch
 from clash.client.hidden_notices import Notice
-from clash.client.layout import OPPONENT_HAND, OWN_ZONES
+from clash.client.layout import OPPONENT_PORTRAIT, OWN_ZONES
 from clash.client.remembered_login import LoginStore
 from clash.client.screens.lobby import LobbyScreen
 from clash.client.screens.login import LoginScreen
@@ -193,12 +193,12 @@ def attack(window, attack):
     further one."""
     start = window.card_position(attack.attacker)
     if attack.player:
-        window.drag(start, OPPONENT_HAND.center)
+        window.move(start, OPPONENT_PORTRAIT.center)
     elif attack.creatures:
-        window.drag(start, window.card_position(attack.creatures[0]))
+        window.move(start, window.card_position(attack.creatures[0]))
     else:
         safeguards = [card.uid for card in window.app.screen.controls.view.opponent.safeguards][: attack.safeguards]
-        window.drag(start, window.card_position(safeguards[0]))
+        window.move(start, window.card_position(safeguards[0]))
         for uid in safeguards[1:]:
             window.click_at(window.card_position(uid))
 
@@ -216,7 +216,7 @@ def play_one_step(window):
         zone = Zone.MANA if controls.view.phase is Phase.MANA else Zone.BATTLE
         if zone is Zone.BATTLE:
             select_mana(window, usable[0])
-        window.drag(window.card_position(usable[0]), OWN_ZONES[zone].center)
+        window.move(window.card_position(usable[0]), OWN_ZONES[zone].center)
         assert not controls.moves.refusal, controls.moves.refusal
         return None
 
@@ -225,7 +225,7 @@ def play_one_step(window):
         if decision.options and not controls.waiting:
             # the Defender onto the guard on what is attacked
             screen = window.app.screen
-            window.drag(window.card_position(decision.options[0]), screen._guards(screen.board)[0].center)
+            window.move(window.card_position(decision.options[0]), screen._guards(screen.board)[0].center)
             return ("block", True)
     elif controls.view.phase is Phase.ATTACK and controls.can_move and controls.view.actions.attacks:
         attack(window, controls.view.actions.attacks[0])
@@ -262,8 +262,8 @@ def play_one_step(window):
     return kind
 
 
-def match_window(port):
-    window = Window(lambda: Connection(f"ws://127.0.0.1:{port}"), auto_advance=True)
+def match_window(port, by_clicks=False):
+    window = Window(lambda: Connection(f"ws://127.0.0.1:{port}"), auto_advance=True, by_clicks=by_clicks)
     for notice in Notice:
         window.app.notices.hide(notice)
     return window
@@ -273,7 +273,8 @@ def match_window(port):
 WHOLE_MATCH_TIME = 120
 
 
-def test_whole_match_is_played_with_the_mouse_and_interrupted(tmp_path):
+@pytest.mark.parametrize("by_clicks", [False, True], ids=["by dragging", "by clicking"])
+def test_whole_match_is_played_with_the_mouse_and_interrupted(tmp_path, by_clicks):
     database = tmp_path / "test.sqlite3"
     with contextlib.closing(open_database(database, CARDS)) as db:
         password_hash = accounts.hash_password("password")
@@ -283,7 +284,7 @@ def test_whole_match_is_played_with_the_mouse_and_interrupted(tmp_path):
             deck_storage.save_deck(db, user.id, deck_id, DECK_WITH_EVERY_CHOICE, CARDS)
     # the decks are shuffled so that every kind of choice comes up
     server = ServerThread(database, seed=27)
-    windows = [match_window(server.port) for _ in range(2)]
+    windows = [match_window(server.port, by_clicks) for _ in range(2)]
     try:
         for window, name in zip(windows, ("first", "second")):
             window.wait_for(lambda: window.app.connected)
@@ -318,7 +319,7 @@ def test_whole_match_is_played_with_the_mouse_and_interrupted(tmp_path):
                     close(window)
                     windows[1 - number].wait_for(lambda: windows[1 - number].shows("to come back"))
                     assert not windows[1 - number].app.screen.controls.buttons
-                    window = windows[number] = match_window(server.port)
+                    window = windows[number] = match_window(server.port, by_clicks)
                     window.wait_for(lambda: window.app.connected)
                     log_in(window, ("first", "second")[number])
                     window.wait_for(is_on(window, RejoinScreen))

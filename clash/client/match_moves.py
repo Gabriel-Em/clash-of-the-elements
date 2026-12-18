@@ -46,6 +46,8 @@ class Area(StrEnum):
     OPPONENT = "opponent"
     # on what is attacked, where a Defender is dragged to block
     GUARD = "guard"
+    # the player's own hand, where a broken safeguard is taken
+    HAND = "hand"
 
 
 # what has a meaning as a target for a card of the hand, in each phase; the rest says why not
@@ -82,10 +84,13 @@ class MatchMoves:
         # what the mouse has the held card or arrow over
         self.over: Spot | None = None
         self.refusal: str | None = None
+        # an attack on the opponent has been let go on their portrait, and was not sent yet or is not settled
+        self.aimed_at_player = False
         self._refusal_left = 0.0
         self._advanced: MatchView | None = None
 
     def view_changed(self) -> None:
+        self.aimed_at_player = False
         ready = set(self._controls.view.actions.ready_mana)
         self.selected = [uid for uid in self.selected if uid in ready]
         self._sync()
@@ -97,6 +102,11 @@ class MatchMoves:
             carry = Gesture(Grip.CARRY, (Targets(frozenset({Area.GUARD})),))
             reasons = [refusal.uid for refusal in block.reasons]
             self._interaction.offer({uid: carry for uid in block.options}, clickable=reasons)
+            return
+        if reveal := self._reveal:
+            self._interaction.resume()
+            carry = Gesture(Grip.CARRY, (Targets(frozenset(self.reveal_areas)),))
+            self._interaction.offer({reveal.source: carry})
             return
         if not controls.can_move:
             self._interaction.wait()
@@ -126,6 +136,25 @@ class MatchMoves:
         """Also before the attack phase, for an attack that passes the phases on the way."""
         actions = self._controls.view.actions
         return actions.attacks if self._controls.view.phase is Phase.ATTACK else actions.next_attacks
+
+    @property
+    def _reveal(self) -> Decision | None:
+        """The broken safeguard that this player looks at, while they are free to decide what becomes of it."""
+        controls = self._controls
+        decision = controls.view.decision
+        if controls.waiting or controls.paused or controls.busy or controls.view.result or not controls.choice:
+            return None
+        if decision and decision.kind is DecisionKind.REVEAL_SAFEGUARD and decision.player == controls.view.player:
+            return decision
+        return None
+
+    @property
+    def reveal_areas(self) -> set[Area]:
+        """Where the revealed safeguard can be let go: always in the hand, and in the battle zone if it can be played."""
+        reveal = self._reveal
+        if not reveal:
+            return set()
+        return {Area.HAND, Area.BATTLE} if reveal.options else {Area.HAND}
 
     @property
     def _block(self) -> Decision | None:
@@ -226,7 +255,7 @@ class MatchMoves:
     def aims_at_cards(self) -> bool:
         """Whether the held card is let go on cards, rather than on areas."""
         held = self.holding
-        return held is not None and not self._in_hand(held)
+        return held is not None and not self._in_hand(held) and not self._reveal
 
     def problem(self, uid: int, area: Area) -> str | None:
         """Why the card of the hand can't be let go there."""
@@ -285,12 +314,27 @@ class MatchMoves:
             case Dropped(card=uid, on=on) if self._block:
                 self._refuse(None)
                 self._controls.send(m.Answer((uid,), self._block.number))
+            case Dropped(card=uid, on=(area,)) | Missed(card=uid, on=area) if self._reveal and uid == self._reveal.source:
+                self._answer_reveal(uid, area)
+            case Missed(card=uid, on=Area.HAND) if self._in_hand(uid):
+                pass
             case Dropped(card=uid, on=on) if not self._in_hand(uid):
                 self._attack(uid, on)
             case Missed(card=uid, on=spot) if not self._in_hand(uid):
                 self._missed_target(uid, spot)
             case Dropped(card=uid, on=(area,)) | Missed(card=uid, on=area):
                 self._drop(uid, area)
+
+    def _answer_reveal(self, uid: int, area: Hashable) -> None:
+        reveal = self._reveal
+        if area is Area.HAND:
+            self._refuse(None)
+            self._controls.send(m.Answer((), reveal.number))
+        elif area is Area.BATTLE and reveal.options:
+            self._refuse(None)
+            self._controls.send(m.Answer((uid,), reveal.number))
+        elif area is Area.BATTLE:
+            self._refuse(texts.only_to_the_hand(self._controls.revealed.name))
 
     def _clicked(self, uid: int) -> None:
         if uid in self._controls.view.actions.ready_mana and not self._block:
@@ -321,6 +365,7 @@ class MatchMoves:
         self.refusal, self._refusal_left = reason, REFUSAL_TIME
 
     def _attack(self, attacker: int, on: tuple[Hashable, ...]) -> None:
+        self.aimed_at_player = on == (Area.OPPONENT,)
         view = self._controls.view
         advance = view.phase is not Phase.ATTACK
         attack = next(attack for attack in self._attacks if attack.attacker == attacker)

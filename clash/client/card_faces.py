@@ -199,8 +199,11 @@ RULES_COLORS = {
 # images
 
 
-def render(card: Card, face: Face, width: int, focus: tuple[float, float] | None = None) -> pygame.Surface:
-    """The focus is what the artwork is cropped around, instead of the card's focal point."""
+def render(
+    card: Card, face: Face, width: int, focus: tuple[float, float] | None = None, power: int | None = None
+) -> pygame.Surface:
+    """The focus is what the artwork is cropped around, instead of the card's focal point. A creature that has more or
+    less power than is printed shows its power in green or red."""
     image = _blank(width)
     element = card.element.lower()
     full = face is Face.FULL
@@ -211,14 +214,15 @@ def render(card: Card, face: Face, width: int, focus: tuple[float, float] | None
     _centered(image, str(card.cost), Typeface.DISPLAY_HEAVY, _pixels(96 if full else 112, width), _point(COST, width))
 
     if full:
-        _draw_printing(image, card, width)
+        _draw_printing(image, card, width, power)
         return image
     if face is Face.MANA:
         # power means nothing there
         _draw_element(image, element, window, round(width * 0.62))
         return image
     if card.power:
-        _centered(image, str(card.power), Typeface.DISPLAY, _pixels(74, width), _exact_point(COMPACT_PLATE, width), ink=True)
+        shown, color = _power_shown(card, power)
+        _centered(image, shown, Typeface.DISPLAY, _pixels(74, width), _exact_point(COMPACT_PLATE, width), color, ink=True)
     elif card.type is CardType.SPELL:
         size = _pixels(62, width)
         _centered(image, "SPELL", Typeface.DISPLAY, size, _exact_point(COMPACT_PLATE, width), style.SOFT_TEXT, ink=True)
@@ -268,7 +272,7 @@ def _draw_element(image: pygame.Surface, element: str, window: pygame.Rect, side
     image.blit(emblem, emblem.get_rect(center=window.center))
 
 
-def _draw_printing(image: pygame.Surface, card: Card, width: int) -> None:
+def _draw_printing(image: pygame.Surface, card: Card, width: int, power: int | None) -> None:
     font, name = fit_name(card.name, width)
     title = draw_name(font, name)
     image.blit(title, title.get_rect(center=name_box(width).center))
@@ -296,7 +300,15 @@ def _draw_printing(image: pygame.Surface, card: Card, width: int) -> None:
 
     if card.power:
         center = _exact_point((593, POWER_MIDDLE), width)
-        _centered(image, str(card.power), Typeface.DISPLAY, _pixels(58, width), center, ink=True)
+        shown, color = _power_shown(card, power)
+        _centered(image, shown, Typeface.DISPLAY, _pixels(58, width), center, color, ink=True)
+
+
+def _power_shown(card: Card, power: int | None) -> tuple[str, str]:
+    """The text of the power and its color: the printed one as it is, a changed one in green or red."""
+    if power is None or power == card.power:
+        return str(card.power), style.TEXT
+    return str(power), style.GOOD if power > card.power else style.DANGER
 
 
 def _type_middle(width: int) -> float:

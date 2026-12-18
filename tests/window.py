@@ -83,8 +83,9 @@ class NoScreen:
 class Window:
     watches_animations = False
 
-    def __init__(self, connect=None, logins=None, auto_advance=False):
+    def __init__(self, connect=None, logins=None, auto_advance=False, by_clicks=False):
         """Auto-advance is off, unless the test is about it, so that a phase stays where the test put it."""
+        self.by_clicks = by_clicks
         self.connections = []
 
         def connect_fake():
@@ -163,6 +164,14 @@ class Window:
         self.frames(1)
         pygame.event.post(pygame.Event(pygame.MOUSEBUTTONUP, button=pygame.BUTTON_LEFT, pos=end))
         self.frames()
+
+    def move(self, start, end):
+        """What a drag does, by dragging or, in a window that is played by clicks, by a click on each end."""
+        if self.by_clicks:
+            self.click_at(start)
+            self.click_at(end)
+        else:
+            self.drag(start, end)
 
     def answer(self, text):
         """Presses a button of a question, once it takes a press."""

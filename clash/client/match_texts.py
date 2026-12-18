@@ -54,6 +54,10 @@ SAFEGUARD_ASKING = {
     ),
 }
 
+def only_to_the_hand(name: str) -> str:
+    return f"{name} has no Safeguard Active, so it can only go to your hand."
+
+
 # on the guard on what is attacked
 GUARD = "Block"
 

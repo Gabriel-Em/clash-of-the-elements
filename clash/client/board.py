@@ -2,20 +2,20 @@
 
 import functools
 import math
-from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Callable, Collection, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 
 import pygame
 
 from clash.cards import Card, Zone, load_cards
 from clash.client import layout, style
-from clash.client.keywords import keywords_of
-from clash.client.layout import OPPONENT_HAND, OPPONENT_ZONES, OWN_ZONES, PlacedCard
+from clash.client.keywords import Shown, keywords_now, keywords_of
+from clash.client.layout import OPPONENT_ZONES, OWN_ZONES, PlacedCard
 from clash.client.match_controls import MatchControls
 from clash.client.match_moves import Area
 from clash.client.painter import Painter
 from clash.client.style import Typeface
-from clash.rules import MatchView
+from clash.rules import CardState, CardView, MatchView
 
 # a card that can't be chosen steps back
 DIMMED = "#56606e"
@@ -34,6 +34,8 @@ class Highlight:
     color: str
     reach: int
     pulses: bool = False
+    # a second light, closer to the card, that makes the first one stronger
+    inner: int = 0
 
 
 CLICKABLE = Highlight(style.CYAN, reach=24, pulses=True)
@@ -41,7 +43,11 @@ SELECTED = Highlight(style.GOLD, reach=26)
 ATTACKER = Highlight(style.DANGER, reach=22)
 ATTACKED = Highlight(style.WARNING, reach=22)
 GRANTED = Highlight(style.GOOD, reach=22)
+# what a Defender held over its guard would save, as strong as the light around that Defender
+DEFENDED = Highlight(style.GOLD, reach=34, inner=18)
 ZONE_OF = {Area.MANA: Zone.MANA, Area.BATTLE: Zone.BATTLE}
+# where a broken safeguard can be let go
+REVEAL_ZONE_OF = {Area.BATTLE: Zone.BATTLE, Area.HAND: Zone.HAND}
 
 
 @dataclass(frozen=True)
@@ -66,6 +72,8 @@ class Board:
 
     def __init__(self, view: MatchView):
         self.view = view
+        # whether the cards of the hand are out of view, because the portrait has come to meet a direct attack
+        self.hand_away = False
         cards = collection()
         self.cards: list[PlacedCard] = [
             *layout.place_side(view.opponent, False, cards),
@@ -75,8 +83,10 @@ class Board:
 
     def card_at(self, position: tuple[int, int], hovered: int | None = None) -> PlacedCard | None:
         """A card of the hand that the mouse has raised also counts where it has risen to."""
-        found = layout.topmost(self.cards, position)
-        if hovered is None or (found and found.zone is Zone.HAND):
+        # while the hand has slid away, none of its cards is there to be picked
+        cards = [placed for placed in self.cards if placed.zone is not Zone.HAND] if self.hand_away else self.cards
+        found = layout.topmost(cards, position)
+        if hovered is None or self.hand_away or (found and found.zone is Zone.HAND):
             return found
         for placed in self.cards:
             if placed.view.uid == hovered and placed.zone is Zone.HAND and layout.raised(placed).contains(position):
@@ -93,21 +103,17 @@ class Board:
         hovered: int | None,
         hidden: frozenset[int] = frozenset(),
         in_place: InPlace = InPlace(),
+        hand_drop: int = 0,
+        hand_lift: int = 0,
     ) -> None:
-        """Hidden cards are left out, because something else draws them."""
+        """Hidden cards are left out, because something else draws them. The cards of the own hand lie `hand_drop` lower, and
+        the backs of the opponent's `hand_lift` higher."""
         # none of what is drawn apart from the cards can be chosen
         shade = DIMMED if controls.choice else "white"
         backs = layout.opponent_hand(self.view.opponent.hand_count)
         moves = controls.moves
-        if moves.over is Area.OPPONENT and Area.OPPONENT in moves.open_targets:
-            # the arrow attacks the opponent there
-            for rect, angle in backs:
-                painter.halo(rect.center, rect.size, ATTACKER.color, ATTACKER.reach, angle)
-            if not backs:
-                rect = OPPONENT_HAND
-                painter.halo(rect.center, rect.size, ATTACKER.color, ATTACKER.reach, strength=0.8, hollow=True)
         for rect, angle in backs:
-            painter.card(None, layout.Face.COMPACT, rect.center, rect.size, angle, color=shade)
+            painter.card(None, layout.Face.COMPACT, (rect.centerx, rect.centery - hand_lift), rect.size, angle, color=shade)
         _draw_zone_lights(painter, controls)
         for side, zones in ((self.view.opponent, OPPONENT_ZONES), (self.view.own, OWN_ZONES)):
             _draw_places(painter, zones)
@@ -118,7 +124,7 @@ class Board:
         rising = [placed for placed in shown if placed.view.uid == hovered and placed.zone is Zone.HAND]
         for draw in in_place.beneath:
             draw()
-        draw_cards(painter, [placed for placed in shown if placed not in rising], controls, hovered, in_place)
+        draw_cards(painter, [placed for placed in shown if placed not in rising], controls, hovered, in_place, hand_drop)
         for side, zones in ((self.view.opponent, OPPONENT_ZONES), (self.view.own, OWN_ZONES)):
             if side.graveyard:
                 _draw_count(painter, zones[Zone.GRAVEYARD], len(side.graveyard), shade)
@@ -130,11 +136,12 @@ class Board:
 class GraveyardView:
     """All the cards of both graveyards, in a tray in front of the board."""
 
-    def __init__(self, view: MatchView):
+    def __init__(self, view: MatchView, first: Collection[int] = ()):
+        """The cards that can be chosen come first, each side in the order that it has otherwise."""
         self._view = view
         self.cards: list[PlacedCard] = [
-            *layout.place_tray(view.opponent.graveyard, layout.OPPONENT_TRAY_TOP),
-            *layout.place_tray(view.own.graveyard, layout.OWN_TRAY_TOP),
+            *layout.place_tray(_first(view.opponent.graveyard, first), layout.OPPONENT_TRAY_TOP),
+            *layout.place_tray(_first(view.own.graveyard, first), layout.OWN_TRAY_TOP),
         ]
 
     def card_at(self, position: tuple[int, int], hovered: int | None = None) -> PlacedCard | None:
@@ -152,6 +159,10 @@ class GraveyardView:
             if not side.graveyard:
                 painter.text("No cards yet.", (position[0], top + 60), style.BODY, style.FAINT_TEXT)
         draw_cards(painter, self.cards, controls, hovered)
+
+
+def _first(cards: Sequence[CardView], first: Collection[int]) -> list[CardView]:
+    return sorted(cards, key=lambda card: card.uid not in first)
 
 
 def _draw_places(painter: Painter, zones: Mapping[Zone, pygame.Rect]) -> None:
@@ -186,10 +197,13 @@ def draw_cards(
     controls: MatchControls,
     hovered: int | None,
     in_place: InPlace = InPlace(),
+    hand_drop: int = 0,
 ) -> None:
     lit = highlights(controls)
     # the card under the mouse comes to the front, so that it can be seen among overlapping ones
     for placed in sorted(cards, key=lambda placed: placed.view.uid == hovered):
+        if hand_drop and placed.zone is Zone.HAND:
+            placed = replace(placed, rect=placed.rect.move(0, hand_drop))
         if draw := in_place.cards.get(placed.view.uid):
             draw()
         else:
@@ -205,6 +219,13 @@ def zone_lights(controls: MatchControls) -> dict[Zone, tuple[str, float]]:
     """The player's own zones that light up for a card of the hand, held or not, with color and strength. Nothing
     lights up for what is let go on cards, such as a Defender."""
     moves = controls.moves
+    if areas := moves.reveal_areas:
+        # where a broken safeguard can go, whether it is held or not
+        held_over = REVEAL_ZONE_OF.get(moves.over) if moves.holding is not None else None
+        return {
+            zone: (style.GOLD, 1.0) if zone is held_over else (CLICKABLE.color, 0.6 + 0.4 * pulse())
+            for zone in (REVEAL_ZONE_OF[area] for area in areas)
+        }
     if moves.holding is None:
         return {Zone.MANA: (CLICKABLE.color, 0.2 + 0.35 * pulse())} if moves.invites_mana else {}
     if moves.aims_at_cards():
@@ -262,8 +283,9 @@ def highlights(controls: MatchControls) -> Mapping[int, Highlight]:
     if decision and decision.attack_target:
         highlights |= {uid: ATTACKED for uid in decision.attacked} | {decision.source: ATTACKER}
         if moves.would_block:
-            # what letting go would save, and the two that would fight
-            highlights |= {uid: GRANTED for uid in (moves.holding, decision.source, *decision.attacked)}
+            # the two that would fight, and what letting go would save
+            highlights |= {uid: GRANTED for uid in (moves.holding, decision.source)}
+            highlights |= {uid: DEFENDED for uid in decision.attacked}
     return highlights | {uid: SELECTED for uid in (*controls.selected, *paying)}
 
 
@@ -278,6 +300,8 @@ def _draw_card(
     if highlight:
         strength = 0.6 + 0.4 * pulse() if highlight.pulses else 1.0
         painter.halo(center, size, highlight.color, highlight.reach, placed.angle, strength)
+        if highlight.inner:
+            painter.halo(center, size, highlight.color, highlight.inner, placed.angle, strength)
         # a tight bright edge inside the soft light
         painter.halo(center, size, highlight.color, 8, placed.angle, strength)
     elif hovered:
@@ -288,9 +312,10 @@ def _draw_card(
     shown = controls.revealed_card if is_revealed else card.card
     if shown is not None:
         printed = collection()[shown]
-        painter.card(printed, placed.face, center, size, placed.angle, color=color)
+        state = controls.state(card.uid) if placed.zone is Zone.BATTLE else None
+        painter.card(printed, placed.face, center, size, placed.angle, color=color, power=state and state.power)
         if placed.zone is Zone.BATTLE:
-            _draw_marks(painter, placed, printed, color)
+            _draw_marks(painter, placed, printed, color, state)
     elif card.safeguard_number:
         painter.safeguard(card.safeguard_number, center, size, color=color)
     else:
@@ -327,16 +352,23 @@ def _draw_badge(
     painter.text(text, center, round(side * 0.56), _shaded(color, shade), Typeface.DISPLAY, "center")
 
 
-def _draw_marks(painter: Painter, placed: PlacedCard, printed: Card, shade: str) -> None:
+def _draw_marks(painter: Painter, placed: PlacedCard, printed: Card, shade: str, state: CardState | None) -> None:
     card, rect = placed.view, placed.rect
-    for index, keyword in enumerate(keywords_of(printed)[:MOST_MARKS]):
+    # the abilities that it has now: green for a granted one, and a Defender that can't block shows as the shield crossed
+    marks = []
+    for shown in keywords_now(printed, state.abilities, state.cannot_block) if state else [Shown(k) for k in keywords_of(printed)]:
+        if shown.cancelled and shown.keyword.name == "Defender":
+            marks.append(("icon_cannot_block", style.DANGER))
+        elif not shown.cancelled:
+            marks.append((shown.keyword.icon, style.GOOD if shown.granted else style.KEYWORD))
+    for index, (icon, color) in enumerate(marks[:MOST_MARKS]):
         mark = pygame.Rect(0, 0, MARK_SIDE, MARK_SIDE)
         if card.engaged:
             mark.bottomleft = rect.left + 14 + index * (MARK_SIDE + 2), rect.bottom - 4
         else:
             mark.topright = rect.right - 4, rect.top + 46 + index * (MARK_SIDE + 2)
         painter.image("ui/icon_button.png", mark, color=shade)
-        painter.image(f"icons/{keyword.icon}.png", mark.inflate(-10, -10), color=_shaded(style.KEYWORD, shade))
+        painter.image(f"icons/{icon}.png", mark.inflate(-10, -10), color=_shaded(color, shade))
     if card.summoning_sick:
         sleep = pygame.Rect(0, 0, 54, 54)
         sleep.center = rect.center

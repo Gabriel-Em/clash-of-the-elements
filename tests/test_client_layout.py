@@ -316,3 +316,50 @@ def test_cards_in_the_own_hand_show_almost_in_full_and_not_more():
 
     for placed in hand:
         assert 0.85 <= (SCREEN.bottom - placed.rect.top) / placed.rect.height < 1
+
+
+# the portrait that a direct attack meets
+
+
+@pytest.mark.parametrize("own", [False, True], ids=["opponent's", "own"])
+def test_portrait_holds_the_points_of_its_circle_and_no_others(own):
+    portrait = layout.OWN_PORTRAIT if own else layout.OPPONENT_PORTRAIT
+    radius = portrait.width // 2
+
+    assert portrait.collidepoint(portrait.center)
+    assert portrait.collidepoint(portrait.centerx + radius - 2, portrait.centery)
+    assert portrait.collidepoint((portrait.centerx, portrait.centery - radius + 2))
+    # the corners of the square around it are not part of it
+    assert not portrait.collidepoint((portrait.left + 3, portrait.top + 3))
+    assert not portrait.collidepoint((portrait.right - 3, portrait.bottom - 3))
+    assert not portrait.collidepoint((portrait.centerx + radius + 3, portrait.centery))
+
+
+@pytest.mark.parametrize("own", [False, True], ids=["opponent's", "own"])
+def test_portrait_comes_in_from_the_edge_of_the_screen_to_where_it_rests(own):
+    rest = layout.OWN_PORTRAIT if own else layout.OPPONENT_PORTRAIT
+
+    assert layout.portrait(own, 1.0) == rest
+    assert not layout.portrait(own, 0.0).colliderect(layout.SCREEN)
+    heights = [layout.portrait(own, step / 10).centery for step in range(11)]
+    assert heights == sorted(heights, reverse=own)
+    assert layout.SCREEN.contains(rest)
+    assert layout.portrait(own, 0.5).centerx == rest.centerx
+
+
+def test_portraits_lie_in_the_middle_of_the_room_that_a_player_without_safeguards_and_hand_leaves():
+    # the opponent's in their back row, where the safeguards would be
+    row = layout.OPPONENT_ZONES[Zone.MANA]
+    assert row.top < layout.OPPONENT_PORTRAIT.centery < row.bottom
+    # the player's in the middle of what lies between their battle zone and the bottom of the screen
+    battle = layout.OWN_ZONES[Zone.BATTLE]
+    middle = (battle.bottom + layout.SCREEN.bottom) / 2
+    assert abs(layout.OWN_PORTRAIT.centery - middle) <= 1
+    assert layout.OWN_PORTRAIT.top >= battle.bottom - 40 and layout.SCREEN.contains(layout.OWN_PORTRAIT)
+    # nothing of the hand stays in the part of the screen where the own portrait is
+    hand_top = layout.OWN_ZONES[Zone.HAND].top
+    assert hand_top + layout.HAND_SLIDE >= layout.SCREEN.bottom
+    # the guard is a circle a little larger than the portrait, on it
+    assert layout.guards_on([]) == [layout.OWN_GUARD]
+    assert layout.OWN_GUARD.center == layout.OWN_PORTRAIT.center
+    assert layout.OWN_GUARD.width == layout.OWN_PORTRAIT.width + 2 * layout.GUARD_MARGIN

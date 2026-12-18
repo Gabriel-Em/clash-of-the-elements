@@ -412,6 +412,30 @@ def test_the_ribbon_stays_while_an_answer_that_the_game_gives_is_on_its_way():
     assert ribbon_texts(window) == []
 
 
+def test_revealed_safeguard_let_go_in_the_hand_flies_there_from_where_it_was_let_go():
+    table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"safeguards": ["Flux", "June"]})
+    window = AnimatedWindow(table, OPPONENT)
+    window.happens(table.attack_safeguards("Zrul", 1))
+    window.wait(10)
+    uid = window.screen.controls.view.decision.source
+    let_go = OWN_ZONES[Zone.HAND].center
+
+    window.drag(layout.REVEALED.center, let_go)
+    assert window.sent == [m.Answer((), 1)]
+    # while the server decides, it stays where it was let go
+    window.wait(0.1)
+    assert window.screen._dropped.rect.center == let_go
+    window.happens(table.match.answer(OPPONENT, []))
+    steps = [step for step in window.stage._steps if isinstance(step, Glide)]
+    for _ in range(20):
+        window.wait(0.1)
+
+    assert steps
+    assert window.screen._dropped is None
+    assert [card.card for card in window.stage.view.own.hand][-1] == BY_NAME["Flux"].id
+    assert uid not in [card.uid for card in window.stage.view.own.safeguards]
+
+
 def test_input_stays_locked_between_two_updates():
     table = Table(Phase.ATTACK, {"battle": ["Tsunami"]}, {"hand": ["Flux", "June"], "deck": ["Zrul"]})
     window = AnimatedWindow(table, OPPONENT)

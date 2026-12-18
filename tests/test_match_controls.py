@@ -830,7 +830,7 @@ def test_direct_attack_names_the_match_as_what_is_lost():
     player = Player(table, OPPONENT)
 
     assert player.controls.prompt == (
-        "Your opponent attacks you directly with Zrul. Drag a Defender onto your hand to block, or lose the match."
+        "Your opponent attacks you directly with Zrul. Drag a Defender onto your portrait to block, or lose the match."
     )
 
 
@@ -926,7 +926,7 @@ def test_revealed_safeguard_without_an_effect_is_only_taken():
     table.attack_safeguards("Zrul", 2)
     player = Player(table, OPPONENT)
     assert player.controls.revealed_card == BY_NAME["June"].id
-    assert player.controls.prompt == "Your safeguard 2 was June."
+    assert player.controls.prompt == "Your safeguard 2 was June. Drag it to your hand."
     assert player.buttons() == {"Take it to your hand": True}
 
     player.press("Take it to your hand")
@@ -940,7 +940,7 @@ def test_revealed_safeguard_that_can_be_played(button, zone):
     table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"safeguards": ["Decadence of Life"]})
     table.attack_safeguards("Zrul", 1)
     player = Player(table, OPPONENT)
-    assert "You can play it for free." in player.controls.prompt
+    assert "You can play it for free" in player.controls.prompt
     # there is nothing to select, so clicking the card changes nothing
     player.click(*table.safeguards(1))
 
@@ -948,6 +948,86 @@ def test_revealed_safeguard_that_can_be_played(button, zone):
 
     player.deliver()
     assert table.names(OPPONENT, zone) == ["Decadence of Life"]
+
+
+def revealed(safeguard, number=1):
+    table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"safeguards": [safeguard, "Hulor"]})
+    table.attack_safeguards("Zrul", number)
+    player = Player(table, OPPONENT)
+    return table, player, player.controls.view.decision.source
+
+
+def test_revealed_safeguard_is_dragged_to_the_hand_and_says_so():
+    table, player, uid = revealed("Flux")
+    assert player.controls.prompt == "Your safeguard 1 was Flux. Drag it to your hand."
+    assert player.moves.reveal_areas == {Area.HAND}
+
+    player.drop(uid, Area.HAND)
+
+    assert player.sent == [m.Answer((), 1)]
+    player.deliver()
+    assert table.names(OPPONENT, "hand") == ["Flux"]
+
+
+def test_revealed_safeguard_that_can_be_played_is_dragged_to_the_battle_zone_or_to_the_hand():
+    table, player, uid = revealed("Decadence of Life")
+    assert "You can play it for free" in player.controls.prompt
+    assert player.moves.reveal_areas == {Area.BATTLE, Area.HAND}
+
+    player.drop(uid, Area.BATTLE)
+
+    assert player.sent == [m.Answer((uid,), 1)]
+    player.deliver()
+    assert table.names(OPPONENT, "battle") == ["Decadence of Life"]
+
+
+def test_revealed_safeguard_is_also_moved_by_clicking_it_and_then_where_it_goes():
+    table, player, uid = revealed("Flux")
+
+    player.click(uid)
+    assert player.moves.holding == uid
+    player.moves.press(None, Area.HAND, AWAY)
+
+    assert player.sent == [m.Answer((), 1)]
+
+
+def test_revealed_safeguard_that_cannot_be_played_says_why_when_dropped_on_the_battle_zone():
+    table, player, uid = revealed("Flux")
+
+    player.drop(uid, Area.BATTLE)
+
+    assert player.sent == []
+    assert player.moves.refusal == "Flux has no Safeguard Active, so it can only go to your hand."
+    assert player.moves.holding is None
+
+
+def test_revealed_safeguard_let_go_anywhere_else_goes_back_and_nothing_is_sent():
+    table, player, uid = revealed("Decadence of Life")
+
+    player.drop(uid, Area.MANA)
+
+    assert player.sent == []
+    assert player.moves.holding is None
+    assert player.moves.reveal_areas == {Area.BATTLE, Area.HAND}
+
+
+def test_nothing_of_the_revealed_safeguard_can_be_moved_once_it_is_answered_or_for_the_other_player():
+    table, player, uid = revealed("Flux")
+    player.press("Take it to your hand")
+    assert player.moves.reveal_areas == set()
+    assert not player.moves.can_pick_up(uid)
+    attacker = Player(table)
+    assert attacker.moves.reveal_areas == set()
+
+
+def test_the_revealed_safeguard_is_not_aimed_like_an_attack():
+    table, player, uid = revealed("Flux")
+
+    player.moves.press(uid, None, HOME)
+    player.moves.point(Area.HAND, AWAY)
+
+    assert player.moves.holding == uid
+    assert player.moves.carrying and not player.moves.aims_at_cards()
 
 
 def test_other_player_only_waits():

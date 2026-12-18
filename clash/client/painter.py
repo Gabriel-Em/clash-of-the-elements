@@ -21,6 +21,8 @@ BUTTON_ORNAMENT = (34, 32)
 PANEL_BORDER = 30
 # the halo around a card is soft, so a fraction of the pixels is enough
 HALO_DETAIL = 4
+# how many times the blurred glow of a disc is added to itself
+GLOW_BOOST = 2
 
 type Color = pygame.typing.ColorLike
 type Point = tuple[float, float]
@@ -135,6 +137,30 @@ class Painter:
         side = self.pixels(rect.width)
         self._draw(self._texture(("portrait", avatar, side), lambda: _portrait(avatar, side)), rect)
 
+    def disc(
+        self,
+        center: Point,
+        radius: float,
+        color: Color,
+        fill: float = 0.0,
+        ring: float = 0.0,
+        light: float = 0.0,
+        reach: float = 20,
+        fill_color: Color = style.SHADE,
+    ) -> None:
+        """A disc. Each of the three is how strong it is: the inside, in `fill_color`; a ring along its edge; and a glow
+        around the edge that leaves the inside as it is."""
+        pixels, soft = self.pixels(radius), self.pixels(reach)
+        reach_in_units = soft / self.scale
+        area = pygame.Rect(0, 0, round(2 * (radius + reach_in_units)), round(2 * (radius + reach_in_units)))
+        area.center = round(center[0]), round(center[1])
+        for kind, strength, tint in (("fill", fill, fill_color), ("ring", ring, color)):
+            if strength:
+                texture = self._texture((kind, pixels, soft), lambda: _disc_image(pixels, soft, kind))
+                self._draw(texture, area, opacity=strength, color=tint)
+        if light:
+            self._draw(self._texture(("glow", pixels, soft), lambda: _disc_image(pixels, soft, "glow"), True), area, opacity=light, color=color)
+
     def halo(
         self,
         center: Point,
@@ -185,20 +211,24 @@ class Painter:
         opacity: float = 1.0,
         color: Color = "white",
         made_for: float | None = None,
+        power: int | None = None,
     ) -> None:
-        """Without a card, its back. A moving card keeps the image that was made for one width."""
-        texture = self._card_texture(card, face, self.pixels(made_for or size[0]))
+        """Without a card, its back. A moving card keeps the image that was made for one width. A creature that has more
+        or less power than is printed shows it."""
+        texture = self._card_texture(card, face, self.pixels(made_for or size[0]), power)
         self._draw_centered(texture, center, size, angle, opacity, color)
 
     def prepare_card(self, card: Card | None, face: Face, width: float) -> None:
         """Makes the image now, so that the frame in which the card appears doesn't have to."""
         self._card_texture(card, face, self.pixels(width))
 
-    def _card_texture(self, card: Card | None, face: Face, width: int) -> Any:
+    def _card_texture(self, card: Card | None, face: Face, width: int, power: int | None = None) -> Any:
         if card is None:
             return self._texture(("back", width), lambda: card_faces.render_back(width))
         printed = card.slug, card.name, card.cost, card.power, card.text
-        return self._texture((printed, face, width), lambda: card_faces.render(card, face, width))
+        # the printed power is the same image as no power at all
+        power = None if power == card.power else power
+        return self._texture((printed, face, width, power), lambda: card_faces.render(card, face, width, power=power))
 
     def safeguard(
         self,
@@ -263,6 +293,12 @@ class Painter:
         left = math.floor(x - (ink.left + ink.right) / 2 + 0.5)
         top = math.ceil(y - (ink.top + ink.bottom) / 2)
         self._display.draw(texture, (left + width // 2, top + height // 2), (width, height), 0.0, 1.0, color)
+
+    def paragraph_height(self, text: str, width: float, size: float) -> float:
+        """How high the text is when it is wrapped to the width at this size."""
+        font = style.font(Typeface.BODY, self.pixels(size))
+        wrapped = typesetting.wrap([typesetting.Span(text)], lambda _: font, lambda top, line_height: self.pixels(width))
+        return len(wrapped.lines) * wrapped.line_height / self.scale
 
     def paragraph(
         self,
@@ -352,6 +388,26 @@ def _halo(inner: tuple[int, int], soft: int, hollow: bool) -> pygame.Surface:
         # the blur spreads light inwards too, which the inside must not show
         pygame.draw.rect(halo, (255, 255, 255, 0), (soft, soft, *inner), border_radius=3)
     return halo
+
+
+def _disc_image(radius: int, soft: int, kind: str) -> pygame.Surface:
+    """A disc with `soft` pixels around it: all of it (`fill`), its edge (`ring`), or a glow around its edge that
+    leaves its inside clear (`glow`)."""
+    side = 2 * (radius + soft)
+    image = pygame.Surface((side, side), pygame.SRCALPHA)
+    middle = side // 2, side // 2
+    if kind == "ring":
+        pygame.draw.circle(image, "white", middle, radius, width=max(2, radius // 50))
+    else:
+        pygame.draw.circle(image, "white", middle, radius)
+    if kind == "glow":
+        image = pygame.transform.gaussian_blur(image, max(1, soft // 2))
+        # a blur is faint where it begins to fade; adding it to itself makes the light strong at the edge and still soft
+        for _ in range(GLOW_BOOST):
+            image.blit(image, (0, 0), special_flags=pygame.BLEND_RGBA_ADD)
+        # the blur spreads light inwards too, which the inside must not show
+        pygame.draw.circle(image, (255, 255, 255, 0), middle, radius)
+    return image
 
 
 @functools.lru_cache(maxsize=512)

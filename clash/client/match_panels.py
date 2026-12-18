@@ -2,6 +2,7 @@
 
 import zlib
 from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
 
 import pygame
 from pygame_gui import UI_TEXT_ENTRY_FINISHED, UIManager
@@ -11,7 +12,7 @@ from clash.cards import Card, Element
 from clash.client import layout, skin, style, typesetting
 from clash.client.card_faces import Face
 from clash.client.countdown import Countdown
-from clash.client.keywords import keywords_of
+from clash.client.keywords import Shown, keywords_now, keywords_of
 from clash.client.painter import Painter
 from clash.client.style import Typeface
 from clash.client.widgets import MAX_CHAT_LENGTH, TextField, add_button
@@ -134,45 +135,95 @@ class Plate:
         return None
 
 
+# the icon of the title of the effects that last, which are listed under it
+AURA_ICON = "icon_power_up"
+# what a Defender is shown with while it can't block
+CANCELLED_ICON = "icon_cannot_block"
+
+
+@dataclass(frozen=True)
+class Aura:
+    """One effect that lasts on a creature: green when it helps the creature, red when it harms it."""
+
+    text: str
+    good: bool
+
+
 class Inspector:
     """One card, large enough to read, with what its keywords mean and the state it is in."""
 
     def __init__(self):
         self.card: Card | None = None
         self._notes: Sequence[str] = ()
+        self.power: int | None = None
+        self._auras: Sequence[Aura] = ()
+        self._keywords: Sequence[Shown] | None = None
 
-    def show(self, card: Card, notes: Sequence[str] = ()) -> None:
-        """The notes are shown below the card."""
-        self.card, self._notes = card, notes
+    def show(
+        self,
+        card: Card,
+        notes: Sequence[str] = (),
+        power: int | None = None,
+        auras: Sequence[Aura] = (),
+        keywords: Sequence[Shown] | None = None,
+    ) -> None:
+        """The notes are shown below the card, and the effects that last under the title Aura. A creature with other
+        power or other keywords than are printed shows what it has now."""
+        self.card, self._notes, self.power, self._auras, self._keywords = card, notes, power, auras, keywords
 
     def draw(self, painter: Painter) -> None:
         if not self.card:
             return
         area = layout.INSPECTED_CARD
         painter.halo(area.center, area.size, style.ELEMENTS[self.card.element], 16, strength=0.45)
-        painter.card(self.card, Face.FULL, area.center, area.size)
+        painter.card(self.card, Face.FULL, area.center, area.size, power=self.power)
 
-        keywords = keywords_of(self.card)
-        if not keywords and not self._notes:
+        keywords = self._keywords if self._keywords is not None else [Shown(keyword) for keyword in keywords_of(self.card)]
+        if not keywords and not self._notes and not self._auras:
             return
         panel = pygame.Rect(layout.INSPECTOR_NOTES)
-        row, note_row = 70, 48
-        panel.height = min(panel.height, 22 + row * len(keywords) + note_row * len(self._notes))
+        left, width = panel.left + 16, panel.width - 30
+        # each note takes the rows that it needs, and the effects of an aura follow each other closely
+        row, gap, indent = 70, 8, 30
+        notes = [painter.paragraph_height(note, width, style.SMALL) + gap for note in self._notes]
+        lines = [painter.paragraph_height(aura.text, width - indent, style.SMALL - 1) + 2 for aura in self._auras]
+        aura = 26 + sum(lines) + gap if self._auras else 0
+        content = row * len(keywords) + sum(notes) + aura
+        panel.height = min(panel.height, 22 + content)
         painter.nine_slice("tooltip_9slice", panel, 14, opacity=0.95)
         # what doesn't fit shrinks evenly
-        squeeze = min(1.0, (panel.height - 22) / (row * len(keywords) + note_row * len(self._notes)))
+        squeeze = min(1.0, (panel.height - 22) / content)
         top = panel.top + 11
-        left, width = panel.left + 16, panel.width - 30
-        for note in self._notes:
-            area = pygame.Rect(left, top, width, round(note_row * squeeze))
+        for note, height in zip(self._notes, notes):
+            area = pygame.Rect(left, top, width, round(height * squeeze))
             painter.paragraph(note, area, style.SMALL, style.GOOD, centered=False)
             top = area.bottom
-        for keyword in keywords:
-            painter.image(f"icons/{keyword.icon}.png", pygame.Rect(left, top + 2, 22, 22), color=style.KEYWORD)
+        if self._auras:
+            painter.image(f"icons/{AURA_ICON}.png", pygame.Rect(left, top + 2, 22, 22), color=style.KEYWORD)
+            painter.text("Aura", (left + indent, top + 13), style.SMALL + 1, style.KEYWORD, Typeface.BODY_BOLD)
+            top += round(26 * squeeze)
+            for aura, height in zip(self._auras, lines):
+                area = pygame.Rect(left + indent, top, width - indent, round(height * squeeze))
+                painter.paragraph(aura.text, area, style.SMALL - 1, style.GOOD if aura.good else style.DANGER, smallest=12)
+                top = area.bottom
+            top += round(gap * squeeze)
+        for shown in keywords:
+            keyword = shown.keyword
+            icon = CANCELLED_ICON if shown.cancelled and keyword.name == "Defender" else keyword.icon
+            color = style.GOOD if shown.granted else style.KEYWORD
+            if shown.cancelled:
+                color = style.DANGER if icon == CANCELLED_ICON else style.FAINT_TEXT
+            painter.image(f"icons/{icon}.png", pygame.Rect(left, top + 2, 22, 22), color=color)
+            if shown.granted:
+                painter.text("+", (left + 24, top + 4), style.SMALL, style.GOOD, Typeface.DISPLAY, "center")
             title = left + 30, top + 13
-            painter.text(keyword.name, title, style.SMALL + 1, style.KEYWORD, Typeface.BODY_BOLD, max_width=width - 30)
+            painter.text(keyword.name, title, style.SMALL + 1, color, Typeface.BODY_BOLD, max_width=width - 30)
+            if shown.cancelled:
+                # struck through
+                length = style.font(Typeface.BODY_BOLD, style.SMALL + 1).size(keyword.name)[0]
+                painter.fill(pygame.Rect(title[0], title[1] + 1, min(length, width - 30), 2), style.DANGER)
             area = pygame.Rect(left + 30, top + 26, width - 30, round(row * squeeze) - 26)
-            painter.paragraph(keyword.definition, area, style.SMALL - 1, style.SOFT_TEXT, smallest=12)
+            painter.paragraph(keyword.definition, area, style.SMALL - 1, style.FAINT_TEXT if shown.cancelled else style.SOFT_TEXT, smallest=12)
             top += round(row * squeeze)
 
 
