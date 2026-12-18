@@ -45,8 +45,8 @@
       "shown when": "Choosing safeguards to look at"
     },
     "forbidden": {
-      "hotspot": [4, 4],
-      "shape": "Small arrow with a small slashed circle beside it",
+      "hotspot": [32, 32],
+      "shape": "A slashed circle, which clicks at its middle",
       "shown when": "Over what can't take the dragged card, the arrow or the click"
     },
     "inspect": {

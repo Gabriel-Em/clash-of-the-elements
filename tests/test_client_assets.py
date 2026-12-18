@@ -32,11 +32,15 @@ def test_every_cursor_is_described_with_a_hotspot_on_its_canvas():
 
 
 # where the tip of each pointed cursor is drawn, on its canvas
-@pytest.mark.parametrize(("cursor", "tip"), [(Cursor.DEFAULT, (4, 5)), (Cursor.POINT, (5, 5)), (Cursor.FORBIDDEN, (4, 5))])
+@pytest.mark.parametrize(("cursor", "tip"), [(Cursor.DEFAULT, (4, 5)), (Cursor.POINT, (5, 5))])
 def test_pointed_cursor_clicks_at_its_tip(cursor, tip):
     x, y = cursors.described()[cursor]
 
     assert abs(x - tip[0]) <= 1 and abs(y - tip[1]) <= 1
+
+
+def test_forbidden_cursor_is_a_sign_that_clicks_at_its_middle():
+    assert cursors.described()[Cursor.FORBIDDEN] == (cursors.CANVAS // 2, cursors.CANVAS // 2)
 
 
 def drawn_cursor(folder, name):
