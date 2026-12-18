@@ -21,6 +21,11 @@ DROP_ON_OWN_SIDE = "Drop a card on your own battle zone to play it."
 MANA_IS_OVER = "Cards can only become mana during the Mana phase."
 SUMMONING_IS_OVER = "Summoning is over for this turn."
 
+# attacks that pass the phases before the attack phase
+ATTACK_TITLE = "Attack now?"
+ATTACK_FROM_MANA = "Attack and skip mana and summoning this turn?"
+ATTACK_FROM_SUMMON = "Attack and stop summoning this turn?"
+
 # the titles of the questions
 SKIP_MANA_TITLE = "Skip mana?"
 PAYMENT_TITLE = "Mana chosen for you"
@@ -73,6 +78,22 @@ def describe_effect(effect: Effect, count: int) -> str:
     return f"Choose {amount}{where}{limits} to {purpose}."
 
 
+def refusal(name: str, reason: str) -> str:
+    """Why a card can't attack, be attacked or block, as the server tells it."""
+    return f"{name}: {reason}."
+
+
+def forecast(attacker: str, defender: str, attacker_destroyed: bool, defender_destroyed: bool) -> str:
+    """What a battle would do, before any triggered effect."""
+    if attacker_destroyed and defender_destroyed:
+        return "Both are destroyed"
+    if attacker_destroyed:
+        return f"{attacker} is destroyed"
+    if defender_destroyed:
+        return f"{defender} is destroyed"
+    return "Neither is destroyed"
+
+
 def cannot_play(name: str, reason: str) -> str:
     return f"{name} can't be played: {reason[:1].lower()}{reason[1:]}."
 
@@ -100,7 +121,3 @@ def without_targets(name: str) -> str:
 def list_safeguards(numbers: Sequence[int]) -> str:
     """For example "safeguard 2" or "safeguards 2 and 4"."""
     return f"safeguard{'s' if len(numbers) > 1 else ''} {' and '.join(map(str, sorted(numbers)))}"
-
-
-def count_safeguards(count: int) -> str:
-    return "a safeguard" if count == 1 else f"{count} safeguards"

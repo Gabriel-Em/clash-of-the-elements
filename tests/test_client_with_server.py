@@ -4,6 +4,7 @@ import asyncio
 import contextlib
 import random
 import threading
+import time
 from pathlib import Path
 
 import pygame
@@ -18,7 +19,7 @@ from clash.cards import Zone
 from clash.client import connection as client_connection
 from clash.client.connection import Connected, Connection, Disconnected, VersionMismatch
 from clash.client.hidden_notices import Notice
-from clash.client.layout import OWN_ZONES
+from clash.client.layout import OPPONENT_HAND, OWN_ZONES
 from clash.client.remembered_login import LoginStore
 from clash.client.screens.lobby import LobbyScreen
 from clash.client.screens.login import LoginScreen
@@ -28,7 +29,7 @@ from clash.client.screens.result import ResultScreen
 from clash.client.screens.room import RoomScreen
 from clash.client.settings import load_settings
 from clash.protocol import PROTOCOL_VERSION
-from clash.rules import Phase
+from clash.rules import DecisionKind, Phase
 from clash.server import accounts, deck_storage
 from clash.server.app import load_server_certificate, run_server
 from clash.server.create_test_accounts import create_test_accounts
@@ -187,6 +188,21 @@ def select_mana(window, card):
         assert uid in controls.moves.selected
 
 
+def attack(window, attack):
+    """With an arrow: onto the opponent's hand, a creature, or as many safeguards as it breaks, one click for each
+    further one."""
+    start = window.card_position(attack.attacker)
+    if attack.player:
+        window.drag(start, OPPONENT_HAND.center)
+    elif attack.creatures:
+        window.drag(start, window.card_position(attack.creatures[0]))
+    else:
+        safeguards = [card.uid for card in window.app.screen.controls.view.opponent.safeguards][: attack.safeguards]
+        window.drag(start, window.card_position(safeguards[0]))
+        for uid in safeguards[1:]:
+            window.click_at(window.card_position(uid))
+
+
 def play_one_step(window):
     """Does something sensible on the match screen, only with the mouse. Returns what had to be chosen, if anything."""
     screen = window.app.screen
@@ -203,7 +219,18 @@ def play_one_step(window):
         assert not controls.moves.refusal, controls.moves.refusal
         return None
 
-    choice, decision = controls.choice, controls.view.decision
+    decision = controls.view.decision
+    if decision and decision.kind is DecisionKind.BLOCK and decision.player == controls.view.player:
+        if decision.options and not controls.waiting:
+            # the Defender onto the attacker
+            window.drag(window.card_position(decision.options[0]), window.card_position(decision.source))
+            return ("block", True)
+    elif controls.view.phase is Phase.ATTACK and controls.can_move and controls.view.actions.attacks:
+        attack(window, controls.view.actions.attacks[0])
+        assert not controls.moves.refusal, controls.moves.refusal
+        return None
+
+    choice = controls.choice
     wanted = max(1, choice.minimum) if choice else 1
     # what has the element of the card that asks comes first
     element = getattr(controls._cards.get(controls._visible[choice.source].card), "element", None) if choice else None
@@ -233,6 +260,10 @@ def match_window(port):
     for notice in Notice:
         window.app.notices.hide(notice)
     return window
+
+
+# in seconds
+WHOLE_MATCH_TIME = 120
 
 
 def test_whole_match_is_played_with_the_mouse_and_interrupted(tmp_path):
@@ -266,7 +297,10 @@ def test_whole_match_is_played_with_the_mouse_and_interrupted(tmp_path):
 
         choices = set()
         interrupted = False
+        # a whole match takes about 15 seconds; a move that the mouse doesn't make would keep it going for ever
+        deadline = time.monotonic() + WHOLE_MATCH_TIME
         while all(isinstance(window.app.screen, MatchScreen) for window in windows):
+            assert time.monotonic() < deadline, "the match stopped going on"
             for number, window in enumerate(windows):
                 window.frames(1)
                 if not isinstance(window.app.screen, MatchScreen):

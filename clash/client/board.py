@@ -2,15 +2,15 @@
 
 import functools
 import math
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
 
 import pygame
 
 from clash.cards import Card, Zone, load_cards
 from clash.client import layout, style
 from clash.client.keywords import keywords_of
-from clash.client.layout import OPPONENT_ZONES, OWN_ZONES, PlacedCard
+from clash.client.layout import OPPONENT_HAND, OPPONENT_ZONES, OWN_ZONES, PlacedCard
 from clash.client.match_controls import MatchControls
 from clash.client.match_moves import Area
 from clash.client.painter import Painter
@@ -44,6 +44,16 @@ GRANTED = Highlight(style.GOOD, reach=22)
 ZONE_OF = {Area.MANA: Zone.MANA, Area.BATTLE: Zone.BATTLE}
 
 
+@dataclass(frozen=True)
+class InPlace:
+    """What draws some of the board's cards instead of the board, such as a card on its way: each at the depth of the
+    card it stands in for, so that what lies on top of it stays on top."""
+
+    cards: Mapping[int, Callable[[], None]] = field(default_factory=dict)
+    # under every card, such as the top of a graveyard that a card arriving there covers
+    beneath: Sequence[Callable[[], None]] = ()
+
+
 def pulse() -> float:
     """From 0 to 1 and back."""
     return 0.5 + 0.5 * math.sin(pygame.time.get_ticks() / (style.PULSE * 1000) * 2 * math.pi)
@@ -75,12 +85,26 @@ class Board:
         return any(zones[Zone.GRAVEYARD].collidepoint(position) for zones in (OPPONENT_ZONES, OWN_ZONES))
 
     def draw(
-        self, painter: Painter, controls: MatchControls, hovered: int | None, hidden: frozenset[int] = frozenset()
+        self,
+        painter: Painter,
+        controls: MatchControls,
+        hovered: int | None,
+        hidden: frozenset[int] = frozenset(),
+        in_place: InPlace = InPlace(),
     ) -> None:
         """Hidden cards are left out, because something else draws them."""
         # none of what is drawn apart from the cards can be chosen
         shade = DIMMED if controls.choice else "white"
-        for rect, angle in layout.opponent_hand(self.view.opponent.hand_count):
+        backs = layout.opponent_hand(self.view.opponent.hand_count)
+        moves = controls.moves
+        if moves.over is Area.OPPONENT and Area.OPPONENT in moves.open_targets:
+            # the arrow attacks the opponent there
+            for rect, angle in backs:
+                painter.halo(rect.center, rect.size, ATTACKER.color, ATTACKER.reach, angle)
+            if not backs:
+                rect = OPPONENT_HAND
+                painter.halo(rect.center, rect.size, ATTACKER.color, ATTACKER.reach, strength=0.8, hollow=True)
+        for rect, angle in backs:
             painter.card(None, layout.Face.COMPACT, rect.center, rect.size, angle, color=shade)
         _draw_zone_lights(painter, controls)
         for side, zones in ((self.view.opponent, OPPONENT_ZONES), (self.view.own, OWN_ZONES)):
@@ -90,7 +114,9 @@ class Board:
         shown = [placed for placed in self.cards if placed.view.uid not in hidden]
         # a card of the hand that the mouse raises comes over everything of the board, the counts too
         rising = [placed for placed in shown if placed.view.uid == hovered and placed.zone is Zone.HAND]
-        draw_cards(painter, [placed for placed in shown if placed not in rising], controls, hovered)
+        for draw in in_place.beneath:
+            draw()
+        draw_cards(painter, [placed for placed in shown if placed not in rising], controls, hovered, in_place)
         for side, zones in ((self.view.opponent, OPPONENT_ZONES), (self.view.own, OWN_ZONES)):
             if side.graveyard:
                 _draw_count(painter, zones[Zone.GRAVEYARD], len(side.graveyard), shade)
@@ -150,11 +176,20 @@ def _draw_count(painter: Painter, rect: pygame.Rect, count: int, shade: str) -> 
     painter.number(str(count), label.center, style.BODY, _shaded(style.TEXT, shade), Typeface.DISPLAY)
 
 
-def draw_cards(painter: Painter, cards: Sequence[PlacedCard], controls: MatchControls, hovered: int | None) -> None:
+def draw_cards(
+    painter: Painter,
+    cards: Sequence[PlacedCard],
+    controls: MatchControls,
+    hovered: int | None,
+    in_place: InPlace = InPlace(),
+) -> None:
     lit = highlights(controls)
     # the card under the mouse comes to the front, so that it can be seen among overlapping ones
     for placed in sorted(cards, key=lambda placed: placed.view.uid == hovered):
-        _draw_card(painter, placed, controls, lit.get(placed.view.uid), placed.view.uid == hovered)
+        if draw := in_place.cards.get(placed.view.uid):
+            draw()
+        else:
+            _draw_card(painter, placed, controls, lit.get(placed.view.uid), placed.view.uid == hovered)
 
 
 def glowing_zones(controls: MatchControls) -> set[Zone]:
@@ -198,9 +233,19 @@ def highlights(controls: MatchControls) -> Mapping[int, Highlight]:
     else:
         # of the mana only what would pay, as a light on every one would hide it where cards are crowded
         paying = moves.paying or moves.selected
+    if moves.aims_at_cards():
+        # only what letting go would be on, as the arrow and the held card follow the mouse wherever it goes
+        targets = moves.open_targets
+        under = (moves.over,) if moves.over in targets and isinstance(moves.over, int) else ()
+        highlights |= {uid: SELECTED for uid in (*moves.pinned, *under)}
+        if moves.aiming:
+            highlights[moves.holding] = ATTACKER
     decision = controls.view.decision
     if decision and decision.attack_target:
         highlights |= {uid: ATTACKED for uid in decision.attacked} | {decision.source: ATTACKER}
+        if moves.blocks_over_attacker:
+            # what letting go would save, and the two that would fight
+            highlights |= {uid: GRANTED for uid in (moves.holding, decision.source, *decision.attacked)}
     return highlights | {uid: SELECTED for uid in (*controls.selected, *paying)}
 
 

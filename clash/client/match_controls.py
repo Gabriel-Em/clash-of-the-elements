@@ -1,5 +1,5 @@
-"""Which cards and buttons of the match screen do something, and what is sent to the server. Cards of the hand and mana
-are dragged and clicked through the moves.
+"""Which cards and buttons of the match screen do something, and what is sent to the server. Cards of the hand and mana,
+attacks and blocks are dragged and clicked through the moves.
 
 What is allowed comes from the server: the actions and the pending decision in the view. Nothing here knows the rules.
 """
@@ -11,7 +11,7 @@ from clash.cards import Card
 from clash.client import match_texts as texts
 from clash.client.match_moves import Confirm, MatchMoves
 from clash.protocol import messages as m
-from clash.rules import Attack, AttackTarget, DecisionKind, MatchView, Phase
+from clash.rules import AttackTarget, DecisionKind, MatchView, Phase
 
 
 @dataclass(frozen=True)
@@ -25,11 +25,10 @@ class Choice:
     # text of the button that sends the chosen cards
     confirm: str
     request: Callable[[tuple[int, ...]], m.Request]
-    # the card that this choice is about: the one to pay for, the attacker, or the one with the effect
+    # the card that this choice is about: the attacker, or the one with the effect
     source: int
     # text of a button that chooses nothing
     decline: str | None = None
-    cancellable: bool = False
     # the order of the chosen cards matters
     ordered: bool = False
 
@@ -107,6 +106,9 @@ class MatchControls:
         """What the card costs now."""
         return next(state.cost for state in self.view.states if state.uid == uid)
 
+    def safeguard_number(self, uid: int) -> int | None:
+        return self._visible[uid].safeguard_number
+
     @property
     def revealed_card(self) -> int | None:
         """The broken safeguard that this player is looking at."""
@@ -119,7 +121,7 @@ class MatchControls:
             return ()
         if self.choice:
             return () if self.revealed_card else self.choice.options
-        return tuple(attack.attacker for attack in self.view.actions.attacks)
+        return ()
 
     @property
     def prompt(self) -> str:
@@ -146,9 +148,7 @@ class MatchControls:
             case Phase.SUMMON:
                 return [Button(texts.TO_ATTACK, lambda: self.send(m.NextPhase()), passes=True)]
             case Phase.ATTACK:
-                chosen = self.selected[0] if self.selected else None
-                end_turn = Button(texts.END_TURN, lambda: self.send(m.EndTurn()), passes=True)
-                return [*self._attack_buttons(chosen), end_turn]
+                return [Button(texts.END_TURN, lambda: self.send(m.EndTurn()), self.view.actions.end_turn, passes=True)]
 
     # what the player does
 
@@ -176,63 +176,7 @@ class MatchControls:
             buttons.append(Button(choice.confirm, lambda: self.send(choice.request(chosen)), enabled, primary=True))
         if choice.decline:
             buttons.append(Button(choice.decline, lambda: self.send(choice.request(())), passes=True))
-        if choice.cancellable:
-            buttons.append(Button("Cancel", self._cancel, passes=True))
         return buttons
-
-    def _start(self, choice: Choice, selected: Sequence[int] = ()) -> None:
-        self.choice = choice
-        if not selected and len(choice.options) == choice.minimum:
-            # there is nothing to decide, so the cards only have to be confirmed
-            selected = choice.options
-        self.selected = list(selected)
-
-    def _cancel(self) -> None:
-        self.choice = None
-        self.selected = []
-
-    def _attack_buttons(self, attacker: int | None) -> list[Button]:
-        attack = next((attack for attack in self.view.actions.attacks if attack.attacker == attacker), None)
-        if self.view.opponent.safeguards:
-            first = Button(
-                "Attack safeguards", lambda: self._attack_safeguards(attack), bool(attack and attack.safeguards), True
-            )
-        else:
-            first = Button(
-                "Attack opponent!", lambda: self.send(m.AttackPlayer(attacker)), bool(attack and attack.player), True
-            )
-        return [
-            first,
-            Button("Attack a creature", lambda: self._attack_creature(attack), bool(attack and attack.creatures), True),
-        ]
-
-    def _attack_safeguards(self, attack: Attack) -> None:
-        self._start(
-            Choice(
-                f"Choose {texts.count_safeguards(attack.safeguards)} to break with {self.card(attack.attacker).name}.",
-                tuple(card.uid for card in self.view.opponent.safeguards),
-                attack.safeguards,
-                attack.safeguards,
-                "Attack",
-                lambda safeguards: m.AttackSafeguards(attack.attacker, safeguards),
-                attack.attacker,
-                cancellable=True,
-            )
-        )
-
-    def _attack_creature(self, attack: Attack) -> None:
-        self._start(
-            Choice(
-                f"Choose a creature to attack with {self.card(attack.attacker).name}.",
-                attack.creatures,
-                1,
-                1,
-                "Attack",
-                lambda creature: m.AttackCreature(attack.attacker, creature[0]),
-                attack.attacker,
-                cancellable=True,
-            )
-        )
 
     # choices that the server asks for
 
@@ -243,14 +187,16 @@ class MatchControls:
 
         ordered = False
         decline = None
+        maximum = decision.maximum
         match decision.kind:
             case DecisionKind.CHOOSE_CARDS:
                 source = self.card(decision.source)
                 prompt = f"{source.name}: {texts.describe_effect(decision.effect, decision.maximum)}"
                 confirm = "Confirm"
             case DecisionKind.BLOCK:
-                prompt = f"{self._describe_attack()} Choose a creature to block it with, or don't block."
-                confirm, decline = "Block", "Don't block"
+                prompt = f"{self._describe_attack()} {self._block_consequence()}"
+                # a Defender blocks by being dragged onto the attacker, so the only button doesn't block
+                confirm, decline, maximum = "", "Don't block", 0
             case DecisionKind.ORDER_SAFEGUARDS:
                 prompt = "Your safeguards were broken. Choose them in the order in which you want to look at them."
                 confirm, ordered = "Confirm", True
@@ -264,7 +210,7 @@ class MatchControls:
             prompt,
             decision.options,
             decision.minimum,
-            decision.maximum,
+            maximum,
             confirm,
             lambda chosen: m.Answer(chosen, decision.number),
             decision.source,
@@ -291,3 +237,15 @@ class MatchControls:
                 numbers = [self._visible[uid].safeguard_number for uid in decision.attacked]
                 target = f"{whose} {texts.list_safeguards(numbers)}"
         return f"{attacker} {target} with {self.card(decision.source).name}."
+
+    def _block_consequence(self) -> str:
+        decision = self.view.decision
+        attacker = self.card(decision.source).name
+        match decision.attack_target:
+            case AttackTarget.PLAYER:
+                lost = "lose the match"
+            case AttackTarget.CREATURE:
+                lost = f"let {self.card(decision.attacked[0]).name} fight it"
+            case AttackTarget.SAFEGUARDS:
+                lost = f"lose {texts.list_safeguards([self._visible[uid].safeguard_number for uid in decision.attacked])}"
+        return f"Drag a Defender onto {attacker}, or {lost}."

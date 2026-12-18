@@ -123,6 +123,14 @@ class Interaction:
         if changed:
             self.cancel()
 
+    def can_pick_up(self, card: int) -> bool:
+        return self.state is not State.WAITING and card in self._gestures
+
+    @property
+    def grip(self) -> Grip | None:
+        """How the held card is held."""
+        return None if self.source is None else self._gestures[self.source].grip
+
     @property
     def open_targets(self) -> set[Hashable]:
         """What the held card could still be let go on."""

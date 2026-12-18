@@ -14,7 +14,7 @@ import pygame
 
 from clash.cards import Card, Zone
 from clash.client import layout, style
-from clash.client.board import ATTACKED, ATTACKER, GRANTED, Board, Highlight, collection
+from clash.client.board import ATTACKED, ATTACKER, GRANTED, Board, Highlight, InPlace, collection
 from clash.client.card_faces import Face
 from clash.client.layout import OPPONENT_ZONES, OWN_ZONES, PlacedCard
 from clash.client.match_events import apply_event, describe_event
@@ -50,9 +50,11 @@ from clash.rules import (
 
 # in seconds; when more than this is waiting, everything is played faster
 MAX_WAITING_TIME = 6.0
+# for a card that the player let go of to go back where it lies; only shown to that player, so kept short
+RETURN_TIME = 0.3
 
-# draws a board, without the cards with these uids
-DrawBoard = Callable[[Board, frozenset[int]], None]
+# draws a board, with some of its cards drawn by something else in their place
+DrawBoard = Callable[[Board, InPlace], None]
 
 
 class Step:
@@ -75,7 +77,7 @@ class Step:
 
     def draw(self, painter: Painter, progress: float, draw_board: DrawBoard) -> None:
         """The progress goes from 0 to 1."""
-        draw_board(self._before, frozenset())
+        draw_board(self._before, InPlace())
 
 
 @dataclass(frozen=True)
@@ -113,6 +115,10 @@ class Glide(Step):
         player = self.after.player
 
         self._travels: list[tuple[_Pose, _Pose]] = []
+        # by the uid of the card on the board after the step: the cards that only make room or turn
+        self._in_place: dict[int, tuple[_Pose, _Pose]] = {}
+        # the uids that the travelling cards have where they arrive on the board
+        self._arriving: set[int] = set()
         for move in self._moves:
             own = move.owner == player
             start = _pose(old[move.uid]) if move.uid in old else _spot(move.source, own, move.card, before.view)
@@ -121,24 +127,53 @@ class Glide(Step):
                 # still the card that was let go when it gets there, and only then what lies in that zone
                 end = replace(end, face=start.face)
             self._travels.append((start, end))
+            if move.new_uid in new:
+                self._arriving.add(move.new_uid)
 
         travelling = {uid for move in self._moves for uid in (move.uid, move.new_uid)}
         self._shifts: dict[int, tuple[_Pose, _Pose]] = {}
+        # covered by the card that arrives, for example in a graveyard
+        self._covered: list[tuple[_Pose, _Pose]] = []
         for uid in old.keys() - travelling:
             start = _pose(old[uid])
             if uid not in new:
-                # covered by the card that arrives, for example in a graveyard
-                self._shifts[uid] = start, start
+                self._covered.append((start, start))
             elif start != (end := _pose(new[uid])):
                 self._shifts[uid] = start, end
-        self._hidden = frozenset(self._shifts.keys() | (new.keys() & travelling))
+                self._in_place[uid] = start, end
 
     def draw(self, painter: Painter, progress: float, draw_board: DrawBoard) -> None:
-        draw_board(self._after, self._hidden)
         progress = progress * progress * (3 - 2 * progress)
-        # the cards that the step is about pass over the ones that only make room
-        for start, end in (*self._shifts.values(), *self._travels):
-            _draw_between(painter, start, end, progress)
+
+        def between(poses: tuple[_Pose, _Pose]) -> Callable[[], None]:
+            return lambda: _draw_between(painter, *poses, progress)
+
+        # a card that only makes room or turns keeps its depth, so that what lies on top of it stays on top
+        in_place = {uid: between(poses) for uid, poses in self._in_place.items()}
+        # the cards that the step is about pass over everything until they are where they arrive
+        in_place |= {uid: lambda: None for uid in self._arriving}
+        draw_board(self._after, InPlace(in_place, [between(poses) for poses in self._covered]))
+        for poses in self._travels:
+            _draw_between(painter, *poses, progress)
+
+
+class Return(Step):
+    """A card that the player let go of goes back to where it lies on the board, such as a Defender, which blocks from
+    there. It passes over everything on the way."""
+
+    def __init__(self, after: MatchView, lifted: PlacedCard):
+        super().__init__(after, RETURN_TIME)
+        self._lifted = lifted
+
+    def start(self, before: Board, after: Board) -> None:
+        super().start(before, after)
+        uid = self._lifted.view.uid
+        place = next(placed for placed in after.cards if placed.view.uid == uid)
+        self._poses = _pose(self._lifted), _pose(place)
+
+    def draw(self, painter: Painter, progress: float, draw_board: DrawBoard) -> None:
+        draw_board(self._after, InPlace({self._lifted.view.uid: lambda: None}))
+        _draw_between(painter, *self._poses, progress * progress * (3 - 2 * progress))
 
 
 def _pose(placed: PlacedCard) -> _Pose:
@@ -195,7 +230,7 @@ class Arrow(Step):
         self._target_cards = [cards[uid] for uid in self._targets]
 
     def draw(self, painter: Painter, progress: float, draw_board: DrawBoard) -> None:
-        draw_board(self._before, frozenset())
+        draw_board(self._before, InPlace())
         start = self._source_card.rect.center
         _draw_highlight(painter, self._source_card, ATTACKER)
         length = min(1.0, progress * 2.5)
@@ -205,8 +240,7 @@ class Arrow(Step):
             draw_arrow(painter, start, target.rect.center, length)
         if not self._target_cards:
             # directly at a player
-            plate = layout.OPPONENT_PLATE if self._own_attack else layout.OWN_PLATE
-            draw_arrow(painter, start, layout.avatar(plate).center, length)
+            draw_arrow(painter, start, layout.hand_of(not self._own_attack).center, length)
 
 
 def _draw_highlight(painter: Painter, placed: PlacedCard, highlight: Highlight) -> None:
@@ -252,7 +286,7 @@ class Battle(Step):
         ]
 
     def draw(self, painter: Painter, progress: float, draw_board: DrawBoard) -> None:
-        draw_board(self._before, frozenset())
+        draw_board(self._before, InPlace())
         # the numbers jump out and then stay
         jump = max(0.0, 1 - progress * 4)
         size = round(40 + 24 * jump)
@@ -273,7 +307,7 @@ class Shine(Step):
         self._uids = set(uids)
 
     def draw(self, painter: Painter, progress: float, draw_board: DrawBoard) -> None:
-        draw_board(self._after, frozenset())
+        draw_board(self._after, InPlace())
         strength = math.sin(math.pi * progress)
         for placed in self._after.cards:
             if placed.view.uid in self._uids:
@@ -288,7 +322,7 @@ class Banner(Step):
         self._title, self._color = text, color
 
     def draw(self, painter: Painter, progress: float, draw_board: DrawBoard) -> None:
-        draw_board(self._before, frozenset())
+        draw_board(self._before, InPlace())
         strength = min(1.0, 5 * progress, 5 * (1 - progress))
         band = pygame.Rect(0, 0, 900, 124)
         band.center = layout.RIBBON.center
@@ -468,4 +502,4 @@ class Stage:
             step = self._steps[0]
             step.draw(painter, min(1.0, self._elapsed / step.duration) if step.duration else 1.0, draw_board)
         else:
-            draw_board(self.board, frozenset())
+            draw_board(self.board, InPlace())

@@ -18,6 +18,10 @@ class Notice(StrEnum):
     SKIP_MANA = "skip_mana"
     # the mana was chosen for the player
     AUTOMATIC_PAYMENT = "automatic_payment"
+    # an attack during the mana phase, which skips it and the summon phase
+    ATTACK_FROM_MANA = "attack_from_mana"
+    # an attack during the summon phase while cards could still be played
+    ATTACK_FROM_SUMMON = "attack_from_summon"
 
 
 class HiddenNotices:

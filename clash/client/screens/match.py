@@ -7,17 +7,18 @@ import pygame
 from clash.cards import Card, Zone
 from clash.client import layout, skin, style
 from clash.client import match_texts as texts
-from clash.client.animation import Glide, Stage, Step, deal_steps, is_untouched, steps_for
-from clash.client.board import ZONE_OF, Board, GraveyardView, collection, pulse
+from clash.client.animation import Glide, Return, Stage, Step, deal_steps, draw_arrow, is_untouched, steps_for
+from clash.client.board import ZONE_OF, Board, GraveyardView, InPlace, collection, pulse
 from clash.client.card_faces import Face
 from clash.client.countdown import Countdown
 from clash.client.cursors import Cursor
 from clash.client.layout import PlacedCard
 from clash.client.match_controls import Button, MatchControls
-from clash.client.match_moves import Area, Question
+from clash.client.match_moves import Area, Question, Spot
 from clash.client.match_panels import Inspector, MatchChat, Plate, avatars_for, draw_rope, draw_tooltip, draw_turn
 from clash.client.painter import Painter
 from clash.client.screens.base import Screen
+from clash.client.style import Typeface
 from clash.client.widgets import Dialog, add_button
 from clash.protocol import messages as m
 from clash.rules import CardView, MatchView, Phase
@@ -125,7 +126,11 @@ class MatchScreen(Screen):
         """Shows the steps, after the ones that are still running. The view is the one that the server sent."""
         self.controls.start_animations()
         self._end_question()
-        if self._dropped:
+        if self._dropped and self._dropped.zone is Zone.BATTLE:
+            # the Defender flies back to where it blocks from, before the block is shown
+            steps = [Return(self._stage.final_view, self._dropped), *steps]
+            self._dropped = None
+        elif self._dropped:
             for step in steps:
                 if isinstance(step, Glide):
                     step.start_from(self._dropped)
@@ -304,11 +309,11 @@ class MatchScreen(Screen):
         if event.type == pygame.MOUSEBUTTONDOWN and event.button == pygame.BUTTON_LEFT:
             self._click(event.pos)
         elif event.type == pygame.MOUSEMOTION:
-            moves.point(_area_at(event.pos), event.pos)
+            moves.point(self._spot_at(event.pos), event.pos)
         elif event.type == pygame.MOUSEBUTTONUP and event.button == pygame.BUTTON_LEFT:
             if moves.holding is not None:
                 carried = self._carried(event.pos)
-                moves.release(_area_at(event.pos), event.pos)
+                moves.release(self._spot_at(event.pos), event.pos)
                 self._keep_drop(carried)
         elif event.type == pygame.MOUSEBUTTONDOWN and event.button == pygame.BUTTON_RIGHT:
             if moves.holding is not None:
@@ -345,7 +350,7 @@ class MatchScreen(Screen):
             self._hovered = None
             carried = self._carried(position)
         placed = self._card_at(position)
-        if moves.press(placed.view.uid if placed else None, _area_at(position), position):
+        if moves.press(placed.view.uid if placed else None, self._spot_at(position), position):
             if was_held:
                 self._keep_drop(carried)
             return
@@ -356,9 +361,20 @@ class MatchScreen(Screen):
             self.controls.click(placed.view.uid)
 
     def _keep_drop(self, carried: PlacedCard | None) -> None:
-        """A card that was played waits where it was let go, instead of jumping back into the hand first."""
-        if self.controls.waiting or self._question:
+        """A card that was played waits where it was let go, instead of jumping back into the hand first, and so does a
+        Defender until it flies back to block."""
+        if carried and (self.controls.waiting or self._question):
             self._dropped = carried
+
+    def _spot_at(self, position: tuple[int, int]) -> Spot | None:
+        """What letting go of the held card there would be on: a card, the opponent, or one of the areas."""
+        if self.controls.moves.aims_at_cards():
+            placed = self.board.card_at(position)
+            if placed and placed.zone is not Zone.HAND:
+                return placed.view.uid
+            if layout.OPPONENT_HAND.collidepoint(position):
+                return Area.OPPONENT
+        return _area_at(position)
 
     def cursor(self) -> Cursor:
         widget = super().cursor()
@@ -367,6 +383,10 @@ class MatchScreen(Screen):
             return widget
         moves = self.controls.moves
         if (held := moves.holding) is not None:
+            if moves.aims_at_cards():
+                if self._spot_at(position) in moves.open_targets:
+                    return Cursor.BLOCK if moves.blocks_over_attacker else Cursor.ATTACK
+                return Cursor.GRABBING if moves.carrying else Cursor.TARGET
             area, placed = _area_at(position), self._card_at(position)
             if area is None:
                 return Cursor.GRABBING
@@ -376,10 +396,10 @@ class MatchScreen(Screen):
             return Cursor.FORBIDDEN if problem else Cursor.GRABBING
         # in the order that a click looks for them
         placed = self._card_at(position)
-        if not self._graveyards and placed and placed.zone is Zone.HAND:
-            if self.controls.can_move:
-                return Cursor.GRAB
-        elif not self._graveyards and self.board.is_graveyard(position):
+        if not self._graveyards and placed and moves.can_pick_up(placed.view.uid):
+            return Cursor.GRAB
+        # a raised card of the hand lies over the graveyard
+        if not self._graveyards and not (placed and placed.zone is Zone.HAND) and self.board.is_graveyard(position):
             return Cursor.POINT
         if placed and placed.view.uid in self.controls.clickable:
             return Cursor.POINT
@@ -413,7 +433,7 @@ class MatchScreen(Screen):
         position = self.mouse_position()
         if self.controls.moves.holding is not None:
             self._hovered = None
-            self.controls.moves.over = _area_at(position) if position else None
+            self.controls.moves.over = self._spot_at(position) if position else None
             return
         placed = self._card_at(position)
         self._hovered = placed.view.uid if placed else None
@@ -433,30 +453,40 @@ class MatchScreen(Screen):
     # drawing
 
     def _carried(self, position: tuple[int, int]) -> PlacedCard | None:
-        """The held card as it follows the mouse: a card of the hand, leaning towards where it is taken."""
-        held = self.controls.moves.holding
-        if held is None:
+        """The held card as it follows the mouse, leaning towards where it is taken: a card of the hand as it lies in
+        the hand, a Defender as it lies in the battle zone."""
+        moves = self.controls.moves
+        if not moves.carrying:
             return None
-        view = next(card for card in self.board.view.own.hand if card.uid == held)
-        rect = pygame.Rect((0, 0), layout.card_size(layout.HAND_WIDTH))
+        held = moves.holding
+        placed = next(placed for placed in self.board.cards if placed.view.uid == held)
+        if placed.zone is Zone.HAND:
+            size, face = layout.card_size(layout.HAND_WIDTH), Face.FULL
+        else:
+            size, face = placed.size, placed.face
+        rect = pygame.Rect((0, 0), size)
         rect.center = position
-        return PlacedCard(view, Zone.HAND, rect, rect.size, Face.FULL, layout.held_tilt(position))
+        return PlacedCard(placed.view, placed.zone, rect, size, face, layout.held_tilt(position))
 
     def draw_natively(self, painter: Painter) -> None:
         mouse = self.mouse_position()
         # also over the widgets
-        carried = self._carried(self.app.pointer()) if self.controls.moves.holding is not None else None
+        carried = self._carried(self.app.pointer())
         painter.background(self._arena, layout.RIBBON.centery / layout.SCREEN.height)
 
-        def draw_board(board: Board, hidden: frozenset[int]) -> None:
+        def draw_board(board: Board, in_place: InPlace) -> None:
             lifted = carried or self._dropped
-            if lifted and any(card.uid == lifted.view.uid for card in board.view.own.hand):
-                hidden |= {lifted.view.uid}
-            else:
+            # a Defender is held from the battle zone; a card that was played only waits while it is in the hand
+            from_battle = lifted is not None and lifted.zone is Zone.BATTLE
+            own = (*board.view.own.hand, *(board.view.own.battle if from_battle else ()))
+            if not (lifted and any(card.uid == lifted.view.uid for card in own)):
                 lifted = None
-            board.draw(painter, self.controls, None if self._graveyards else self._hovered, hidden)
+            hidden = frozenset({lifted.view.uid} if lifted else ())
+            board.draw(painter, self.controls, None if self._graveyards else self._hovered, hidden, in_place)
             if lifted and not carried:
                 _draw_lifted(painter, lifted, self._cards)
+            self._draw_arrows(painter, board, mouse)
+            self._draw_forecast(painter, board)
             # under whatever moves or flashes
             if not self._stage.shows_banner:
                 # on the middle line, which the ribbon covers while it is there
@@ -515,6 +545,52 @@ class MatchScreen(Screen):
             painter.nine_slice("banner_3slice", rect, 32, opacity=0.55)
         color = style.WARNING if refused else style.GOLD if needs_attention else style.TEXT
         painter.paragraph(prompt, layout.RIBBON_TEXT, style.HEADING - 2, color, smallest=14, centered=True)
+
+    def _draw_arrows(self, painter: Painter, board: Board, mouse: tuple[int, int] | None) -> None:
+        """The arrow that the player aims, and the attack that waits for the decision to block."""
+        placed = {card.view.uid: card for card in board.cards}
+        moves = self.controls.moves
+        held = moves.holding
+        if moves.aiming and held in placed:
+            start = placed[held].rect.center
+            for target in moves.pinned:
+                draw_arrow(painter, start, placed[target].rect.center, 1.0)
+            if mouse:
+                draw_arrow(painter, start, mouse, 1.0)
+        decision = board.view.decision
+        if decision and decision.attack_target and not self._stage.is_busy and decision.source in placed:
+            start = placed[decision.source].rect.center
+            for target in decision.attacked:
+                if target in placed:
+                    draw_arrow(painter, start, placed[target].rect.center, 1.0)
+            if not decision.attacked:
+                draw_arrow(painter, start, layout.hand_of(decision.player == board.view.player).center, 1.0)
+
+    def _draw_forecast(self, painter: Painter, board: Board) -> None:
+        """Both powers and what the battle would do, at the card that letting go would fight."""
+        moves = self.controls.moves
+        forecast = moves.forecast
+        if not forecast:
+            return
+        placed = {card.view.uid: card for card in board.cards}
+        # the attacker is the card under the mouse while blocking, and the held one while attacking
+        attacker, defender = (moves.over, moves.holding) if moves.blocks_over_attacker else (moves.holding, moves.over)
+        if moves.over not in placed:
+            return
+        card = placed[moves.over]
+        names = self.controls.card(attacker).name, self.controls.card(defender).name
+        rect = pygame.Rect(0, 0, 300, 70)
+        rect.midbottom = card.rect.centerx, card.rect.top - 8
+        if rect.top < layout.SCREEN.top + 8:
+            rect.midtop = card.rect.centerx, card.rect.bottom + 8
+        rect.clamp_ip(layout.SCREEN)
+        painter.nine_slice("tooltip_9slice", rect, 14)
+        if moves.blocks_over_attacker:
+            painter.image("icons/icon_shield.png", pygame.Rect(rect.left + 12, rect.top + 10, 26, 26), color=style.GOOD)
+        powers = f"{forecast.attacker_power}  vs  {forecast.defender_power}"
+        painter.text(powers, (rect.centerx, rect.top + 23), style.BODY, style.TEXT, Typeface.DISPLAY, "center")
+        result = texts.forecast(*names, forecast.attacker_destroyed, forecast.defender_destroyed)
+        painter.text(result, (rect.centerx, rect.bottom - 20), style.SMALL, style.SOFT_TEXT, anchor="center")
 
     def _draw_plates(self, painter: Painter, view: MatchView) -> None:
         latest = self.controls.view

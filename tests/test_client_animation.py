@@ -58,7 +58,7 @@ def test_every_animation_of_random_matches_can_be_drawn_and_ends_at_the_right_po
             kinds.update(type(step).__name__ for step in steps)
             stage.add(steps)
             while stage.is_busy:
-                stage.draw(painter, lambda board, hidden: board.draw(painter, controls, None, hidden))
+                stage.draw(painter, lambda board, in_place: board.draw(painter, controls, None, in_place=in_place))
                 stage.advance(0.23)
             # what auras and effects make of the cards only comes with views, never from events
             assert replace(stage.view, actions=view.actions, decision=view.decision, result=view.result, states=view.states) == view
@@ -144,6 +144,60 @@ def test_card_turns_over_when_it_is_drawn_or_played_from_a_hidden_hand():
             stage.advance(stage._steps[0].duration)
         start, end = stage._steps[0]._travels[0]
         assert (start.card, end.card) == (None, expected)
+
+
+class DrawnCards(Painter):
+    """Remembers the names of the cards that it draws face up, in the order it draws them."""
+
+    def __init__(self):
+        super().__init__(NoScreen())
+        self.drawn = []
+
+    def card(self, card, face, center, size, angle=0.0, *arguments, **options):
+        if card:
+            self.drawn.append(card.name)
+        super().card(card, face, center, size, angle, *arguments, **options)
+
+
+def drawn_halfway_through_the_first_move(view, events):
+    """The names of the cards as they are drawn halfway through the first step that moves or turns cards."""
+    stage = Stage(view)
+    controls = MatchControls(CARDS, view, lambda request: None, lambda *question: None)
+    stage.add(steps_for(view, seen(events, ME), CARDS))
+    while not (isinstance(stage._steps[0], Glide) and stage._steps[0].duration):
+        stage.advance(stage._steps[0].duration)
+    stage.advance(stage._steps[0].duration / 2)
+    painter = DrawnCards()
+    stage.draw(painter, lambda board, in_place: board.draw(painter, controls, None, in_place=in_place))
+    return painter.drawn, stage._steps[0].after
+
+
+def mana_in_layout_order(view):
+    return [CARDS[placed.view.card].name for placed in Board(view).cards if placed.zone is Zone.MANA and placed.view.uid in {c.uid for c in view.own.mana}]
+
+
+def test_mana_that_makes_room_keeps_its_depth_and_the_card_put_into_mana_flies_over_everything():
+    # the Fire card comes between the Earth and the Water one, so the Water one moves right
+    table = Table(Phase.MANA, {"mana": ["Volta", "Terrane", "June"], "hand": ["Zrul", "Flux"]})
+    view = view_for(table.match, ME)
+
+    drawn, after = drawn_halfway_through_the_first_move(view, table.match.play_mana(ME, table.mine("Zrul")))
+
+    assert mana_in_layout_order(after) == ["Volta", "Terrane", "Zrul", "June"]
+    assert drawn[:3] == ["Volta", "Terrane", "June"]
+    # until it lies in its place, also over the hand
+    assert drawn[-1] == "Zrul" and drawn.count("Zrul") == 1
+
+
+def test_mana_that_turns_to_pay_keeps_its_depth_while_it_turns():
+    table = Table(Phase.SUMMON, {"mana": ["Volta", "Terrane", "Zrul", "June"], "hand": ["Hulor"]})
+    view = view_for(table.match, ME)
+    payment = (table.mine("Volta", "mana"), table.mine("Zrul", "mana"))
+
+    drawn, after = drawn_halfway_through_the_first_move(view, table.match.play_card(ME, table.mine("Hulor"), payment))
+
+    assert mana_in_layout_order(after) == ["Volta", "Terrane", "Zrul", "June"]
+    assert drawn[:4] == ["Volta", "Terrane", "Zrul", "June"]
 
 
 @pytest.mark.parametrize(

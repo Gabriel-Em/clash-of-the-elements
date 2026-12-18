@@ -41,6 +41,9 @@ def _back_row(top: int) -> dict[Zone, pygame.Rect]:
 OPPONENT_ZONES = _back_row(76) | {Zone.BATTLE: _board(218, BATTLE_HEIGHT)}
 OWN_ZONES = {Zone.BATTLE: _board(476, BATTLE_HEIGHT)} | _back_row(730) | {Zone.HAND: _board(872, 208)}
 
+# where the opponent's hand hangs in from the top, which an arrow attacks the opponent on, also without cards in it
+OPPONENT_HAND = pygame.Rect(626, 0, 680, OPPONENT_ZONES[Zone.MANA].top - 8)
+
 RIBBON = pygame.Rect(392, 432, 1148, 80)
 # between its gems and between its lines of light: one row of text as wide as it gets, or two small ones
 RIBBON_TEXT = RIBBON.inflate(-88, -36)
@@ -217,6 +220,11 @@ def place_hand(views: Sequence[CardView]) -> list[PlacedCard]:
         rect.top = OWN_ZONES[Zone.HAND].top + round(abs(place) ** 2 * FAN_DROP)
         placed.append(PlacedCard(view, Zone.HAND, rect, size, Face.FULL, place * FAN_ANGLE))
     return placed
+
+
+def hand_of(own: bool) -> pygame.Rect:
+    """Where a player's hand is, which a direct attack on them aims at."""
+    return OWN_ZONES[Zone.HAND] if own else OPPONENT_HAND
 
 
 def held_tilt(point: tuple[float, float]) -> float:

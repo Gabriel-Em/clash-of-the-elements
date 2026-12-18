@@ -1,10 +1,11 @@
-"""What the gestures on the board mean: cards dragged into mana or into battle, and the mana that pays for them.
+"""What the gestures on the board mean: cards dragged into mana or into battle, the mana that pays for them, arrows from
+attackers to what they attack, and Defenders dragged onto an attacker.
 
-What is allowed comes from the server: the actions, the reasons and the suggested payments in the view. Nothing here
-knows the rules, except that a payment needs a card of the right element.
+What is allowed comes from the server: the actions, the decision, the reasons, the forecasts and the suggested payments
+in the view. Nothing here knows the rules, except that a payment needs a card of the right element.
 """
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Hashable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING
@@ -12,9 +13,20 @@ from typing import TYPE_CHECKING
 from clash.cards import CardType
 from clash.client import match_texts as texts
 from clash.client.hidden_notices import Notice
-from clash.client.interaction import Clicked, Dropped, Gesture, Grip, Interaction, Missed, Outcome, Point, Targets
+from clash.client.interaction import (
+    Clicked,
+    Dropped,
+    Gesture,
+    Grip,
+    Interaction,
+    Missed,
+    Outcome,
+    Point,
+    State,
+    Targets,
+)
 from clash.protocol import messages as m
-from clash.rules import MatchView, Phase
+from clash.rules import Attack, Decision, DecisionKind, Forecast, MatchView, Phase, Refusal
 
 if TYPE_CHECKING:
     from clash.client.match_controls import MatchControls
@@ -24,20 +36,25 @@ REFUSAL_TIME = 5.0
 
 
 class Area(StrEnum):
-    """Where a card can be let go."""
+    """Where a card can be let go, other than on a card."""
 
     MANA = "mana"
     BATTLE = "battle"
     # where the opponent's cards lie
     THEIRS = "theirs"
+    # the opponent's plate, which an arrow attacks the opponent on
+    OPPONENT = "opponent"
 
 
-# what has a meaning as a target, in each phase; the rest says why not
+# what has a meaning as a target for a card of the hand, in each phase; the rest says why not
 TARGETS = {
     Phase.MANA: Targets(frozenset({Area.MANA, Area.BATTLE})),
     Phase.SUMMON: Targets(frozenset({Area.BATTLE})),
     Phase.ATTACK: Targets(frozenset()),
 }
+
+# where a card can be let go, or what an arrow can point at: an area, or the uid of a card
+type Spot = Area | int
 
 
 @dataclass(frozen=True)
@@ -60,8 +77,8 @@ class MatchMoves:
         self._interaction = Interaction()
         # mana that the player selected to pay with, in the order of the clicks
         self.selected: list[int] = []
-        # where the mouse has the held card
-        self.over: Area | None = None
+        # what the mouse has the held card or arrow over
+        self.over: Spot | None = None
         self.refusal: str | None = None
         self._refusal_left = 0.0
         self._advanced: MatchView | None = None
@@ -73,6 +90,12 @@ class MatchMoves:
 
     def _sync(self) -> None:
         controls = self._controls
+        if block := self._block:
+            self._interaction.resume()
+            carry = Gesture(Grip.CARRY, (Targets(frozenset({block.source})),))
+            reasons = [refusal.uid for refusal in block.reasons]
+            self._interaction.offer({uid: carry for uid in block.options}, clickable=reasons)
+            return
         if not controls.can_move:
             self._interaction.wait()
             return
@@ -80,7 +103,38 @@ class MatchMoves:
         view = controls.view
         carry = Gesture(Grip.CARRY, (TARGETS[view.phase],))
         # also cards that can't be played, so that dropping one says why
-        self._interaction.offer({card.uid: carry for card in view.own.hand}, clickable=view.actions.ready_mana)
+        gestures = {card.uid: carry for card in view.own.hand}
+        gestures |= {attack.attacker: Gesture(Grip.AIM, self._attack_targets(attack)) for attack in self._attacks}
+        idle = [refusal.uid for refusal in view.actions.reasons if refusal.uid not in gestures]
+        self._interaction.offer(gestures, clickable=(*view.actions.ready_mana, *idle))
+
+    def _attack_targets(self, attack: Attack) -> tuple[Targets, ...]:
+        groups = []
+        if attack.creatures:
+            groups.append(Targets(frozenset(attack.creatures)))
+        if attack.safeguards:
+            safeguards = frozenset(card.uid for card in self._controls.view.opponent.safeguards)
+            groups.append(Targets(safeguards, attack.safeguards))
+        if attack.player:
+            groups.append(Targets(frozenset({Area.OPPONENT})))
+        return tuple(groups)
+
+    @property
+    def _attacks(self) -> tuple[Attack, ...]:
+        """Also before the attack phase, for an attack that passes the phases on the way."""
+        actions = self._controls.view.actions
+        return actions.attacks if self._controls.view.phase is Phase.ATTACK else actions.next_attacks
+
+    @property
+    def _block(self) -> Decision | None:
+        """The block that this player decides on, while they are free to."""
+        controls = self._controls
+        decision = controls.view.decision
+        if controls.waiting or controls.paused or controls.busy or controls.view.result:
+            return None
+        if decision and decision.kind is DecisionKind.BLOCK and decision.player == controls.view.player:
+            return decision
+        return None
 
     # what the screen shows
 
@@ -88,6 +142,28 @@ class MatchMoves:
     def holding(self) -> int | None:
         self._sync()
         return self._interaction.source
+
+    @property
+    def aiming(self) -> bool:
+        """Whether an arrow follows the mouse."""
+        self._sync()
+        return self._interaction.state is State.AIMING
+
+    @property
+    def carrying(self) -> bool:
+        """Whether the held card itself follows the mouse."""
+        return self.holding is not None and self._interaction.grip is Grip.CARRY
+
+    @property
+    def pinned(self) -> tuple[Hashable, ...]:
+        """Targets of the arrow that are already chosen, in the order they were."""
+        return self._interaction.pinned
+
+    @property
+    def open_targets(self) -> set[Hashable]:
+        """What the held card or arrow can still be let go on."""
+        self._sync()
+        return self._interaction.open_targets
 
     @property
     def usable(self) -> Sequence[int]:
@@ -101,27 +177,56 @@ class MatchMoves:
     def paying(self) -> tuple[int, ...]:
         """The mana that would pay for the held card."""
         held = self.holding
-        if held is None or self.problem(held, Area.BATTLE):
+        if held is None or not self._in_hand(held) or self.problem(held, Area.BATTLE):
             return ()
         return self._payment(held)
 
     @property
     def open_areas(self) -> set[Area]:
         held = self.holding
-        return {area for area in (Area.MANA, Area.BATTLE) if held is not None and not self.problem(held, area)}
+        if held is None or not self._in_hand(held):
+            return set()
+        return {area for area in (Area.MANA, Area.BATTLE) if not self.problem(held, area)}
 
     @property
     def invites_mana(self) -> bool:
         return bool(self._controls.can_move and self._controls.view.actions.play_as_mana)
 
+    @property
+    def forecast(self) -> Forecast | None:
+        """What the battle would do that letting go where the mouse is starts."""
+        held, over = self.holding, self.over
+        if not self.aims_at_cards() or over not in self.open_targets:
+            return None
+        if block := self._block:
+            return next(forecast for forecast in block.forecasts if forecast.creature == held)
+        attack = next(attack for attack in self._attacks if attack.attacker == held)
+        return next((forecast for forecast in attack.forecasts if forecast.creature == over), None)
+
+    @property
+    def blocks_over_attacker(self) -> bool:
+        """Whether letting go now would block."""
+        block = self._block
+        return bool(block) and self.holding is not None and self.over == block.source
+
+    def can_pick_up(self, uid: int) -> bool:
+        """Whether a press on the card picks it up, or starts an arrow from it."""
+        self._sync()
+        return self._interaction.can_pick_up(uid)
+
     def takes_click(self, uid: int) -> bool:
         return self._controls.can_move and uid in self._controls.view.actions.ready_mana
 
+    def aims_at_cards(self) -> bool:
+        """Whether the held card is let go on cards, rather than on areas."""
+        held = self.holding
+        return held is not None and not self._in_hand(held)
+
     def problem(self, uid: int, area: Area) -> str | None:
-        """Why the card can't be let go there."""
+        """Why the card of the hand can't be let go there."""
         controls = self._controls
         view, name = controls.view, controls.card(uid).name
-        if area is Area.THEIRS:
+        if area in (Area.THEIRS, Area.OPPONENT):
             return texts.DROP_ON_OWN_SIDE
         if area is Area.MANA:
             return None if uid in view.actions.play_as_mana else texts.MANA_IS_OVER
@@ -141,22 +246,22 @@ class MatchMoves:
 
     # what the player does
 
-    def press(self, card: int | None, area: Area | None, position: Point) -> bool:
+    def press(self, card: int | None, spot: Spot | None, position: Point) -> bool:
         """Returns whether the press was for the moves, and so for nothing else."""
         self._sync()
         was_held = self._interaction.source is not None
-        self.over = area
-        outcome = self._interaction.press(card, area, position)
+        self.over = spot
+        outcome = self._interaction.press(card, spot, position)
         self._follow(outcome)
         return was_held or outcome is not None or self._interaction.source is not None
 
-    def point(self, area: Area | None, position: Point) -> None:
-        self.over = area
+    def point(self, spot: Spot | None, position: Point) -> None:
+        self.over = spot
         self._interaction.move(position)
 
-    def release(self, area: Area | None, position: Point) -> None:
+    def release(self, spot: Spot | None, position: Point) -> None:
         self._sync()
-        self._follow(self._interaction.release(area, position))
+        self._follow(self._interaction.release(spot, position))
 
     def back(self) -> None:
         self._interaction.back()
@@ -170,24 +275,78 @@ class MatchMoves:
     def _follow(self, outcome: Outcome | None) -> None:
         match outcome:
             case Clicked(card=uid):
-                if uid in self.selected:
-                    self.selected.remove(uid)
-                else:
-                    self.selected.append(uid)
+                self._clicked(uid)
+            case Dropped(card=uid, on=on) if self._block:
+                self._refuse(None)
+                self._controls.send(m.Answer((uid,), self._block.number))
+            case Dropped(card=uid, on=on) if not self._in_hand(uid):
+                self._attack(uid, on)
+            case Missed(card=uid, on=spot) if not self._in_hand(uid):
+                self._missed_target(uid, spot)
             case Dropped(card=uid, on=(area,)) | Missed(card=uid, on=area):
                 self._drop(uid, area)
 
+    def _clicked(self, uid: int) -> None:
+        if uid in self._controls.view.actions.ready_mana and not self._block:
+            if uid in self.selected:
+                self.selected.remove(uid)
+            else:
+                self.selected.append(uid)
+            return
+        reasons = self._block.reasons if self._block else self._controls.view.actions.reasons
+        self._refuse(self._reason(uid, reasons))
+
+    def _missed_target(self, uid: int, spot: Spot) -> None:
+        """A card that an arrow can't point at says why."""
+        if self._block or not isinstance(spot, int):
+            return
+        attack = next(attack for attack in self._attacks if attack.attacker == uid)
+        self._refuse(self._reason(spot, attack.reasons))
+
+    def _reason(self, uid: int, reasons: Sequence[Refusal]) -> str | None:
+        reason = next((refusal.reason for refusal in reasons if refusal.uid == uid), None)
+        return reason and texts.refusal(self._name(uid), reason)
+
+    def _name(self, uid: int) -> str:
+        number = self._controls.safeguard_number(uid)
+        return f"Safeguard {number}" if number else self._controls.card(uid).name
+
+    def _refuse(self, reason: str | None) -> None:
+        self.refusal, self._refusal_left = reason, REFUSAL_TIME
+
+    def _attack(self, attacker: int, on: tuple[Hashable, ...]) -> None:
+        view = self._controls.view
+        advance = view.phase is not Phase.ATTACK
+        attack = next(attack for attack in self._attacks if attack.attacker == attacker)
+        if on == (Area.OPPONENT,):
+            request = m.AttackPlayer(attacker, advance)
+        elif on[0] in attack.creatures:
+            request = m.AttackCreature(attacker, on[0], advance)
+        else:
+            request = m.AttackSafeguards(attacker, on, advance)
+        self._refuse(None)
+        questions = []
+        if view.phase is Phase.MANA and view.own.hand:
+            questions.append(Question(Notice.ATTACK_FROM_MANA, texts.ATTACK_TITLE, texts.ATTACK_FROM_MANA, "Attack"))
+        elif view.phase is Phase.SUMMON and view.actions.play:
+            text = texts.ATTACK_FROM_SUMMON
+            questions.append(Question(Notice.ATTACK_FROM_SUMMON, texts.ATTACK_TITLE, text, "Attack"))
+        self._ask(questions, request, view)
+
     def _drop(self, uid: int, area: Area) -> None:
         if problem := self.problem(uid, area):
-            self.refusal, self._refusal_left = problem, REFUSAL_TIME
+            self._refuse(problem)
             return
-        self.refusal = None
+        self._refuse(None)
         if area is Area.MANA:
             self._controls.send(m.PlayMana(uid))
             return
         view = self._controls.view
         request = m.PlayCard(uid, self._payment(uid), advance=view.phase is Phase.MANA)
         self._ask(self._questions(uid, request), request, view)
+
+    def _in_hand(self, uid: int) -> bool:
+        return any(card.uid == uid for card in self._controls.view.own.hand)
 
     def _payment(self, uid: int) -> tuple[int, ...]:
         if self.selected:

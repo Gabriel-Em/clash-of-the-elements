@@ -1,5 +1,5 @@
 import pytest
-from table import BY_NAME, CARDS, ME, OPPONENT, Table, card, engaged
+from table import BY_NAME, CARDS, ME, OPPONENT, Table, card, engaged, sick
 
 from clash.cards import Action, CardType, Effect, Side, State, Trigger, Zone
 from clash.client.hidden_notices import Notice
@@ -38,9 +38,9 @@ class Player:
             m.PlayCard: (match.play_card, lambda r: (r.uid, r.mana, r.advance)),
             m.NextPhase: (match.next_phase, lambda r: ()),
             m.EndTurn: (match.end_turn, lambda r: ()),
-            m.AttackCreature: (match.attack_creature, lambda r: (r.attacker, r.target)),
-            m.AttackSafeguards: (match.attack_safeguards, lambda r: (r.attacker, r.safeguards)),
-            m.AttackPlayer: (match.attack_player, lambda r: (r.attacker,)),
+            m.AttackCreature: (match.attack_creature, lambda r: (r.attacker, r.target, r.advance)),
+            m.AttackSafeguards: (match.attack_safeguards, lambda r: (r.attacker, r.safeguards, r.advance)),
+            m.AttackPlayer: (match.attack_player, lambda r: (r.attacker, r.advance)),
             m.Answer: (match.answer, lambda r: (r.chosen,)),
         }
         command, values = arguments[type(request)]
@@ -68,10 +68,16 @@ class Player:
     def moves(self):
         return self.controls.moves
 
-    def drop(self, uid, area):
+    def drop(self, uid, spot):
         self.moves.press(uid, None, HOME)
-        self.moves.point(area, AWAY)
-        self.moves.release(area, AWAY)
+        self.moves.point(spot, AWAY)
+        self.moves.release(spot, AWAY)
+
+    def aim(self, attacker, *targets):
+        """Drags an arrow to the first target, and clicks each further one while the arrow follows the mouse."""
+        self.drop(attacker, targets[0])
+        for target in targets[1:]:
+            self.moves.press(target if isinstance(target, int) else None, target, AWAY)
 
     def confirm_all(self):
         """Answers each question as it comes. Returns what they were about."""
@@ -503,53 +509,186 @@ def test_refused_advance_is_not_sent_again_and_again():
 # attacking
 
 
-def test_attacking_safeguards():
+def test_only_end_turn_is_a_button_in_the_attack_phase():
+    player = attack_player(["Rockoz"])
+
+    assert player.buttons() == {"End turn": True}
+
+
+def test_double_breaker_pins_its_first_arrow_and_attacks_with_the_second():
     player = attack_player(["Rockoz"])
     table = player.table
-    assert player.buttons() == {"Attack safeguards": False, "Attack a creature": False, "End turn": True}
-    player.click(table.mine("Rockoz"))
-    assert player.buttons() == {"Attack safeguards": True, "Attack a creature": False, "End turn": True}
+    first, fifth = table.safeguards(1, 5)
+    rockoz = table.mine("Rockoz")
 
-    player.press("Attack safeguards")
-    assert player.controls.prompt == "Choose 2 safeguards to break with Rockoz."
+    player.aim(rockoz, first)
+    assert (player.sent, player.moves.holding, player.moves.pinned) == ([], rockoz, (first,))
+    player.moves.press(fifth, fifth, AWAY)
+
+    assert player.sent == [m.AttackSafeguards(rockoz, (first, fifth))]
+    assert player.moves.holding is None
+
+
+def test_right_click_takes_back_the_pinned_arrow_and_keeps_aiming():
+    player = attack_player(["Rockoz"])
+    table = player.table
     first, third, fifth = table.safeguards(1, 3, 5)
-    player.click(first)
-    assert player.buttons()["Attack"] is False
-    player.click(fifth, third)
-    player.press("Attack")
+    rockoz = table.mine("Rockoz")
+    player.aim(rockoz, first)
 
-    assert player.sent == [m.AttackSafeguards(table.mine("Rockoz"), (first, fifth))]
+    player.moves.back()
+    assert (player.moves.holding, player.moves.pinned) == (rockoz, ())
+    player.moves.press(third, third, AWAY)
+    player.moves.press(fifth, fifth, AWAY)
+
+    assert player.sent == [m.AttackSafeguards(rockoz, (third, fifth))]
 
 
 def test_attacking_a_creature():
     player = attack_player(["Zrul"], [engaged("Ejzif"), "Flux", engaged("Volta")])
     table = player.table
-    player.click(table.mine("Zrul", "battle"))
-    player.press("Attack a creature")
-    assert set(player.controls.clickable) == {table.theirs("Ejzif"), table.theirs("Volta")}
+    zrul = table.mine("Zrul", "battle")
 
-    player.click(table.theirs("Ejzif"), table.theirs("Volta"))
-    player.press("Attack")
+    player.aim(zrul, table.theirs("Volta"))
 
-    assert player.sent == [m.AttackCreature(table.mine("Zrul", "battle"), table.theirs("Volta"))]
+    assert player.sent == [m.AttackCreature(zrul, table.theirs("Volta"))]
+    player.deliver()
+    assert table.names(OPPONENT, "graveyard") == ["Volta"]
 
 
-def test_attacking_the_opponent_needs_no_target():
+def test_creature_that_cant_be_attacked_says_why_and_nothing_is_sent():
+    player = attack_player(["Zrul"], ["Flux"], safeguards=[])
+    zrul = player.table.mine("Zrul", "battle")
+
+    player.aim(zrul, player.table.theirs("Flux"))
+
+    assert player.sent == []
+    assert player.moves.refusal == "Flux: Only engaged creatures can be attacked."
+    assert player.moves.holding is None
+
+
+def test_warden_says_why_it_cant_attack_a_safeguard():
+    player = attack_player(["Jugguro, The Protector"], [engaged("Ejzif")])
+    first = player.table.safeguards(1)[0]
+
+    player.aim(player.table.mine("Jugguro, The Protector"), first)
+
+    assert player.sent == []
+    assert player.moves.refusal == "Safeguard 1: A Warden only attacks creatures."
+
+
+def test_attacking_the_opponent():
     player = attack_player(["Zrul"], safeguards=[])
-    assert player.buttons() == {"Attack opponent!": False, "Attack a creature": False, "End turn": True}
-    player.click(player.table.mine("Zrul", "battle"))
-    player.press("Attack opponent!")
+    zrul = player.table.mine("Zrul", "battle")
 
+    player.aim(zrul, Area.OPPONENT)
+
+    assert player.sent == [m.AttackPlayer(zrul)]
     player.deliver()
     assert player.table.match.result.winner == ME
-    assert player.buttons() == {}
 
 
-def test_creature_that_only_attacks_creatures_has_only_that_button():
-    player = attack_player(["Jugguro, The Protector"], [engaged("Ejzif")])
-    player.click(player.table.mine("Jugguro, The Protector"))
+def test_opponent_is_no_target_while_they_have_safeguards():
+    player = attack_player(["Zrul"])
+    zrul = player.table.mine("Zrul", "battle")
+    player.moves.press(zrul, None, HOME)
+    player.moves.point(None, AWAY)
 
-    assert player.buttons() == {"Attack safeguards": False, "Attack a creature": True, "End turn": True}
+    assert Area.OPPONENT not in player.moves.open_targets
+    assert set(player.moves.open_targets) == set(player.table.safeguards(1, 2, 3, 4, 5))
+
+
+def test_letting_go_of_an_arrow_on_nothing_sends_nothing():
+    player = attack_player(["Zrul"])
+
+    player.aim(player.table.mine("Zrul", "battle"), None)
+
+    assert (player.sent, player.moves.holding, player.moves.refusal) == ([], None, None)
+
+
+def test_creature_that_cant_attack_says_why_when_it_is_clicked():
+    player = attack_player(["Zrul", sick("Flux")])
+    flux = player.table.mine("Flux", "battle")
+
+    player.click(flux)
+
+    assert player.moves.holding is None
+    assert player.moves.refusal == "Flux: Summoned this turn."
+
+
+def test_forecast_while_aiming_at_a_creature():
+    player = attack_player(["Zrul"], [engaged("Volta")])
+    volta = player.table.theirs("Volta")
+    player.moves.press(player.table.mine("Zrul", "battle"), None, HOME)
+    assert player.moves.forecast is None
+
+    player.moves.point(volta, AWAY)
+
+    forecast = player.moves.forecast
+    assert (forecast.creature, forecast.attacker_power, forecast.defender_power) == (volta, 3000, 1000)
+    assert (forecast.attacker_destroyed, forecast.defender_destroyed) == (False, True)
+
+
+# attacks that pass the phases before the attack phase
+
+
+def test_attack_from_the_summon_phase_asks_first_when_cards_could_still_be_played():
+    table = Table(Phase.SUMMON, {"battle": ["Zrul"], "hand": ["Hulor"], "mana": ["Zrul"] * 2}, {"battle": [engaged("Volta")]})
+    player = Player(table)
+    zrul, volta = table.mine("Zrul", "battle"), table.theirs("Volta")
+
+    player.aim(zrul, volta)
+    assert player.sent == []
+    assert player.confirm_all() == [Notice.ATTACK_FROM_SUMMON]
+
+    assert player.sent == [m.AttackCreature(zrul, volta, advance=True)]
+    player.deliver()
+    assert (table.match.phase, table.names(OPPONENT, "graveyard")) == (Phase.ATTACK, ["Volta"])
+
+
+def test_attack_from_the_summon_phase_with_nothing_to_play_asks_nothing():
+    table = Table(Phase.SUMMON, {"battle": ["Zrul"], "hand": ["Baraq"], "mana": ["Zrul"] * 2}, {"safeguards": []})
+    player = Player(table)
+    zrul = table.mine("Zrul", "battle")
+
+    player.aim(zrul, Area.OPPONENT)
+
+    assert player.asked == []
+    assert player.sent == [m.AttackPlayer(zrul, advance=True)]
+
+
+def test_attack_from_the_mana_phase_asks_first():
+    table = Table(Phase.MANA, {"battle": ["Zrul"], "hand": ["Flux"]})
+    player = Player(table)
+    zrul, first = table.mine("Zrul", "battle"), table.safeguards(1)[0]
+
+    player.aim(zrul, first)
+
+    assert player.confirm_all() == [Notice.ATTACK_FROM_MANA]
+    assert player.sent == [m.AttackSafeguards(zrul, (first,), advance=True)]
+    player.deliver()
+    assert table.match.phase is Phase.ATTACK
+
+
+def test_canceled_attack_from_the_mana_phase_sends_nothing():
+    table = Table(Phase.MANA, {"battle": ["Zrul"], "hand": ["Flux"]})
+    player = Player(table)
+
+    player.aim(table.mine("Zrul", "battle"), table.safeguards(1)[0])
+    player.asked.clear()
+
+    assert player.sent == []
+    assert player.moves.holding is None
+
+
+def test_creature_that_can_attack_later_in_the_turn_can_be_aimed_with_in_the_mana_phase():
+    table = Table(Phase.MANA, {"battle": ["Zrul", sick("Flux")], "hand": ["June"]})
+    player = Player(table)
+
+    player.moves.press(table.mine("Zrul", "battle"), None, HOME)
+    player.moves.point(None, AWAY)
+
+    assert player.moves.aiming
 
 
 # choices that the rules ask for
@@ -594,34 +733,113 @@ def test_lydia_can_only_be_confirmed_with_two_creatures_when_there_are_as_many()
 @pytest.mark.parametrize(
     ("attack", "text"),
     [
-        (lambda t: t.attack_safeguards("Rockoz", 4, 2), "attacks your safeguards 2 and 4 with Rockoz."),
-        (lambda t: t.attack_creature("Rockoz", "Baraq"), "attacks your Baraq with Rockoz."),
+        (
+            lambda t: t.attack_safeguards("Rockoz", 4, 2),
+            "Your opponent attacks your safeguards 2 and 4 with Rockoz. Drag a Defender onto Rockoz, or lose "
+            "safeguards 2 and 4.",
+        ),
+        (
+            lambda t: t.attack_creature("Rockoz", "Baraq"),
+            "Your opponent attacks your Baraq with Rockoz. Drag a Defender onto Rockoz, or let Baraq fight it.",
+        ),
     ],
 )
-def test_blocking(attack, text):
+def test_blocking_by_dragging_the_defender_onto_the_attacker(attack, text):
     table = Table(Phase.ATTACK, {"battle": ["Rockoz"]}, {"battle": ["Hulor", engaged("Baraq")]})
     attack(table)
     player = Player(table, OPPONENT)
-    assert text in player.controls.prompt
-    assert player.buttons() == {"Block": False, "Don't block": True}
+    assert player.controls.prompt == text
+    assert player.buttons() == {"Don't block": True}
 
-    player.click(table.theirs("Hulor"))
-    player.press("Block")
+    player.drop(table.theirs("Hulor"), table.mine("Rockoz"))
 
     assert player.sent == [m.Answer((table.theirs("Hulor"),), 1)]
     player.deliver()
     assert table.names(OPPONENT, "graveyard") == ["Hulor"]
 
 
-def test_not_blocking_ignores_a_selected_creature():
+def test_blocking_by_clicking_the_defender_and_then_the_attacker():
+    table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"battle": ["Hulor"]})
+    table.attack_safeguards("Zrul", 1)
+    player = Player(table, OPPONENT)
+
+    player.click(table.theirs("Hulor"))
+    player.moves.press(table.mine("Zrul", "battle"), table.mine("Zrul", "battle"), AWAY)
+
+    assert player.sent == [m.Answer((table.theirs("Hulor"),), 1)]
+
+
+def test_direct_attack_names_the_match_as_what_is_lost():
     table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"battle": ["Hulor"], "safeguards": []})
     table.attack_player("Zrul")
     player = Player(table, OPPONENT)
-    assert "attacks you directly with Zrul." in player.controls.prompt
+
+    assert player.controls.prompt == (
+        "Your opponent attacks you directly with Zrul. Drag a Defender onto Zrul, or lose the match."
+    )
+
+
+def test_not_blocking():
+    table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"battle": ["Hulor"], "safeguards": []})
+    table.attack_player("Zrul")
+    player = Player(table, OPPONENT)
     player.click(table.theirs("Hulor"))
     player.press("Don't block")
 
     assert player.sent == [m.Answer((), 1)]
+
+
+def test_defender_let_go_elsewhere_sends_nothing_and_can_be_dragged_again():
+    table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"battle": ["Hulor"]})
+    table.attack_safeguards("Zrul", 1)
+    player = Player(table, OPPONENT)
+    hulor = table.theirs("Hulor")
+
+    player.drop(hulor, Area.BATTLE)
+    assert (player.sent, player.moves.holding) == ([], None)
+    player.drop(hulor, table.mine("Zrul", "battle"))
+
+    assert player.sent == [m.Answer((hulor,), 1)]
+
+
+def test_creature_that_cant_block_says_why():
+    table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"battle": ["Hulor", engaged("Jugguro, The Protector"), "Flux"]})
+    table.attack_safeguards("Zrul", 1)
+    player = Player(table, OPPONENT)
+
+    player.click(table.theirs("Jugguro, The Protector"))
+    assert player.moves.refusal == "Jugguro, The Protector: Engaged."
+    player.click(table.theirs("Flux"))
+
+    assert player.moves.refusal == "Flux: Not a Defender."
+    assert player.sent == []
+
+
+def test_forecast_while_a_defender_is_held_over_the_attacker():
+    table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"battle": ["Hulor"]})
+    table.attack_safeguards("Zrul", 1)
+    player = Player(table, OPPONENT)
+    hulor, zrul = table.theirs("Hulor"), table.mine("Zrul", "battle")
+    player.moves.press(hulor, None, HOME)
+    player.moves.point(None, AWAY)
+    assert player.moves.forecast is None
+
+    player.moves.point(zrul, AWAY)
+
+    forecast = player.moves.forecast
+    assert (forecast.creature, forecast.attacker_power, forecast.defender_power) == (hulor, 3000, 3000)
+    assert (forecast.attacker_destroyed, forecast.defender_destroyed) == (True, True)
+    assert player.moves.blocks_over_attacker
+
+
+def test_the_attacking_player_can_do_nothing_while_the_opponent_decides():
+    table = Table(Phase.ATTACK, {"battle": ["Zrul", "Flux"]}, {"battle": ["Hulor"]})
+    table.attack_safeguards("Zrul", 1)
+    player = Player(table)
+
+    player.drop(table.mine("Flux", "battle"), table.safeguards(2)[0])
+
+    assert (player.sent, player.moves.holding) == ([], None)
 
 
 def test_order_of_broken_safeguards_is_the_order_of_the_clicks():
