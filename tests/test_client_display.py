@@ -10,7 +10,7 @@ import pytest
 from table import ME, Table
 from window import FakeConnection, NoLogins, NoScreen
 
-from clash.client import cursors, render_check
+from clash.client import cursors, render_check, skin
 from clash.client import painter as painter_module
 from clash.client.app import App
 from clash.client.card_faces import Face
@@ -386,3 +386,110 @@ def test_text_field_shows_the_text_cursor_of_the_system_until_one_is_drawn(shown
 
     shown.set_cursor(Cursor.POINT)
     assert system_cursor.shown == pygame.Cursor(pygame.SYSTEM_CURSOR_ARROW)
+
+
+# text, in windows whose pixels don't fall on whole units of the design
+
+
+class RecordingDisplay:
+    """A window of 1793 by 1009 pixels, as a maximized one on a screen of 1920 by 1080, that keeps what is drawn."""
+
+    size = (1793, 1009)
+
+    def __init__(self):
+        self.drawn, self.filled = [], []
+
+    def texture(self, surface, additive=False):
+        return surface
+
+    def draw(self, texture, center, size, angle=0.0, opacity=1.0, color="white"):
+        self.drawn.append((texture, center, size))
+
+    def fill(self, rect, color, opacity=1.0):
+        self.filled.append(rect)
+
+    def clear(self):
+        pass
+
+
+def window_painter():
+    display = RecordingDisplay()
+    painter = Painter(display)
+    painter.begin()
+    assert painter.scale != round(painter.scale)
+    return painter, display
+
+
+def test_text_is_drawn_at_the_size_it_was_written_in_so_it_is_never_stretched():
+    painter, display = window_painter()
+
+    painter.text("Fluffy offers", (300, 200), 19)
+
+    [(texture, _, size)] = display.drawn
+    assert size == texture.get_size()
+
+
+def test_text_that_grows_by_a_letter_stays_where_it_begins():
+    painter, display = window_painter()
+    lefts = []
+    for length in range(1, 16):
+        display.drawn.clear()
+        painter.text("hello fffffffffff"[:length], (300, 200), 19)
+        [(_, center, size)] = display.drawn
+        lefts.append(center[0] - size[0] / 2)
+
+    assert max(lefts) - min(lefts) <= 0.5
+
+
+class Field:
+    """What drawing a text field reads of it."""
+
+    visible = is_focused = True
+
+    def __init__(self, text):
+        self.rect = pygame.Rect(100, 100, 400, 42)
+        self.edit_position = len(text)
+        self.select_range = (0, 0)
+        self._text = text
+
+    def get_text(self):
+        return self._text
+
+
+@pytest.mark.parametrize("text", ["f", "ffffff", "ffffffffffffffff", "Waiting for a reply"])
+def test_text_cursor_stays_right_after_the_last_letter(text, monkeypatch):
+    painter, display = window_painter()
+    # the cursor is shown, not in the blank half of its blink
+    monkeypatch.setattr(pygame.time, "get_ticks", lambda: 0)
+
+    skin.draw_field(painter, Field(text))
+
+    texture, center, size = display.drawn[-1]
+    text_right = center[0] + size[0] / 2
+    caret = display.filled[-1]
+    assert abs(caret.left - text_right) <= 1.5
+
+
+class Recorded:
+    """A texture that keeps where the window drew it."""
+
+    def __init__(self):
+        self.drawn = []
+        self.sdl = self
+        self.color = self.alpha = None
+
+    def draw(self, dstrect, angle=0.0):
+        self.drawn.append(pygame.Rect(dstrect))
+
+
+@pytest.mark.parametrize("width", [57, 58, 59, 60, 61])
+def test_window_draws_a_texture_from_the_edge_it_is_given_whether_its_width_is_odd_or_even(width):
+    display = Display("Test", CANVAS, size=(1920, 1010), hidden=True, vsync=False)
+    try:
+        texture = Recorded()
+        # as text is placed: from its left edge, on whole pixels
+        display.draw(texture, (300 + width / 2, 200 + 23 / 2), (width, 23))
+    finally:
+        display.close()
+
+    assert texture.drawn == [pygame.Rect(300, 200, width, 23)]

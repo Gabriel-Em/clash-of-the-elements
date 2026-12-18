@@ -242,7 +242,12 @@ class Painter:
         texture = self._texture(("text", shown, typeface, self.pixels(size)), lambda: font.render(shown, True, "white"))
         rect = pygame.Rect(0, 0, round(width / self.scale), round(height / self.scale))
         setattr(rect, anchor, (round(position[0]), round(position[1])))
-        self._draw(texture, rect, 0.0, opacity, color)
+        # at the size it was written in and on whole pixels, as stretching it to whole units of the design would make
+        # each letter that is added squeeze or widen the rest
+        x, y = self._to_window(position)
+        drawn = pygame.Rect(0, 0, width, height)
+        setattr(drawn, anchor, (round(x), round(y)))
+        self._display.draw(texture, (drawn.left + width / 2, drawn.top + height / 2), (width, height), 0.0, opacity, color)
         return rect
 
     def number(self, text: str, center: Point, size: float, color: Color, typeface: Typeface) -> None:

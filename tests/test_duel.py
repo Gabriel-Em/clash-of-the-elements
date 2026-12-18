@@ -58,3 +58,14 @@ def test_nothing_more_is_done_once_the_match_has_started():
 
     assert seat.follow(room()) == []
     assert seat.follow(m.LoggedIn(PROFILE, DECKS, None)) == []
+
+
+@pytest.mark.parametrize("owner", [True, False])
+def test_deck_and_ready_are_sent_once_however_often_the_room_changes_before_the_server_has_them(owner):
+    seat = Seat(owner)
+    logged_in(seat)
+
+    sent = [request for _ in range(3) for request in seat.follow(room())]
+    sent += [request for _ in range(3) for request in seat.follow(room(deck_id=7))]
+
+    assert sent == [m.ChooseDeck(7), m.SetReady(True)]

@@ -25,6 +25,7 @@ from clash.protocol.pacing import (
     BANNER_TIME,
     BATTLE_TIME,
     DEAL_TIME,
+    FIRST_PLAYER_TIME,
     MOVE_TIME,
     PAY_TIME,
     ROTATE_TIME,
@@ -50,6 +51,8 @@ from clash.rules import (
 
 # in seconds; when more than this is waiting, everything is played faster
 MAX_WAITING_TIME = 6.0
+# of a banner, the least width, and the room between its title and each of its ends, which are ornaments
+BANNER_WIDTH, BANNER_MARGIN = 900, 110
 # for a card that the player let go of to go back where it lies; only shown to that player, so kept short
 RETURN_TIME = 0.3
 
@@ -317,21 +320,35 @@ class Shine(Step):
 class Banner(Step):
     """A line of text across the board."""
 
-    def __init__(self, after: MatchView, text: str, color: str):
-        super().__init__(after, BANNER_TIME, text + ".")
+    def __init__(self, after: MatchView, text: str, color: str, duration: float = BANNER_TIME):
+        super().__init__(after, duration, text + ".")
         self._title, self._color = text, color
 
     def draw(self, painter: Painter, progress: float, draw_board: DrawBoard) -> None:
         draw_board(self._before, InPlace())
-        strength = min(1.0, 5 * progress, 5 * (1 - progress))
-        band = pygame.Rect(0, 0, 900, 124)
-        band.center = layout.RIBBON.center
-        painter.light("glow", band.center, (1300, 300), opacity=0.5 * strength, color=self._color)
-        painter.nine_slice("banner_3slice", band, 54, opacity=strength)
+        # it fades in and out in the same time whatever its length
+        fading = BANNER_TIME / self.duration
+        strength = min(1.0, 5 * progress / fading, 5 * (1 - progress) / fading)
         title = self._title.upper()
-        painter.text(
-            title, band.center, style.HUGE, self._color, Typeface.DISPLAY_HEAVY, "center", band.width - 120, strength
-        )
+        width, size = banner_layout(title)
+        band = pygame.Rect(0, 0, width, 124)
+        band.center = layout.RIBBON.center
+        painter.light("glow", band.center, (width + 400, 300), opacity=0.5 * strength, color=self._color)
+        painter.nine_slice("banner_3slice", band, 54, opacity=strength)
+        painter.text(title, band.center, size, self._color, Typeface.DISPLAY_HEAVY, "center", opacity=strength)
+
+
+def banner_layout(title: str) -> tuple[int, int]:
+    """How wide a banner is and how large its title, so that the whole title fits inside its ends and the banner stays
+    on the board: as wide as the title needs, at least as wide as for a short one, and only then smaller letters."""
+    size = style.HUGE
+    while size > style.HEADING and _title_width(title, size) + 2 * BANNER_MARGIN > layout.BOARD_WIDTH:
+        size -= 1
+    return max(BANNER_WIDTH, min(layout.BOARD_WIDTH, _title_width(title, size) + 2 * BANNER_MARGIN)), size
+
+
+def _title_width(title: str, size: int) -> int:
+    return style.font(Typeface.DISPLAY_HEAVY, size).size(title)[0]
 
 
 # turning events into steps
@@ -442,7 +459,7 @@ def deal_steps(view: MatchView) -> tuple[MatchView, list[Step]]:
     steps += [deal(Zone.HAND, index, dealt(safeguards, index + 1)) for index in range(hand)]
     starts = view.active_player == view.player
     title = "You go first" if starts else "Your opponent goes first"
-    steps.append(Banner(view, title, style.GOLD if starts else style.TEXT))
+    steps.append(Banner(view, title, style.GOLD if starts else style.TEXT, FIRST_PLAYER_TIME))
     return dealt(0, 0), steps
 
 

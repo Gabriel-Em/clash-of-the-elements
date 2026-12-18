@@ -8,12 +8,12 @@ import functools
 from enum import StrEnum
 
 import pygame
-from pygame_gui.elements import UIButton, UITextEntryLine
+from pygame_gui.elements import UIButton
 
-from clash.client import drawing, style
+from clash.client import style
 from clash.client.painter import Painter
 from clash.client.style import Typeface
-from clash.client.widgets import CheckBox, Dialog
+from clash.client.widgets import CheckBox, Dialog, TextField
 
 # the size that the theme gives text fields, with the font and padding that pygame_gui finds the caret with
 FIELD_FONT, FIELD_PADDING = 19, 10
@@ -103,7 +103,7 @@ def draw_icon_button(painter: Painter, button: UIButton, icon: str) -> None:
     painter.image(f"icons/{icon}.png", rect.inflate(-rect.width // 2, -rect.height // 2))
 
 
-def draw_field(painter: Painter, field: UITextEntryLine, placeholder: str = "") -> None:
+def draw_field(painter: Painter, field: TextField, placeholder: str = "") -> None:
     if not field.visible:
         return
     rect = pygame.Rect(field.rect)
@@ -111,31 +111,42 @@ def draw_field(painter: Painter, field: UITextEntryLine, placeholder: str = "") 
         painter.halo(rect.center, rect.size, style.CYAN, 10, strength=0.35)
     painter.nine_slice("input_9slice", rect, 14)
 
-    # in the widget's own typeface, so that a click puts the caret where it is seen
-    font = drawing.font(FIELD_FONT)
+    # measured with the font that the text is drawn in, at the size of the window's pixels, so that the caret and the
+    # selection stay where the letters are, however many there are
+    font = style.font(Typeface.BODY, painter.pixels(FIELD_FONT))
+
+    def width(part: str) -> float:
+        return font.size(part)[0] / painter.scale
+
     room = rect.width - 2 * FIELD_PADDING
     text = field.get_text()
     start = 0
-    while start < field.edit_position and font.size(text[start : field.edit_position])[0] > room:
+    while start < field.edit_position and width(text[start : field.edit_position]) > room:
         start += 1
     end = len(text)
-    while end > start and font.size(text[start:end])[0] > room:
+    while end > start and width(text[start:end]) > room:
         end -= 1
     left = rect.left + FIELD_PADDING
+
+    def index_at(x: float) -> int:
+        # of the letters that show, the gap nearest to the point; beyond them, the first or the last
+        return min(range(start, end + 1), key=lambda index: abs(left + width(text[start:index]) - x))
+
+    field.index_at = index_at
 
     first, last = sorted(field.select_range)
     first, last = max(first, start), min(last, end)
     if field.is_focused and first < last:
-        selected = pygame.Rect(left + font.size(text[start:first])[0], rect.top + 8, 0, rect.height - 16)
-        selected.width = font.size(text[first:last])[0]
+        selected = pygame.Rect(round(left + width(text[start:first])), rect.top + 8, 0, rect.height - 16)
+        selected.width = round(width(text[first:last]))
         painter.fill(selected, style.CYAN, 0.35)
     if text:
         painter.text(text[start:end], (left, rect.centery), FIELD_FONT, style.TEXT, Typeface.BODY)
     elif placeholder and not field.is_focused:
         painter.text(placeholder, (left, rect.centery), FIELD_FONT, style.FAINT_TEXT, Typeface.BODY)
     if field.is_focused and pygame.time.get_ticks() // CARET_BLINK % 2 == 0:
-        caret = left + font.size(text[start : field.edit_position])[0]
-        painter.fill(pygame.Rect(caret, rect.top + 10, 2, rect.height - 20), style.CYAN)
+        caret = left + width(text[start : field.edit_position])
+        painter.fill(pygame.Rect(round(caret), rect.top + 10, 2, rect.height - 20), style.CYAN)
 
 
 def draw_dialog(painter: Painter, dialog: Dialog) -> None:

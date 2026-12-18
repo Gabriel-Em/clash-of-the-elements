@@ -5,7 +5,7 @@ from collections.abc import Iterable, Mapping, Sequence
 
 import pygame
 from pygame_gui import UI_TEXT_ENTRY_FINISHED, UIManager
-from pygame_gui.elements import UITextEntryLine
+from pygame_gui.core.utility import clipboard_copy
 
 from clash.cards import Card, Element
 from clash.client import layout, skin, style, typesetting
@@ -14,7 +14,7 @@ from clash.client.countdown import Countdown
 from clash.client.keywords import keywords_of
 from clash.client.painter import Painter
 from clash.client.style import Typeface
-from clash.client.widgets import MAX_CHAT_LENGTH, add_button
+from clash.client.widgets import MAX_CHAT_LENGTH, TextField, add_button
 from clash.protocol.messages import ChatLine
 from clash.rules import MatchView, Phase, SideView
 
@@ -235,15 +235,28 @@ class MatchChat:
     HEADER = 54
     FOOTER = 62
     LINE_SIZE = 19
+    # between two messages
+    MESSAGE_GAP = 4
+    # for each notch of the mouse wheel
+    SCROLL_ROWS = 2
+    # in milliseconds, how long the title says that a message was copied
+    COPIED_TIME = 1500
 
-    def __init__(self, ui: UIManager, lines: Iterable[ChatLine], send):
+    def __init__(self, ui: UIManager, lines: Iterable[ChatLine], send, own_name: str):
         self._send = send
+        # whose lines are the player's own, which have a color of their own
+        self._own_name = own_name
         self._lines: list[ChatLine] = list(lines)
+        # rows scrolled back from the newest, and as many as the oldest allows, which drawing finds out
         self._back = 0
+        self._most_back = 0
+        # where each row was drawn, with the number of its message, for copying a message by clicking it
+        self._rows: list[tuple[pygame.Rect, int]] = []
+        self._copied_at: int | None = None
         self._unread = 0
         self.is_open = True
         area = layout.CHAT
-        self.field = UITextEntryLine(pygame.Rect(area.left + 14, area.bottom - 56, 206, 42), ui)
+        self.field = TextField(pygame.Rect(area.left + 14, area.bottom - 56, 206, 42), ui)
         self.field.set_text_length_limit(MAX_CHAT_LENGTH)
         self.send_button = add_button(ui, (area.right - 86, area.bottom - 56, 72, 42), "Send", self.submit)
         self.fold_button = add_button(ui, (area.right - 54, area.top + 9, 38, 38), "", self.fold)
@@ -281,8 +294,13 @@ class MatchChat:
     def handle_event(self, event: pygame.Event, mouse: tuple[int, int] | None) -> None:
         if event.type == UI_TEXT_ENTRY_FINISHED and event.ui_element is self.field:
             self.submit()
+        elif event.type == pygame.MOUSEBUTTONDOWN and event.button == pygame.BUTTON_LEFT and self.is_open and mouse:
+            number = next((number for rect, number in self._rows if rect.collidepoint(mouse)), None)
+            if number is not None:
+                clipboard_copy(self._lines[number].text)
+                self._copied_at = pygame.time.get_ticks()
         elif event.type == pygame.MOUSEWHEEL and self.is_open and mouse and self.rect.collidepoint(mouse):
-            self._back = max(0, min(len(self._lines) - 1, self._back + event.y))
+            self._back = max(0, min(self._most_back, self._back + event.y * self.SCROLL_ROWS))
 
     def draw(self, painter: Painter) -> None:
         area = self.rect
@@ -290,7 +308,8 @@ class MatchChat:
         title_at = area.left + 56, area.top + 28
         picture = pygame.Rect(area.left + 20, area.top + 15, 26, 26)
         painter.image("icons/icon_chat.png", picture, color=style.SOFT_TEXT)
-        title = f"Chat ({self._unread})" if self._unread else "Chat"
+        copied = self._copied_at is not None and pygame.time.get_ticks() - self._copied_at < self.COPIED_TIME
+        title = "Chat: Copied" if copied else f"Chat ({self._unread})" if self._unread else "Chat"
         color = style.GOLD if self._unread else style.TEXT
         painter.text(title, title_at, style.BODY, color, Typeface.DISPLAY)
         skin.draw_icon_button(painter, self.fold_button, "icon_minimize" if self.is_open else "icon_chat")
@@ -301,20 +320,44 @@ class MatchChat:
         skin.draw_button(painter, self.send_button, skin.Kind.SECONDARY)
 
     def _draw_lines(self, painter: Painter, area: pygame.Rect) -> None:
+        """Row by row, the newest at the bottom: a message that doesn't fit any more loses its top rows first."""
         font = style.font(Typeface.BODY, painter.pixels(self.LINE_SIZE))
         width = painter.pixels(area.width - 34)
-        bottom = area.bottom - 4
-        top = area.top + self.HEADER
-        newest = len(self._lines) - self._back
-        for line in reversed(self._lines[:newest]):
-            text = f"{line.sender}: {line.text}"
-            wrapped = typesetting.wrap([typesetting.Span(text)], lambda _: font, lambda at, height: width)
-            height = round(wrapped.height / painter.scale) + 4
-            if bottom - height < top:
+        top, bottom = area.top + self.HEADER, area.bottom - 4
+        rows: list[tuple[typesetting.Line, float, str, int]] = []
+        for number, line in enumerate(self._lines):
+            # the sender as a keyword, so that it keeps a color of its own wherever the line breaks
+            spans = [typesetting.Span(f"{line.sender}:", typesetting.Style.KEYWORD), typesetting.Span(f" {line.text}")]
+            wrapped = typesetting.wrap(spans, lambda _: font, lambda at, height: width, break_words=True)
+            sender = style.CYAN if line.sender == self._own_name else style.GOLD
+            row_height = wrapped.line_height / painter.scale
+            for index, row in enumerate(wrapped.lines):
+                last = index == len(wrapped.lines) - 1
+                rows.append((row, row_height + (self.MESSAGE_GAP if last else 0), sender, number))
+        # how far back there is still a row to show at the top
+        heights = [height for _, height, _, _ in rows]
+        shown = 0
+        while shown < len(heights) and sum(heights[len(heights) - shown - 1 :]) <= bottom - top:
+            shown += 1
+        self._most_back = len(rows) - shown
+        self._back = min(self._back, self._most_back)
+
+        visible = []
+        for row in reversed(rows[: len(rows) - self._back]):
+            if bottom - row[1] < top:
                 break
-            bottom -= height
-            row = pygame.Rect(area.left + 18, bottom, area.width - 34, height)
-            painter.paragraph(text, row, self.LINE_SIZE, style.SOFT_TEXT)
-            # the sender again in gold, on top of itself
-            at = row.left, row.top
-            painter.text(f"{line.sender}:", at, self.LINE_SIZE, style.GOLD, Typeface.BODY, "topleft")
+            bottom -= row[1]
+            visible.append((bottom, row))
+        written = set()
+        self._rows = []
+        for at_top, (row, height, sender, number) in reversed(visible):
+            self._rows.append((pygame.Rect(area.left + 18, round(at_top), area.width - 34, round(height)), number))
+            if number not in written:
+                line = self._lines[number]
+                painter.texts.append(f"{line.sender}: {line.text}")
+                written.add(number)
+            # each piece once, in its own color, where the wrapped text puts it
+            for piece in row.pieces:
+                at = area.left + 18 + piece.x / painter.scale, at_top
+                color = sender if piece.style is typesetting.Style.KEYWORD else style.SOFT_TEXT
+                painter.text(piece.text, at, self.LINE_SIZE, color, Typeface.BODY, "topleft")

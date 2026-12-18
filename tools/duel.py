@@ -48,6 +48,9 @@ class Seat:
         self._owner_nickname = ACCOUNTS[0][1]
         self._deck: int | None = None
         self._joined = False
+        # each once: the room can change again before the server has them, and a second "ready" could come after
+        # the match has replaced the room
+        self._chose = self._readied = False
         self._playing = False
 
     def follow(self, update: m.Update | Connected) -> list[m.Request]:
@@ -65,10 +68,12 @@ class Seat:
                     if room.owner == self._owner_nickname and room.guest is None and not room.in_progress:
                         self._joined = True
                         return [m.JoinRoom(room.id)]
-            case m.RoomState(deck_id=None):
+            case m.RoomState(deck_id=None) if not self._chose:
+                self._chose = True
                 return [m.ChooseDeck(self._deck)]
-            case m.RoomState(owner_ready=owner_ready, guest_ready=guest_ready):
-                if not (owner_ready if self._owner else guest_ready):
+            case m.RoomState(deck_id=deck_id, owner_ready=owner_ready, guest_ready=guest_ready) if deck_id is not None:
+                if not self._readied and not (owner_ready if self._owner else guest_ready):
+                    self._readied = True
                     return [m.SetReady(True)]
             case m.MatchState():
                 self._playing = True

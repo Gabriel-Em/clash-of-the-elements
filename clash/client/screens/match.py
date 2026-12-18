@@ -94,7 +94,7 @@ class MatchScreen(Screen):
         self._plates = Plate(layout.OPPONENT_PLATE), Plate(layout.OWN_PLATE)
         self._avatars = avatars_for(self._opponent, app.profile.nickname)
         self._add_buttons()
-        self.chat = MatchChat(self.ui, app.room_chat, lambda text: app.send(m.SendChat(text)))
+        self.chat = MatchChat(self.ui, app.room_chat, lambda text: app.send(m.SendChat(text)), app.profile.nickname)
         self.fields = [self.chat.field]
 
         if state.opponent_seconds_left is not None:

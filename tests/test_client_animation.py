@@ -8,7 +8,8 @@ from test_random_matches import play_random_match
 from window import NoScreen
 
 from clash.cards import Zone
-from clash.client.animation import Glide, Stage, Step, deal_steps, is_untouched, steps_for
+from clash.client import layout, style
+from clash.client.animation import BANNER_MARGIN, Banner, Glide, Stage, Step, banner_layout, deal_steps, is_untouched, steps_for
 from clash.client.board import Board
 from clash.client.layout import OPPONENT_ZONES, OWN_ZONES
 from clash.client.match_controls import MatchControls
@@ -17,6 +18,7 @@ from clash.client.painter import Painter
 from clash.client.screens.result import ResultScreen
 from clash.protocol import messages as m
 from clash.protocol import pacing
+from clash.client.style import Typeface
 from clash.rules import CardMoved, EndReason, Match, Phase, view_for
 
 
@@ -567,3 +569,25 @@ def test_moves_are_described(source, destination, text):
     table.match._move(table.match.zones[ME][source][0], destination)
 
     assert describe_event(table.match._complete()[0], before, CARDS) == text
+
+
+# banners
+
+
+@pytest.mark.parametrize("title", ["You go first", "Your opponent goes first", "Your turn", "Opponent's turn"])
+def test_banner_is_wide_enough_for_its_whole_title_and_stays_on_the_board(title):
+    width, size = banner_layout(title.upper())
+
+    assert style.font(Typeface.DISPLAY_HEAVY, size).size(title.upper())[0] <= width - 2 * BANNER_MARGIN
+    assert width <= layout.BOARD_WIDTH
+    assert size >= style.HEADING
+
+
+def test_who_goes_first_is_shown_for_longer_than_whose_turn_it_is():
+    match = fresh_match()
+    _, steps = deal_steps(view_for(match, ME))
+    first = steps[-1]
+
+    assert isinstance(first, Banner)
+    assert first.duration >= 2.0
+    assert first.duration > pacing.BANNER_TIME

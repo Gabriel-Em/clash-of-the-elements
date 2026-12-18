@@ -18,7 +18,7 @@ from clash.server.database import open_database
 from clash.server.game_server import GameServer, Session
 
 # dealing the cards and saying who begins
-DEALING = 10 * 0.14 + 1.1
+DEALING = 10 * 0.14 + 2.2
 
 
 @dataclass(eq=False)

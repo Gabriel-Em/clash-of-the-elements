@@ -16,10 +16,12 @@ from clash.client.hidden_notices import HiddenNotices, Notice
 from clash.client.match_controls import MatchControls
 from clash.client.match_events import apply_event
 from clash.client.match_moves import Area
-from clash.client.match_panels import AVATARS, Plate, avatars_for, mana_by_element
+from clash.client import match_panels
+from clash.client.match_panels import AVATARS, MatchChat, Plate, avatars_for, mana_by_element
 from clash.client.painter import Painter
 from clash.client.preferences import Preferences
 from clash.client.screens.match import MatchScreen
+from clash.client.style import Typeface
 from clash.protocol import messages as m
 from clash.rules import LookedAt, Phase, view_for
 
@@ -1794,6 +1796,215 @@ def test_button_that_passes_always_has_the_same_place():
     places["block"] = MatchWindow(table, OPPONENT).button("Don't block").rect.center
 
     assert len(set(places.values())) == 1
+
+
+def drawn_chat(window):
+    """Each piece of text of the chat's lines as it is drawn, with its color, in the order it is drawn."""
+    drawn = []
+    text = window.app.painter.text
+    # between the title and the field
+    lines = layout.CHAT.inflate(0, 0)
+    lines.top, lines.height = layout.CHAT.top + MatchChat.HEADER, layout.CHAT.height - MatchChat.HEADER - MatchChat.FOOTER
+
+    def recording(shown, position, size, color=style.TEXT, *arguments, **options):
+        if lines.collidepoint(position):
+            drawn.append((shown, color))
+        return text(shown, position, size, color, *arguments, **options)
+
+    window.app.painter.text = recording
+    window.app.draw()
+    window.app.painter.text = text
+    return drawn
+
+
+def test_each_player_writes_in_a_color_of_their_own_and_each_line_is_drawn_once():
+    window = MatchWindow(Table())
+    for line in [m.ChatLine("Alice", "hello there"), m.ChatLine("Bobby", "hi"), m.ChatLine("Alice", "good luck")] * 3:
+        window.receive(m.RoomChat(line))
+
+    drawn = drawn_chat(window)
+
+    senders = [(shown, color) for shown, color in drawn if shown.endswith(":")]
+    assert {color for shown, color in senders if shown == "Alice:"} == {style.CYAN}
+    assert {color for shown, color in senders if shown == "Bobby:"} == {style.GOLD}
+    # the rest of each line in the same color for everybody
+    assert {color for shown, color in drawn if not shown.endswith(":")} == {style.SOFT_TEXT}
+    # never a whole line drawn under its pieces
+    assert not any(shown.startswith(("Alice: ", "Bobby: ")) for shown, _ in drawn)
+
+
+def test_long_message_wraps_with_its_words_in_one_color():
+    window = MatchWindow(Table())
+    window.receive(m.RoomChat(m.ChatLine("Bobby", "a message that is far too long to fit on one line of the chat")))
+
+    drawn = drawn_chat(window)
+
+    words = [shown for shown, color in drawn if color == style.SOFT_TEXT]
+    assert len(words) >= 2
+    assert " ".join(word.strip() for word in words) == "a message that is far too long to fit on one line of the chat"
+
+
+def chat_rows(window):
+    """The rows of the chat as they are drawn, from the top: each the pieces of text that begin at one height."""
+    drawn = []
+    text = window.app.painter.text
+    lines = layout.CHAT.inflate(0, 0)
+    lines.top, lines.height = layout.CHAT.top + MatchChat.HEADER, layout.CHAT.height - MatchChat.HEADER - MatchChat.FOOTER
+
+    def recording(shown, position, size, color=style.TEXT, *arguments, **options):
+        rect = text(shown, position, size, color, *arguments, **options)
+        if lines.collidepoint(position):
+            drawn.append((round(position[1]), shown, rect))
+        return rect
+
+    window.app.painter.text = recording
+    window.app.draw()
+    window.app.painter.text = text
+    rows = {}
+    for top, shown, rect in drawn:
+        rows.setdefault(top, []).append((shown, rect))
+    window.chat_tops = sorted(rows)
+    return [rows[top] for top in sorted(rows)]
+
+
+def words_of(row):
+    return "".join(shown for shown, _ in row).strip()
+
+
+def test_word_too_long_for_the_chat_is_broken_inside_it():
+    window = MatchWindow(Table())
+    word = "Supercalifragilisticexpialidocious" * 2
+    window.receive(m.RoomChat(m.ChatLine("Bobby", word)))
+
+    rows = chat_rows(window)
+
+    assert "".join(words_of(row) for row in rows).replace("Bobby:", "").replace(" ", "") == word
+    assert all(rect.right <= layout.CHAT.right - 10 for row in rows for _, rect in row)
+
+
+def long_message(number):
+    return " ".join(f"word{number}x{index}" for index in range(12))
+
+
+def test_message_pushed_up_loses_its_top_rows_first_and_never_leaves_empty_rows():
+    window = MatchWindow(Table())
+    window.receive(m.RoomChat(m.ChatLine("Bobby", long_message(1))))
+    first_row = None
+    for number in range(2, 30):
+        window.receive(m.RoomChat(m.ChatLine("Alice", f"short {number}")))
+        rows = chat_rows(window)
+        top = words_of(rows[0])
+        shown = "".join(words_of(row) for row in rows)
+        if "Bobby:" not in shown and "word1x" in shown:
+            # only the end of the long message is left, right at the top
+            first_row = first_row or number
+            # less than a row is left above it
+            assert window.chat_tops[0] - (layout.CHAT.top + MatchChat.HEADER) < window.chat_tops[1] - window.chat_tops[0]
+            assert top.startswith("word1x")
+    assert first_row
+
+
+def test_scrolling_moves_by_rows_and_stops_at_the_first_row_of_the_oldest_message():
+    window = MatchWindow(Table())
+    window.receive(m.RoomChat(m.ChatLine("Bobby", long_message(1))))
+    for number in range(2, 25):
+        window.receive(m.RoomChat(m.ChatLine("Alice", f"short {number}")))
+    newest = chat_rows(window)
+    window.scroll(layout.CHAT.center, 1)
+    once = chat_rows(window)
+    # by a row or two, with every row filled
+    assert words_of(once[-1]) != words_of(newest[-1])
+    assert len(once) == len(newest)
+
+    for _ in range(80):
+        window.scroll(layout.CHAT.center, 1)
+    oldest = chat_rows(window)
+    window.scroll(layout.CHAT.center, 1)
+
+    assert words_of(oldest[0]).startswith("Bobby:")
+    assert len(oldest) == len(newest)
+    assert [words_of(row) for row in chat_rows(window)] == [words_of(row) for row in oldest]
+
+
+@pytest.mark.parametrize("which", [0, 1])
+def test_click_on_a_message_copies_its_text(which, monkeypatch):
+    copied = []
+    monkeypatch.setattr(match_panels, "clipboard_copy", copied.append)
+    window = MatchWindow(Table())
+    messages = ["first message", "a second one that is long enough to take more than one row of the chat"]
+    for text in messages:
+        window.receive(m.RoomChat(m.ChatLine("Bobby", text)))
+    rows = chat_rows(window)
+    # the last row of the first message, or of the second
+    row = [row for row in rows if "Bobby:" in words_of(row)][which]
+    _, rect = row[-1]
+
+    window.click_at(rect.center)
+
+    assert copied == [messages[which]]
+    assert window.shows("Copied")
+
+
+# the text field of the chat
+
+
+def gap_after(window, text, letters):
+    """Where the gap after so many letters of the field's text is drawn."""
+    field = window.screen.chat.field
+    return field.rect.left + 10 + style.font(Typeface.BODY, 19).size(text[:letters])[0], field.rect.centery
+
+
+def typed(window, text):
+    field = window.screen.chat.field
+    window.click_at(field.rect.center)
+    window.type(text)
+    assert field.get_text() == text
+    # long enough that the next click is no double click
+    window.frames(50)
+    return field
+
+
+@pytest.mark.parametrize("letters", [0, 3, 9, 14])
+def test_click_in_the_text_puts_the_cursor_in_the_gap_that_was_clicked(letters):
+    window = MatchWindow(Table())
+    text = "fluffy waffles"
+    field = typed(window, text)
+
+    window.click_at(gap_after(window, text, letters))
+
+    assert field.edit_position == letters
+
+
+def test_text_is_inserted_where_the_cursor_was_put():
+    window = MatchWindow(Table())
+    field = typed(window, "good game")
+
+    window.click_at(gap_after(window, "good game", 4))
+    window.type(" old")
+
+    assert field.get_text() == "good old game"
+
+
+def test_dragging_over_the_text_selects_what_lies_between():
+    window = MatchWindow(Table())
+    text = "fluffy waffles"
+    field = typed(window, text)
+
+    window.drag(gap_after(window, text, 2), gap_after(window, text, 11))
+
+    assert sorted(field.select_range) == [2, 11]
+
+
+def test_double_click_selects_the_word_under_it():
+    window = MatchWindow(Table())
+    text = "fluffy waffles"
+    field = typed(window, text)
+    middle_of_waffles = gap_after(window, text, 10)
+
+    window.click_at(middle_of_waffles)
+    window.click_at(middle_of_waffles)
+
+    assert sorted(field.select_range) == [7, 14]
 
 
 def test_chat_can_be_folded_up():

@@ -125,6 +125,48 @@ def test_word_that_is_too_long_gets_a_line_of_its_own():
     assert lines("a extraordinary b", 50) == ["a", "extraordinary", "b"]
 
 
+def text_of(line):
+    return "".join(piece.text for piece in line.pieces)
+
+
+def broken(text, width):
+    spans = [typesetting.Span("Bo:", typesetting.Style.KEYWORD), typesetting.Span(f" {text}")]
+    return typesetting.wrap(spans, monospace, lambda top, height: width, break_words=True)
+
+
+def test_word_that_fits_on_no_line_is_broken_between_letters_where_breaking_is_asked_for():
+    # ten pixels a letter: four letters a line
+    paragraph = broken("abcdefghij", 40)
+
+    assert [text_of(line) for line in paragraph.lines] == ["Bo: ", "abcd", "efgh", "ij"]
+    assert paragraph.fits_width
+    assert all(line.width <= 40 for line in paragraph.lines)
+
+
+def test_broken_word_begins_where_its_line_has_room_left():
+    paragraph = broken("abcdefghijklmnop", 80)
+
+    assert [text_of(line) for line in paragraph.lines] == ["Bo: abcd", "efghijkl", "mnop"]
+
+
+def test_word_that_fits_on_a_line_of_its_own_is_moved_there_whole_and_not_broken():
+    paragraph = broken("abcdef", 80)
+
+    assert [text_of(line) for line in paragraph.lines] == ["Bo:", "abcdef"]
+
+
+def test_broken_words_keep_their_styles():
+    spans = [typesetting.Span("Bobbybobbybob:", typesetting.Style.KEYWORD), typesetting.Span(" hi")]
+    paragraph = typesetting.wrap(spans, monospace, lambda top, height: 50, break_words=True)
+
+    assert [[(piece.text, piece.style) for piece in line.pieces] for line in paragraph.lines] == [
+        [("Bobby", typesetting.Style.KEYWORD)],
+        [("bobby", typesetting.Style.KEYWORD)],
+        [("bob:", typesetting.Style.KEYWORD)],
+        [("hi", typesetting.Style.PLAIN)],
+    ]
+
+
 def test_lines_can_be_closer_than_the_font_puts_them():
     paragraph = typesetting.wrap(typesetting.parse("one two three"), monospace, lambda top, height: 30, line_height=15)
 

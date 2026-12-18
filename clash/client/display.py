@@ -177,8 +177,10 @@ class Display:
         color: pygame.typing.ColorLike = "white",
     ) -> None:
         """Clockwise by the angle. The color multiplies the texture's."""
-        area = pygame.Rect(0, 0, round(size[0]), round(size[1]))
-        area.center = round(center[0]), round(center[1])
+        width, height = round(size[0]), round(size[1])
+        # from its corner: a rectangle placed by a rounded middle would move by a pixel whenever its width or its
+        # height changes between odd and even, as text that is typed does
+        area = pygame.Rect(round(center[0] - width / 2), round(center[1] - height / 2), width, height)
         texture.sdl.color = pygame.Color(color)
         texture.sdl.alpha = max(0, min(255, round(255 * opacity)))
         texture.sdl.draw(dstrect=area, angle=angle)

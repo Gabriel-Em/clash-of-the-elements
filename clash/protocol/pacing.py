@@ -27,6 +27,8 @@ ATTACK_TIME = 1.0
 BATTLE_TIME = 1.2
 SHINE_TIME = 0.8
 BANNER_TIME = 1.1
+# who goes first is said once, so there is time to read it
+FIRST_PLAYER_TIME = 2.2
 DEAL_TIME = 0.14
 
 
@@ -40,7 +42,7 @@ def animation_seconds(events: Iterable[Event]) -> float:
 
 
 def deal_seconds() -> float:
-    return (STARTING_SAFEGUARDS + STARTING_HAND) * DEAL_TIME + BANNER_TIME
+    return (STARTING_SAFEGUARDS + STARTING_HAND) * DEAL_TIME + FIRST_PLAYER_TIME
 
 
 def _seconds(event: Event) -> float:

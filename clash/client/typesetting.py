@@ -92,9 +92,11 @@ def wrap(
     font_for: Callable[[Style], Font],
     width_at: Callable[[int, int], int],
     line_height: int | None = None,
+    break_words: bool = False,
 ) -> Paragraph:
     """The width may differ from line to line: `width_at` gets the top and the height of a line. Without a line
-    height, lines are as far apart as the fonts put them."""
+    height, lines are as far apart as the fonts put them. A word too wide for any line overflows its own, or with
+    `break_words` is broken between letters, beginning where its line has room left."""
     fonts = {style: font_for(style) for style in Style}
     line_height = line_height or max(font.get_linesize() for font in fonts.values())
 
@@ -109,6 +111,14 @@ def wrap(
         candidate = [*line, *([space] if line and space else []), *word]
         width = measure(candidate)
         room = width_at(len(lines) * line_height, line_height)
+        if break_words and measure(word) > width_at((len(lines) + 1) * line_height, line_height):
+            line = [*line, *([space] if line and space else [])]
+            for letter in (Span(character, part.style) for part in word for character in part.text):
+                if line and measure([*line, letter]) > width_at(len(lines) * line_height, line_height):
+                    lines.append(_set(line, fonts, len(lines) * line_height))
+                    line = []
+                line.append(letter)
+            continue
         if line and width > room:
             lines.append(_set(line, fonts, len(lines) * line_height))
             candidate = list(word)

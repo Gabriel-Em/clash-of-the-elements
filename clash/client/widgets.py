@@ -65,6 +65,59 @@ def add_field(
     return field
 
 
+class TextField(UITextEntryLine):
+    """A text field that the game draws itself. Where a click, a drag or a double click puts the cursor comes from where
+    the game drew each letter, as the widget's own layout measures with another typeface at another size; typing, the
+    keys that move the cursor, and copying and pasting stay the widget's."""
+
+    def __init__(self, rect: pygame.Rect, ui: UIManager):
+        super().__init__(rect, ui)
+        # set by whatever draws it: the gap between letters nearest to a point across the field, in the design's units
+        self.index_at: Callable[[float], int] | None = None
+        # where the last click put the cursor, for telling a double click
+        self._clicked_at: int | None = None
+
+    def _process_mouse_button_event(self, event: pygame.Event) -> bool:
+        pressed = event.type == pygame.MOUSEBUTTONDOWN and event.button == pygame.BUTTON_LEFT
+        if not (pressed and self.index_at and self.is_enabled):
+            return super()._process_mouse_button_event(event)
+        index = self.index_at(self.ui_manager.calculate_scaled_mouse_position(event.pos)[0])
+        # on the same gap soon after the first, which the widget can't tell, as it measures the letters otherwise
+        double = self.double_click_timer < self.ui_manager.get_double_click_time() and index == self._clicked_at
+        consumed = super()._process_mouse_button_event(event)
+        if not consumed:
+            return False
+        if double and self.text:
+            self.selection_in_progress = False
+            self._select_nearest_word_from_text_index(min(index, len(self.text) - 1))
+            self._clicked_at = None
+        else:
+            self.edit_position, self.select_range = index, [index, index]
+            self.selection_in_progress = True
+            self.double_click_timer = 0.0
+            self._clicked_at = index
+        self.cursor_has_moved_recently = True
+        return True
+
+    def _select_text_to_mouse_pos(self, scaled_mouse_pos) -> None:
+        if not self.index_at:
+            super()._select_text_to_mouse_pos(scaled_mouse_pos)
+            return
+        self._select_to(self.index_at(scaled_mouse_pos[0]))
+
+    def _set_selection_from_new_mouseclick_position(self, scaled_mouse_pos) -> bool:
+        if not self.index_at:
+            return super()._set_selection_from_new_mouseclick_position(scaled_mouse_pos)
+        self._select_to(self.index_at(scaled_mouse_pos[0]))
+        return True
+
+    def _select_to(self, index: int) -> None:
+        if index != self.edit_position:
+            self.edit_position = index
+            self.select_range = [self.select_range[0], index]
+            self.cursor_has_moved_recently = True
+
+
 class CheckBox(UICheckBox):
     """Can also be ticked by clicking on its text."""
 
