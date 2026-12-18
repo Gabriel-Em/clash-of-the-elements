@@ -128,18 +128,19 @@ def test_minimized_window_still_has_a_background(window):
     assert covering.width >= 1 and covering.height >= 1
 
 
+@pytest.mark.parametrize("name", ["match_arena_1", "match_arena_2"])
 @pytest.mark.parametrize("size", [(1920, 1200), (2560, 1080), (1920, 1009)])
-def test_match_draws_the_line_of_its_background_where_the_middle_of_the_board_is(size, monkeypatch):
+def test_match_draws_the_line_of_its_background_where_the_middle_of_the_board_is(size, name, monkeypatch):
     picture = pygame.Surface((2560, 1440))
     # a line at 472 of 1080, which is 629 of 1440
     picture.fill("red", (0, 621, 2560, 17))
     source = painter_module._source
-    monkeypatch.setattr(painter_module, "_source", lambda name: picture if name == "backgrounds/match.jpg" else source(name))
+    monkeypatch.setattr(painter_module, "_source", lambda file: picture if file == f"backgrounds/{name}.jpg" else source(file))
     display = Display("Test", CANVAS, size=size, hidden=True, vsync=False)
     try:
         app = App(display, FakeConnection, NoLogins(), HiddenNotices(None), Preferences(None))
         app.profile = m.Profile("alice", "Alice", "alice@example.com", 0, 0)
-        app.show(MatchScreen, m.MatchState("Bobby", view_for(Table().match, ME), (), None))
+        app.show(MatchScreen, m.MatchState("Bobby", view_for(Table().match, ME), (), None, name))
         app.screen._stage.advance(60)
 
         app.draw()
@@ -228,7 +229,7 @@ def test_match_is_drawn_in_the_pixels_of_the_window(size, monkeypatch):
         app = App(display, FakeConnection, NoLogins(), HiddenNotices(None), Preferences(None))
         app.profile = m.Profile("alice", "Alice", "alice@example.com", 0, 0)
         table = Table(mine={"battle": ["Zrul"], "hand": ["June"]})
-        app.show(MatchScreen, m.MatchState("Bobby", view_for(table.match, ME), (), None))
+        app.show(MatchScreen, m.MatchState("Bobby", view_for(table.match, ME), (), None, "match_arena_1"))
         app.screen._stage.advance(60)
         made = []
         texture = display.texture

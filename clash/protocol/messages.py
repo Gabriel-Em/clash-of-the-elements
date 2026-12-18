@@ -49,6 +49,9 @@ MatchEvent = (
     | TurnStarted
 )
 
+# the backgrounds that a match can be played in, named as the client's assets are
+ARENAS = ("match_arena_1", "match_arena_2")
+
 # parts of updates
 
 
@@ -349,6 +352,8 @@ class MatchState:
     chat: tuple[ChatLine, ...]
     # set while the opponent is disconnected: what is left of their pause
     opponent_seconds_left: int | None
+    # one of ARENAS, the same for both players
+    arena: str
 
 
 @dataclass(frozen=True)

@@ -55,8 +55,8 @@ def room_state(guest=None, owner_ready=False, guest_ready=False, deck_id=None, o
     return m.RoomState(1, owner, guest, owner_ready, guest_ready, deck_id)
 
 
-def match_state(seconds_left=None, chat=()):
-    return m.MatchState("Bobby", view_for(Table().match, ME), chat, seconds_left)
+def match_state(seconds_left=None, chat=(), arena="match_arena_1"):
+    return m.MatchState("Bobby", view_for(Table().match, ME), chat, seconds_left, arena)
 
 
 def line(text, sender="Bobby"):
@@ -430,6 +430,23 @@ def test_pause_is_shown_until_the_opponent_is_back(match):
     match.receive(m.OpponentReconnected())
 
     assert not match.shows("to come back")
+
+
+@pytest.mark.parametrize("arena", ["match_arena_1", "match_arena_2"])
+def test_match_is_played_in_the_arena_that_the_server_names(lobby, arena):
+    lobby.receive(room_state(guest="Bobby"))
+    lobby.receive(match_state(arena=arena))
+
+    assert lobby.app.screen._arena == arena
+
+
+def test_match_that_is_rejoined_is_played_in_the_arena_that_the_server_names(match):
+    match.receive(Disconnected())
+    match.connect()
+    match.receive(m.LoggedIn(PROFILE, DECKS, m.MatchToRejoin("Bobby", 50)))
+    match.receive(match_state(arena="match_arena_2"))
+
+    assert match.app.screen._arena == "match_arena_2"
 
 
 def test_match_goes_on_when_the_pause_is_over(match):

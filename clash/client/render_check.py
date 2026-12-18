@@ -35,7 +35,7 @@ class Scene:
     def __init__(self, display: Display):
         self._display = display
         self._random = random.Random(1)
-        self._background = display.texture(assets.load_image("backgrounds/match.jpg"))
+        self._background = display.texture(assets.load_image("backgrounds/match_arena_1.jpg"))
         card = assets.load_image("frames/creature_fire.png")
         self._card = display.texture(pygame.transform.smoothscale(card, (256, 358)))
         self._particle = display.texture(assets.load_image("vfx/vfx_glow.png"), additive=True)

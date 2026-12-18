@@ -57,6 +57,8 @@ class MatchScreen(Screen):
         super().__init__(app)
         self._cards = collection()
         self._opponent = state.opponent
+        # each arena has its line where the middle of the board is
+        self._arena = state.arena
         self._countdown: Countdown | None = None
         # the opponent is disconnected and has no pause left
         self._plays_on = False
@@ -444,7 +446,7 @@ class MatchScreen(Screen):
         mouse = self.mouse_position()
         # also over the widgets
         carried = self._carried(self.app.pointer()) if self.controls.moves.holding is not None else None
-        painter.background("match", layout.RIBBON.centery / layout.SCREEN.height)
+        painter.background(self._arena, layout.RIBBON.centery / layout.SCREEN.height)
 
         def draw_board(board: Board, hidden: frozenset[int]) -> None:
             lifted = carried or self._dropped

@@ -210,7 +210,7 @@ def card_pages(painter: Painter) -> list[Page]:
     def grid(shown: list[Card], face: Face, width: int, columns: int) -> Callable[[], None]:
         def draw() -> None:
             painter.begin()
-            painter.background("match")
+            painter.background(m.ARENAS[0])
             gap = (1920 - columns * width) / (columns + 1)
             for index, card in enumerate(shown):
                 size = layout.card_size(width)
@@ -222,7 +222,7 @@ def card_pages(painter: Painter) -> list[Page]:
 
     def small() -> None:
         painter.begin()
-        painter.background("match")
+        painter.background(m.ARENAS[0])
         for index, card in enumerate(cards):
             x, y = 50 + index % 20 * 96, 120 + index // 20 * 124
             painter.card(card, Face.MANA, (x, y), layout.card_size(layout.MANA_WIDTH))
@@ -252,7 +252,7 @@ def board_pages(app: App) -> list[Page]:
 
         def draw() -> None:
             if not shown or app.screen is not shown[0]:
-                app.show(MatchScreen, m.MatchState("PlayerTwo", view, (), None))
+                app.show(MatchScreen, m.MatchState("PlayerTwo", view, (), None, m.ARENAS[0]))
                 shown[:] = [app.screen]
                 acting = view.decision.player if view.decision else view.active_player
                 app.screen.handle_update(m.ClockChanged(acting, 18_000 if view.decision else 63_000, 0, True))

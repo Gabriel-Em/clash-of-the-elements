@@ -85,6 +85,8 @@ class OngoingMatch:
     recorded: RecordedMatch
     players: tuple[Player, Player]
     clock: MatchClock
+    # where both players see it played
+    arena: str
     # whether the players were last told that the match is paused
     paused: bool = False
     timer: asyncio.TimerHandle | None = None
@@ -407,6 +409,7 @@ class GameServer:
             recorded,
             tuple(Player(seat.session.user, seat.session) for seat in seats),
             MatchClock(self.limits, self.loop.time(), match.active_player, held=pacing.deal_seconds()),
+            self.rng.choice(m.ARENAS),
         )
         room.match = ongoing
         for player in ongoing.players:
@@ -427,6 +430,7 @@ class GameServer:
                 view_for(ongoing.match, number),
                 tuple(ongoing.room.chat),
                 None if opponent.session else _pause_seconds(ongoing, 1 - number),
+                ongoing.arena,
             )
         )
 

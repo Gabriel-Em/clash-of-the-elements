@@ -33,7 +33,7 @@ class MatchWindow(Window):
         self.table, self.player = table, player
         self.connect()
         self.receive(m.LoggedIn(PROFILE, (m.DeckInfo(1, "Deck", ANY_DECK),), None))
-        self.receive(m.MatchState("Bobby", view_for(table.match, player), (), None))
+        self.receive(m.MatchState("Bobby", view_for(table.match, player), (), None, "match_arena_1"))
         assert isinstance(self.app.screen, MatchScreen)
 
     @property

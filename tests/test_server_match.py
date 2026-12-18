@@ -50,6 +50,21 @@ async def test_two_new_users_meet_and_play_a_whole_match(tmp_path):
 
 
 @run_async
+async def test_both_players_are_shown_the_arena_that_the_server_chose_for_the_match(tmp_path):
+    chosen = set()
+    for seed in range(8):
+        folder = tmp_path / str(seed)
+        folder.mkdir()
+        async with server_with_users(folder, "alice", "bobby", seed=seed) as server:
+            async with server.client("alice") as alice, server.client("bobby") as bobby:
+                first, second = await start_match(alice, bobby)
+                assert first.arena == second.arena
+                chosen.add(first.arena)
+
+    assert chosen == set(m.ARENAS)
+
+
+@run_async
 async def test_opponents_hidden_cards_are_never_sent(tmp_path):
     async with server_with_users(tmp_path, "alice", "bobby") as server:
         async with server.client("alice") as alice, server.client("bobby") as bobby:
@@ -173,6 +188,7 @@ async def test_player_cut_off_during_a_choice_rejoins_and_the_match_is_finished(
                 assert state.view.decision.options == views[chooser].decision.options
                 assert [line.text for line in state.chat] == ["hello", "are you there?"]
                 assert (state.opponent, state.opponent_seconds_left) == (names[other], None)
+                assert state.arena == first[chooser].arena
                 await clients[other].expect(m.OpponentReconnected)
 
                 clients[chooser] = returned

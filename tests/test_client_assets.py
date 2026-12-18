@@ -106,6 +106,20 @@ def test_unknown_card_is_an_error():
         assets.card_art("fire_nobody")
 
 
+@pytest.mark.parametrize("name", ["match_arena_1", "match_arena_2"])
+def test_line_of_each_match_background_lies_where_the_middle_of_the_board_is(name):
+    image = assets.load_image(f"backgrounds/{name}.jpg")
+    rows = range(600, 660)
+
+    assert image.get_size() == (2560, 1440)
+    # all along it, so that a slanted line doesn't pass either
+    for left in range(440, 2120, 120):
+        light = [sum(sum(image.get_at((x, y))[:3]) for x in range(left, left + 120, 8)) for y in rows]
+        bright = [y for y, value in zip(rows, light) if value >= (max(light) + min(light)) / 2]
+        # 472 of 1080 is 629.3 of 1440
+        assert abs((bright[0] + bright[-1] + 1) / 2 - 629.3) <= 2, (left, bright)
+
+
 def test_image_keeps_its_transparency():
     frame = assets.load_image("frames/creature_fire.png")
 
