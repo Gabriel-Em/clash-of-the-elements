@@ -735,38 +735,53 @@ def test_lydia_can_only_be_confirmed_with_two_creatures_when_there_are_as_many()
     [
         (
             lambda t: t.attack_safeguards("Rockoz", 4, 2),
-            "Your opponent attacks your safeguards 2 and 4 with Rockoz. Drag a Defender onto Rockoz, or lose "
-            "safeguards 2 and 4.",
+            "Your opponent attacks your safeguards 2 and 4 with Rockoz. Drag a Defender onto either of them to block, "
+            "or lose safeguards 2 and 4.",
+        ),
+        (
+            lambda t: t.attack_safeguards("Zrul", 3),
+            "Your opponent attacks your safeguard 3 with Zrul. Drag a Defender onto it to block, or lose safeguard 3.",
         ),
         (
             lambda t: t.attack_creature("Rockoz", "Baraq"),
-            "Your opponent attacks your Baraq with Rockoz. Drag a Defender onto Rockoz, or let Baraq fight it.",
+            "Your opponent attacks your Baraq with Rockoz. Drag a Defender onto Baraq to block, or let Baraq fight "
+            "Rockoz.",
         ),
     ],
 )
-def test_blocking_by_dragging_the_defender_onto_the_attacker(attack, text):
-    table = Table(Phase.ATTACK, {"battle": ["Rockoz"]}, {"battle": ["Hulor", engaged("Baraq")]})
+def test_blocking_by_dragging_a_defender_onto_the_guard_on_what_is_attacked(attack, text):
+    table = Table(Phase.ATTACK, {"battle": ["Rockoz", "Zrul"]}, {"battle": ["Hulor", engaged("Baraq")]})
     attack(table)
     player = Player(table, OPPONENT)
     assert player.controls.prompt == text
     assert player.buttons() == {"Don't block": True}
 
-    player.drop(table.theirs("Hulor"), table.mine("Rockoz"))
+    player.drop(table.theirs("Hulor"), Area.GUARD)
 
     assert player.sent == [m.Answer((table.theirs("Hulor"),), 1)]
     player.deliver()
     assert table.names(OPPONENT, "graveyard") == ["Hulor"]
 
 
-def test_blocking_by_clicking_the_defender_and_then_the_attacker():
+def test_blocking_by_clicking_the_defender_and_then_the_guard():
     table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"battle": ["Hulor"]})
     table.attack_safeguards("Zrul", 1)
     player = Player(table, OPPONENT)
 
     player.click(table.theirs("Hulor"))
-    player.moves.press(table.mine("Zrul", "battle"), table.mine("Zrul", "battle"), AWAY)
+    player.moves.press(None, Area.GUARD, AWAY)
 
     assert player.sent == [m.Answer((table.theirs("Hulor"),), 1)]
+
+
+def test_defender_let_go_on_the_attacker_doesnt_block():
+    table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"battle": ["Hulor"]})
+    table.attack_safeguards("Zrul", 1)
+    player = Player(table, OPPONENT)
+
+    player.drop(table.theirs("Hulor"), table.mine("Zrul", "battle"))
+
+    assert (player.sent, player.moves.holding) == ([], None)
 
 
 def test_direct_attack_names_the_match_as_what_is_lost():
@@ -775,7 +790,7 @@ def test_direct_attack_names_the_match_as_what_is_lost():
     player = Player(table, OPPONENT)
 
     assert player.controls.prompt == (
-        "Your opponent attacks you directly with Zrul. Drag a Defender onto Zrul, or lose the match."
+        "Your opponent attacks you directly with Zrul. Drag a Defender onto your hand to block, or lose the match."
     )
 
 
@@ -797,7 +812,7 @@ def test_defender_let_go_elsewhere_sends_nothing_and_can_be_dragged_again():
 
     player.drop(hulor, Area.BATTLE)
     assert (player.sent, player.moves.holding) == ([], None)
-    player.drop(hulor, table.mine("Zrul", "battle"))
+    player.drop(hulor, Area.GUARD)
 
     assert player.sent == [m.Answer((hulor,), 1)]
 
@@ -815,21 +830,30 @@ def test_creature_that_cant_block_says_why():
     assert player.sent == []
 
 
-def test_forecast_while_a_defender_is_held_over_the_attacker():
+def test_forecast_while_a_defender_is_held_over_the_guard():
     table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"battle": ["Hulor"]})
     table.attack_safeguards("Zrul", 1)
     player = Player(table, OPPONENT)
-    hulor, zrul = table.theirs("Hulor"), table.mine("Zrul", "battle")
+    hulor = table.theirs("Hulor")
     player.moves.press(hulor, None, HOME)
     player.moves.point(None, AWAY)
-    assert player.moves.forecast is None
+    assert (player.moves.forecast, player.moves.would_block) == (None, False)
 
-    player.moves.point(zrul, AWAY)
+    player.moves.point(Area.GUARD, AWAY)
 
     forecast = player.moves.forecast
     assert (forecast.creature, forecast.attacker_power, forecast.defender_power) == (hulor, 3000, 3000)
     assert (forecast.attacker_destroyed, forecast.defender_destroyed) == (True, True)
-    assert player.moves.blocks_over_attacker
+    assert player.moves.would_block
+
+
+def test_guard_is_only_there_while_the_player_decides_on_a_block():
+    table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"battle": ["Hulor"]})
+    assert not Player(table, OPPONENT).moves.guards
+    table.attack_safeguards("Zrul", 1)
+
+    assert Player(table, OPPONENT).moves.guards
+    assert not Player(table, ME).moves.guards
 
 
 def test_the_attacking_player_can_do_nothing_while_the_opponent_decides():
@@ -978,3 +1002,4 @@ E = Trigger.PLAY
 )
 def test_every_kind_of_choice_is_described(effect, count, text):
     assert describe_effect(effect, count) == text
+

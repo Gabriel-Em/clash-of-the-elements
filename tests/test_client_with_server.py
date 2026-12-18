@@ -222,8 +222,9 @@ def play_one_step(window):
     decision = controls.view.decision
     if decision and decision.kind is DecisionKind.BLOCK and decision.player == controls.view.player:
         if decision.options and not controls.waiting:
-            # the Defender onto the attacker
-            window.drag(window.card_position(decision.options[0]), window.card_position(decision.source))
+            # the Defender onto the guard on what is attacked
+            screen = window.app.screen
+            window.drag(window.card_position(decision.options[0]), screen._guards(screen.board)[0].center)
             return ("block", True)
     elif controls.view.phase is Phase.ATTACK and controls.can_move and controls.view.actions.attacks:
         attack(window, controls.view.actions.attacks[0])

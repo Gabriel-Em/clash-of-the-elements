@@ -87,6 +87,8 @@ FAN_DROP = 14
 # a held card leans as if it pointed away from this spot far below the middle of the hand, and never further than this
 TILT_PIVOT = (OWN_ZONES[Zone.HAND].centerx, SCREEN.bottom + 700)
 MAX_TILT = 30.0
+# around an attacked card, of the guard on it
+GUARD_MARGIN = 6
 
 ELEMENT_ORDER = {element: index for index, element in enumerate(Element)}
 
@@ -220,6 +222,16 @@ def place_hand(views: Sequence[CardView]) -> list[PlacedCard]:
         rect.top = OWN_ZONES[Zone.HAND].top + round(abs(place) ** 2 * FAN_DROP)
         placed.append(PlacedCard(view, Zone.HAND, rect, size, Face.FULL, place * FAN_ANGLE))
     return placed
+
+
+def guards_on(attacked: Sequence[pygame.Rect]) -> list[pygame.Rect]:
+    """Where a Defender is dragged to block: on each attacked card, a little larger than it, or for an attack on the
+    player, on their hand, as large as a battle card."""
+    if attacked:
+        return [rect.inflate(2 * GUARD_MARGIN, 2 * GUARD_MARGIN) for rect in attacked]
+    guard = pygame.Rect((0, 0), card_size(BATTLE_WIDTH))
+    guard.center = OWN_ZONES[Zone.HAND].center
+    return [guard]
 
 
 def hand_of(own: bool) -> pygame.Rect:

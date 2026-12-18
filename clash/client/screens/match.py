@@ -218,7 +218,9 @@ class MatchScreen(Screen):
         """What the ribbon says, which isn't there without it."""
         if self._countdown:
             return f"{self._opponent} was disconnected and has {self._countdown} to come back. The match is paused."
-        prompt = self.controls.moves.refusal or self._stage.text or self.controls.prompt
+        moves = self.controls.moves
+        blocking = texts.lets_go_to_block(self.controls.card(moves.holding).name) if moves.would_block else ""
+        prompt = moves.refusal or self._stage.text or blocking or self.controls.prompt
         if self._plays_on:
             return f"{self._opponent} was disconnected. Their turns are short until they are back. {prompt}".rstrip()
         return prompt
@@ -367,7 +369,9 @@ class MatchScreen(Screen):
             self._dropped = carried
 
     def _spot_at(self, position: tuple[int, int]) -> Spot | None:
-        """What letting go of the held card there would be on: a card, the opponent, or one of the areas."""
+        """What letting go of the held card there would be on: the guard, a card, the opponent, or one of the areas."""
+        if any(guard.collidepoint(position) for guard in self._guards(self.board)):
+            return Area.GUARD
         if self.controls.moves.aims_at_cards():
             placed = self.board.card_at(position)
             if placed and placed.zone is not Zone.HAND:
@@ -385,7 +389,7 @@ class MatchScreen(Screen):
         if (held := moves.holding) is not None:
             if moves.aims_at_cards():
                 if self._spot_at(position) in moves.open_targets:
-                    return Cursor.BLOCK if moves.blocks_over_attacker else Cursor.ATTACK
+                    return Cursor.BLOCK if moves.would_block else Cursor.ATTACK
                 return Cursor.GRABBING if moves.carrying else Cursor.TARGET
             area, placed = _area_at(position), self._card_at(position)
             if area is None:
@@ -486,7 +490,7 @@ class MatchScreen(Screen):
             if lifted and not carried:
                 _draw_lifted(painter, lifted, self._cards)
             self._draw_arrows(painter, board, mouse)
-            self._draw_forecast(painter, board)
+            self._draw_guard(painter, board)
             # under whatever moves or flashes
             if not self._stage.shows_banner:
                 # on the middle line, which the ribbon covers while it is there
@@ -494,6 +498,8 @@ class MatchScreen(Screen):
                 self._draw_ribbon(painter)
 
         self._stage.draw(painter, draw_board)
+        # over the ribbon, which it would otherwise hide behind
+        self._draw_forecast(painter, self.board)
         if self._graveyards:
             self._graveyards.draw(painter, self.controls, self._hovered)
 
@@ -504,7 +510,9 @@ class MatchScreen(Screen):
         self.chat.draw(painter)
         self._draw_buttons(painter)
         if carried:
-            _draw_lifted(painter, carried, self._cards)
+            # a Defender over a guard glows as the guard does, as it covers most of it
+            blocking = self.controls.moves.would_block
+            _draw_lifted(painter, carried, self._cards, style.GOOD if blocking else style.CYAN, 1.0 if blocking else 0.7)
 
         if self._enlarged:
             painter.shade(0.5)
@@ -560,32 +568,85 @@ class MatchScreen(Screen):
         decision = board.view.decision
         if decision and decision.attack_target and not self._stage.is_busy and decision.source in placed:
             start = placed[decision.source].rect.center
-            for target in decision.attacked:
-                if target in placed:
-                    draw_arrow(painter, start, placed[target].rect.center, 1.0)
-            if not decision.attacked:
-                draw_arrow(painter, start, layout.hand_of(decision.player == board.view.player).center, 1.0)
+            for end in self._incoming_ends(board):
+                draw_arrow(painter, start, end, 1.0)
+
+    def _incoming_ends(self, board: Board) -> list[tuple[int, int]]:
+        """Where the arrow of the attack that waits for the block points: at what is attacked, or at the Defender that
+        letting go would block with."""
+        decision = board.view.decision
+        if self.controls.moves.would_block:
+            mouse = self.mouse_position()
+            carried = self._carried(mouse) if mouse else None
+            if carried:
+                return [carried.rect.center]
+        placed = {card.view.uid: card.rect for card in board.cards}
+        if not decision.attacked:
+            return [layout.hand_of(decision.player == board.view.player).center]
+        return [placed[uid].center for uid in decision.attacked if uid in placed]
+
+    def _guards(self, board: Board) -> list[pygame.Rect]:
+        """Where a Defender is dragged to block, on what is attacked, while the player decides on a block. A Defender on
+        any of them blocks the whole attack."""
+        decision = board.view.decision
+        if not self.controls.moves.guards or self._stage.is_busy or not decision:
+            return []
+        placed = {card.view.uid: card.rect for card in board.cards}
+        return layout.guards_on([placed[uid] for uid in decision.attacked if uid in placed])
+
+    def _draw_guard(self, painter: Painter, board: Board) -> None:
+        blocking = self.controls.moves.would_block
+        # it keeps its color: the arrow that moves to the Defender and the stronger glow say enough
+        color = style.CYAN
+        for guard in self._guards(board):
+            if blocking:
+                # wide and bright enough to show around the Defender that is held over it
+                for reach in (60, 36, 12):
+                    painter.halo(guard.center, guard.size, color, reach, strength=1.0)
+            else:
+                painter.halo(guard.center, guard.size, color, 20, strength=0.45 + 0.4 * pulse(), hollow=True)
+            # what it lies on still shows through
+            painter.nine_slice("tooltip_9slice", guard, 14, opacity=0.8 if blocking else 0.55)
+            side = min(56, guard.width - 30)
+            shield = pygame.Rect(0, 0, side, side)
+            shield.center = guard.centerx, guard.centery - 10
+            painter.image("icons/icon_shield.png", shield, color=color)
+            label = (guard.centerx, shield.bottom + 14)
+            painter.text(texts.GUARD, label, style.SMALL, color, Typeface.DISPLAY, "center")
 
     def _draw_forecast(self, painter: Painter, board: Board) -> None:
-        """Both powers and what the battle would do, at the card that letting go would fight."""
+        """Both powers and what the battle would do, at the card that letting go would fight, or at the guard."""
         moves = self.controls.moves
         forecast = moves.forecast
         if not forecast:
             return
-        placed = {card.view.uid: card for card in board.cards}
-        # the attacker is the card under the mouse while blocking, and the held one while attacking
-        attacker, defender = (moves.over, moves.holding) if moves.blocks_over_attacker else (moves.holding, moves.over)
-        if moves.over not in placed:
+        placed = {card.view.uid: card.rect for card in board.cards}
+        if moves.would_block:
+            mouse = self.mouse_position()
+            guards = self._guards(board)
+            # beside the guard that the Defender is held over
+            near = next((guard for guard in guards if mouse and guard.collidepoint(mouse)), guards[0] if guards else None)
+            attacker, defender = board.view.decision.source, moves.holding
+        elif moves.over in placed:
+            attacker, defender, near = moves.holding, moves.over, placed[moves.over]
+        else:
             return
-        card = placed[moves.over]
+        if near is None:
+            return
         names = self.controls.card(attacker).name, self.controls.card(defender).name
         rect = pygame.Rect(0, 0, 300, 70)
-        rect.midbottom = card.rect.centerx, card.rect.top - 8
-        if rect.top < layout.SCREEN.top + 8:
-            rect.midtop = card.rect.centerx, card.rect.bottom + 8
+        if moves.would_block:
+            # beside the guard, which lies between the ribbon and the safeguards
+            rect.midleft = near.right + 12, near.centery
+            if rect.right > layout.BOARD_LEFT + layout.BOARD_WIDTH:
+                rect.midright = near.left - 12, near.centery
+        else:
+            rect.midbottom = near.centerx, near.top - 8
+            if rect.top < layout.SCREEN.top + 8:
+                rect.midtop = near.centerx, near.bottom + 8
         rect.clamp_ip(layout.SCREEN)
         painter.nine_slice("tooltip_9slice", rect, 14)
-        if moves.blocks_over_attacker:
+        if moves.would_block:
             painter.image("icons/icon_shield.png", pygame.Rect(rect.left + 12, rect.top + 10, 26, 26), color=style.GOOD)
         powers = f"{forecast.attacker_power}  vs  {forecast.defender_power}"
         painter.text(powers, (rect.centerx, rect.top + 23), style.BODY, style.TEXT, Typeface.DISPLAY, "center")
@@ -628,9 +689,13 @@ def _area_at(position: tuple[int, int]) -> Area | None:
     return Area.THEIRS if any(rect.collidepoint(position) for rect in theirs) else None
 
 
-def _draw_lifted(painter: Painter, lifted: PlacedCard, cards: Mapping[int, Card]) -> None:
+def _draw_lifted(
+    painter: Painter, lifted: PlacedCard, cards: Mapping[int, Card], glow: str = style.CYAN, strength: float = 0.7
+) -> None:
     center = lifted.rect.center
-    painter.halo(center, lifted.size, style.CYAN, 18, lifted.angle, 0.7)
+    painter.halo(center, lifted.size, glow, 18, lifted.angle, strength)
+    if strength >= 1.0:
+        painter.halo(center, lifted.size, glow, 34, lifted.angle, strength)
     painter.card(cards[lifted.view.card], lifted.face, center, lifted.size, lifted.angle)
 
 

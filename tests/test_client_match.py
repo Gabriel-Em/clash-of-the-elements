@@ -8,7 +8,7 @@ from window import NoScreen, Window
 from clash.cards import Element, Zone
 from clash.client import layout, style
 from clash.client.animation import Glide, Return
-from clash.client.board import ATTACKER, CLICKABLE, GRANTED, SELECTED, Board, dims, glowing_zones, highlights
+from clash.client.board import ATTACKER, CLICKABLE, GRANTED, SELECTED, Board, dims, glowing_zones, highlights, zone_lights
 from clash.client.card_faces import Face
 from clash.client.cursors import Cursor
 from clash.client.layout import OPPONENT_PLATE, OPPONENT_ZONES, OWN_PLATE, OWN_ZONES, SCREEN, spread
@@ -666,26 +666,90 @@ def test_choosing_for_an_effect_on_the_board():
     assert window.sent == [m.Answer((table.theirs("Baraq"),), 1)]
 
 
-def test_blocking_by_dragging_the_defender_onto_the_attacker():
+def guards(window):
+    return window.screen._guards(window.screen.board)
+
+
+def guard(window):
+    [only] = guards(window)
+    return only
+
+
+def rect_of(window, uid):
+    return next(placed.rect for placed in window.screen.board.cards if placed.view.uid == uid)
+
+
+def test_blocking_by_dragging_the_defender_onto_the_guard_on_the_attacked_safeguard():
     table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"battle": ["Hulor", "Jugguro, The Protector"]})
-    table.attack_safeguards("Zrul", 3)
+    table.attack_safeguards("Zrul", 1)
     window = MatchWindow(table, OPPONENT)
-    assert window.shows("Your opponent attacks your safeguard 3 with Zrul. Drag a Defender onto Zrul, or lose safeguard 3.")
+    assert window.shows("Drag a Defender onto it to block, or lose safeguard 1.")
+    assert window.shows("Block")
     jugguro, zrul = table.theirs("Jugguro, The Protector"), table.mine("Zrul", "battle")
+    [attacked] = table.safeguards(1, player=OPPONENT)
+    # on top of the safeguard
+    assert guard(window).contains(rect_of(window, attacked))
 
     window.drag(window.card_position(jugguro), window.card_position(zrul))
+    assert window.sent == []
+    window.drag(window.card_position(jugguro), guard(window).center)
 
     assert window.sent == [m.Answer((jugguro,), 1)]
 
 
-def test_defender_let_go_on_the_attacker_waits_there_and_then_flies_back_before_the_block_is_shown():
+@pytest.mark.parametrize("onto", [0, 1])
+def test_double_breaker_shows_a_guard_on_each_safeguard_and_either_blocks_the_whole_attack(onto):
+    table = Table(Phase.ATTACK, {"battle": ["Rockoz"]}, {"battle": ["Jugguro, The Protector"]})
+    table.attack_safeguards("Rockoz", 2, 4)
+    window = MatchWindow(table, OPPONENT)
+    attacked = table.safeguards(2, 4, player=OPPONENT)
+    shown = guards(window)
+    assert window.shows("Drag a Defender onto either of them to block, or lose safeguards 2 and 4.")
+    assert len(shown) == 2
+    assert all(any(g.contains(rect_of(window, uid)) for g in shown) for uid in attacked)
+
+    jugguro = table.theirs("Jugguro, The Protector")
+    window.drag(window.card_position(jugguro), shown[onto].center)
+
+    assert window.sent == [m.Answer((jugguro,), 1)]
+
+
+def test_guard_lies_on_the_attacked_creature():
+    table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"battle": ["Jugguro, The Protector", engaged("Baraq")]})
+    table.attack_creature("Zrul", "Baraq")
+    window = MatchWindow(table, OPPONENT)
+    jugguro, baraq = table.theirs("Jugguro, The Protector"), table.theirs("Baraq")
+    assert guard(window).contains(rect_of(window, baraq))
+
+    window.drag(window.card_position(jugguro), guard(window).center)
+
+    assert window.sent == [m.Answer((jugguro,), 1)]
+
+
+def test_guard_of_a_direct_attack_lies_on_the_hand():
+    table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"battle": ["Jugguro, The Protector"], "safeguards": []})
+    table.attack_player("Zrul")
+    window = MatchWindow(table, OPPONENT)
+
+    assert OWN_ZONES[Zone.HAND].contains(guard(window))
+
+
+def test_guard_is_shown_only_to_the_player_who_decides_on_the_block():
+    table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"battle": ["Hulor"]})
+    table.attack_safeguards("Zrul", 3)
+
+    assert guards(MatchWindow(table, OPPONENT))
+    assert guards(MatchWindow(table, ME)) == []
+
+
+def test_defender_let_go_on_the_guard_waits_there_and_then_flies_back_before_the_block_is_shown():
     table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"battle": ["Jugguro, The Protector"]})
     table.attack_safeguards("Zrul", 3)
     window = MatchWindow(table, OPPONENT)
     window.watches_animations = True
     jugguro, zrul = table.theirs("Jugguro, The Protector"), table.mine("Zrul", "battle")
     place = next(placed for placed in window.screen.board.cards if placed.view.uid == jugguro)
-    let_go = window.card_position(zrul)
+    let_go = guard(window).center
     window.drag(window.card_position(jugguro), let_go)
     assert window.sent == [m.Answer((jugguro,), 1)]
     assert window.screen._dropped.rect.center == let_go
@@ -700,15 +764,58 @@ def test_defender_let_go_on_the_attacker_waits_there_and_then_flies_back_before_
     assert window.screen._dropped is None
 
 
-def test_defender_held_over_the_attacker_shows_what_blocking_would_do():
+def test_defender_held_over_the_guard_takes_the_arrow_of_the_attack_and_the_ribbon_says_what_letting_go_does():
+    table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"battle": ["Jugguro, The Protector"]})
+    table.attack_safeguards("Zrul", 3)
+    window = MatchWindow(table, OPPONENT)
+    [attacked] = table.safeguards(3, player=OPPONENT)
+    board = window.screen.board
+    assert window.screen._incoming_ends(board) == [rect_of(window, attacked).center]
+    window.click_card(table.theirs("Jugguro, The Protector"))
+    assert not window.shows("Let go to block")
+
+    window.hover(guard(window).center)
+
+    held = window.screen._carried(guard(window).center)
+    assert window.screen._incoming_ends(board) == [held.rect.center]
+    assert window.shows("Let go to block with Jugguro, The Protector.")
+    window.hover((400, 600))
+    assert window.screen._incoming_ends(board) == [rect_of(window, attacked).center]
+    assert not window.shows("Let go to block")
+
+
+@pytest.mark.parametrize("over", [Area.BATTLE, Area.MANA, None])
+def test_no_zone_lights_up_while_a_defender_is_held_wherever_it_is(over):
+    table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"battle": ["Jugguro, The Protector"]})
+    table.attack_safeguards("Zrul", 3)
+    window = MatchWindow(table, OPPONENT)
+    window.click_card(table.theirs("Jugguro, The Protector"))
+    controls = window.screen.controls
+    controls.moves.point(over, (900, 600))
+
+    assert zone_lights(controls) == {}
+
+
+def test_zone_that_a_card_of_the_hand_cant_go_to_lights_up_red_under_it():
+    table = Table(Phase.ATTACK, {"hand": ["Jollish"]})
+    window = MatchWindow(table)
+    window.click_card(table.mine("Jollish"))
+    controls = window.screen.controls
+    controls.moves.point(Area.BATTLE, (900, 600))
+
+    assert zone_lights(controls)[Zone.BATTLE][0] == style.DANGER
+
+
+def test_defender_held_over_the_guard_shows_what_blocking_would_do():
     table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"battle": ["Jugguro, The Protector"]})
     table.attack_safeguards("Zrul", 3)
     window = MatchWindow(table, OPPONENT)
     jugguro, zrul = table.theirs("Jugguro, The Protector"), table.mine("Zrul", "battle")
     [attacked] = table.safeguards(3, player=OPPONENT)
     window.click_card(jugguro)
+    assert cursor_at(window, window.card_position(zrul)) == Cursor.GRABBING
 
-    assert cursor_at(window, window.card_position(zrul)) == Cursor.BLOCK
+    assert cursor_at(window, guard(window).center) == Cursor.BLOCK
 
     controls = window.screen.controls
     assert {highlights(controls)[uid] for uid in (jugguro, zrul, attacked)} == {GRANTED}

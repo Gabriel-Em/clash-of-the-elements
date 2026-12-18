@@ -243,9 +243,12 @@ class MatchControls:
         attacker = self.card(decision.source).name
         match decision.attack_target:
             case AttackTarget.PLAYER:
-                lost = "lose the match"
+                guarded, lost = "your hand", "lose the match"
             case AttackTarget.CREATURE:
-                lost = f"let {self.card(decision.attacked[0]).name} fight it"
+                attacked = self.card(decision.attacked[0]).name
+                guarded, lost = attacked, f"let {attacked} fight {attacker}"
             case AttackTarget.SAFEGUARDS:
-                lost = f"lose {texts.list_safeguards([self._visible[uid].safeguard_number for uid in decision.attacked])}"
-        return f"Drag a Defender onto {attacker}, or {lost}."
+                numbers = [self._visible[uid].safeguard_number for uid in decision.attacked]
+                guarded = "either of them" if len(numbers) > 1 else "it"
+                lost = f"lose {texts.list_safeguards(numbers)}"
+        return f"Drag a Defender onto {guarded} to block, or {lost}."

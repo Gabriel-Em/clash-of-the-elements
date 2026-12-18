@@ -16,7 +16,7 @@ The 26 cards and the turn structure come from the original, ten of the cards wit
 
 - **The server runs the rules.** In the original, each client worked out the results itself. Here the server checks every move and sends each player only what they are allowed to see.
 - **Cards do what they say.** Effects follow the card texts, so "creature" never includes spells. Effects that have a valid card must be used.
-- **Everything happens on the board.** Cards are dragged into the mana and battle zones, an attack is an arrow from a creature to what it attacks, a Defender is dragged to block, and the cards for an effect are clicked, instead of buttons and separate windows.
+- **Everything happens on the board.** Cards are dragged into the mana and battle zones, an attack is an arrow from a creature to what it attacks, a Defender is dragged onto what is attacked to block, and the cards for an effect are clicked, instead of buttons and separate windows.
 - **Disconnecting doesn't break a match.** It pauses for up to a minute, then goes on, and the player can still come back.
 - **An empty deck no longer crashes the game**, and a match that gets stuck without cards to draw ends in a draw.
 - **Rooms** have their own screen with deck choice and chat, which continues during the match.
@@ -226,7 +226,7 @@ Running out of time never loses a match by itself, however often it happens.
 | Match | Left click on your mana | Selects what pays for the next card, or deselects it |
 | Match | Drag an arrow from one of your creatures to what it attacks | Attacks an engaged creature, a safeguard, or, once they have no safeguards left, your opponent, where their hand is at the top. During the Mana or Summon phase this also skips the phases before the attack, after asking |
 | Match | Left click on one of your creatures, then on what it attacks | The same as dragging the arrow |
-| Match | Drag a Defender onto the attacker | Blocks, when your opponent attacks and you are asked |
+| Match | Drag a Defender onto what is attacked, marked **Block** | Blocks, when your opponent attacks and you are asked: onto the attacked safeguard, either of two, the attacked creature, or your hand for an attack on you. Left click on the Defender, then on the mark, does the same |
 | Match | Left click on a card for an effect | Chooses it, or takes it back. Cards that can be chosen glow blue, chosen ones glow gold |
 | Match | Right click or Escape while holding a card or an arrow | Puts it back. With two arrows, takes back the first |
 | Match | Escape | Closes the graveyards, or deselects your mana |
@@ -235,7 +235,7 @@ Running out of time never loses a match by itself, however often it happens.
 
 While you hold a card, the zones that it can go to light up, along with the mana that would pay for it. Without mana that you selected yourself, the game chooses it, and tries to leave the other cards of your hand payable. A card that can't go where it was let go returns to the hand, and the banner in the middle says why. Otherwise that banner only appears when there is something to say or to choose.
 
-An arrow follows the mouse wherever it goes, and what letting go would attack lights up under it. Pointing it at a creature shows both powers and which of them the battle would destroy, and pointing it at something that can't be attacked says why when you let go. A Double Breaker breaks two safeguards: its first arrow stays where it was let go, and a second one follows the mouse to the other. When you are attacked, the arrow of the attack stays on the board and the Defenders that can block glow; holding one over the attacker shows what blocking would do.
+An arrow follows the mouse wherever it goes, and what letting go would attack lights up under it. Pointing it at a creature shows both powers and which of them the battle would destroy, and pointing it at something that can't be attacked says why when you let go. A Double Breaker breaks two safeguards: its first arrow stays where it was let go, and a second one follows the mouse to the other. When you are attacked, the arrow of the attack stays on the board, the Defenders that can block glow, and **Block** marks what is attacked; holding a Defender over the mark makes it glow brighter and the Defender green, bends the arrow of the attack onto the Defender, says in the banner that letting go blocks, and shows what the battle would do. A Defender on either of two attacked safeguards blocks the whole attack. Let go there, the Defender flies back to its place and blocks from there.
 
 The button that passes is always at the same place on the right and says what it does: **Skip mana**, **To attack**, **End turn**. With **Auto-advance** on, which is switched by clicking its icon, the Mana and Summon phases pass by themselves once there is nothing left to do in them. The Attack phase never does, so a turn only ends when you end it or its time runs out. The setting is kept in `preferences.json` in the current folder.
 

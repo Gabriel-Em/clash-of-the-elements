@@ -1,5 +1,5 @@
 """What the gestures on the board mean: cards dragged into mana or into battle, the mana that pays for them, arrows from
-attackers to what they attack, and Defenders dragged onto an attacker.
+attackers to what they attack, and Defenders dragged onto what is attacked.
 
 What is allowed comes from the server: the actions, the decision, the reasons, the forecasts and the suggested payments
 in the view. Nothing here knows the rules, except that a payment needs a card of the right element.
@@ -42,8 +42,10 @@ class Area(StrEnum):
     BATTLE = "battle"
     # where the opponent's cards lie
     THEIRS = "theirs"
-    # the opponent's plate, which an arrow attacks the opponent on
+    # where the opponent's hand is, which an arrow attacks the opponent on
     OPPONENT = "opponent"
+    # on what is attacked, where a Defender is dragged to block
+    GUARD = "guard"
 
 
 # what has a meaning as a target for a card of the hand, in each phase; the rest says why not
@@ -92,7 +94,7 @@ class MatchMoves:
         controls = self._controls
         if block := self._block:
             self._interaction.resume()
-            carry = Gesture(Grip.CARRY, (Targets(frozenset({block.source})),))
+            carry = Gesture(Grip.CARRY, (Targets(frozenset({Area.GUARD})),))
             reasons = [refusal.uid for refusal in block.reasons]
             self._interaction.offer({uid: carry for uid in block.options}, clickable=reasons)
             return
@@ -204,10 +206,14 @@ class MatchMoves:
         return next((forecast for forecast in attack.forecasts if forecast.creature == over), None)
 
     @property
-    def blocks_over_attacker(self) -> bool:
+    def guards(self) -> bool:
+        """Whether the guard is there, as the player decides on a block."""
+        return self._block is not None
+
+    @property
+    def would_block(self) -> bool:
         """Whether letting go now would block."""
-        block = self._block
-        return bool(block) and self.holding is not None and self.over == block.source
+        return self.guards and self.holding is not None and self.over is Area.GUARD
 
     def can_pick_up(self, uid: int) -> bool:
         """Whether a press on the card picks it up, or starts an arrow from it."""

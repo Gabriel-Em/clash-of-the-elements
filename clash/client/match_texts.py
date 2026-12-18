@@ -21,6 +21,9 @@ DROP_ON_OWN_SIDE = "Drop a card on your own battle zone to play it."
 MANA_IS_OVER = "Cards can only become mana during the Mana phase."
 SUMMONING_IS_OVER = "Summoning is over for this turn."
 
+# on the guard on what is attacked
+GUARD = "Block"
+
 # attacks that pass the phases before the attack phase
 ATTACK_TITLE = "Attack now?"
 ATTACK_FROM_MANA = "Attack and skip mana and summoning this turn?"
@@ -81,6 +84,10 @@ def describe_effect(effect: Effect, count: int) -> str:
 def refusal(name: str, reason: str) -> str:
     """Why a card can't attack, be attacked or block, as the server tells it."""
     return f"{name}: {reason}."
+
+
+def lets_go_to_block(defender: str) -> str:
+    return f"Let go to block with {defender}."
 
 
 def forecast(attacker: str, defender: str, attacker_destroyed: bool, defender_destroyed: bool) -> str:

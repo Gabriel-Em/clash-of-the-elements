@@ -197,26 +197,34 @@ def glowing_zones(controls: MatchControls) -> set[Zone]:
     return {ZONE_OF[area] for area in controls.moves.open_areas}
 
 
-def _draw_zone_lights(painter: Painter, controls: MatchControls) -> None:
+def zone_lights(controls: MatchControls) -> dict[Zone, tuple[str, float]]:
+    """The player's own zones that light up for a card of the hand, held or not, with color and strength. Nothing
+    lights up for what is let go on cards, such as a Defender."""
     moves = controls.moves
-    held = moves.holding
-    if held is None:
-        if moves.invites_mana:
-            rect = OWN_ZONES[Zone.MANA]
-            strength = 0.2 + 0.35 * pulse()
-            painter.halo(rect.center, rect.size, CLICKABLE.color, 18, strength=strength, hollow=True)
-        return
+    if moves.holding is None:
+        return {Zone.MANA: (CLICKABLE.color, 0.2 + 0.35 * pulse())} if moves.invites_mana else {}
+    if moves.aims_at_cards():
+        return {}
     zones = glowing_zones(controls)
     under = ZONE_OF.get(moves.over)
+    lights = {}
     for zone in zones | ({under} if under else set()):
-        rect = OWN_ZONES[zone]
         if zone not in zones:
-            color, strength = style.DANGER, 0.8
+            lights[zone] = style.DANGER, 0.8
         elif zone == under:
-            color, strength = style.GOLD, 1.0
+            lights[zone] = style.GOLD, 1.0
         else:
-            color, strength = CLICKABLE.color, 0.6 + 0.4 * pulse()
-        painter.halo(rect.center, rect.size, color, CLICKABLE.reach, strength=strength, hollow=True)
+            lights[zone] = CLICKABLE.color, 0.6 + 0.4 * pulse()
+    return lights
+
+
+def _draw_zone_lights(painter: Painter, controls: MatchControls) -> None:
+    held = controls.moves.holding is not None
+    for zone, (color, strength) in zone_lights(controls).items():
+        rect = OWN_ZONES[zone]
+        # only a held card's zones reach as far as the light of a card
+        reach = CLICKABLE.reach if held else 18
+        painter.halo(rect.center, rect.size, color, reach, strength=strength, hollow=True)
 
 
 def highlights(controls: MatchControls) -> Mapping[int, Highlight]:
@@ -243,7 +251,7 @@ def highlights(controls: MatchControls) -> Mapping[int, Highlight]:
     decision = controls.view.decision
     if decision and decision.attack_target:
         highlights |= {uid: ATTACKED for uid in decision.attacked} | {decision.source: ATTACKER}
-        if moves.blocks_over_attacker:
+        if moves.would_block:
             # what letting go would save, and the two that would fight
             highlights |= {uid: GRANTED for uid in (moves.holding, decision.source, *decision.attacked)}
     return highlights | {uid: SELECTED for uid in (*controls.selected, *paying)}
