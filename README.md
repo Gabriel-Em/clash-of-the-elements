@@ -339,6 +339,8 @@ uv run pytest
 ```
 The tests don't open a window, so they also run on a machine without a screen.
 
+A run takes about 1.6 GB. So that test runs never fill the memory of the computer, also when several go on at once, a run doesn't start without 3 GB free on top of 2 GB kept for everything else, and stops at once (exit code 3, with the reason) when it holds more than 3 GB or less than 2 GB is left free. This reads `/proc`, so it works on Linux and WSL.
+
 #### Judging the look
 
 The gallery shows every card of `docs/cards.md` at every size, and boards in every state. The arrow keys turn the pages:

@@ -1,11 +1,18 @@
 import gc
 import os
 
+import memory_guard
 import pytest
 
 # must be set before pygame opens a display, so that the tests need no screen or sound card
 os.environ["SDL_VIDEODRIVER"] = "dummy"
 os.environ["SDL_AUDIODRIVER"] = "dummy"
+
+
+def pytest_configure():
+    # before anything is collected or drawn
+    if refusal := memory_guard.start():
+        pytest.exit(refusal, returncode=3)
 
 
 @pytest.fixture(autouse=True, scope="session")
