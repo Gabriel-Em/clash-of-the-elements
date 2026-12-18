@@ -113,6 +113,10 @@ class Display:
     def set_title(self, title: str) -> None:
         self._window.title = title
 
+    def move_to(self, position: tuple[int, int]) -> None:
+        """Of the window's top left corner, on the desktop."""
+        self._window.position = position
+
     @property
     def size(self) -> tuple[int, int]:
         """Of what is drawn, in pixels."""

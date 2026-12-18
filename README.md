@@ -363,6 +363,11 @@ Mouse cursors are drawn from `assets/cursors/cursor_<name>.png`. `assets/cursors
 uv run python -m clash.server --scenario Deaths Blocking
 ```
 
+To skip logging in and meeting in a room, the duel starts such a server together with two windows, side by side, whose players are already in a match: PlayerOne with the first deck on the left, who begins, and PlayerTwo with the second on the right. The server's accounts are thrown away afterwards. Closing either window, or Ctrl+C in the terminal, ends all of it:
+```
+uv run python -m tools.duel Deaths Blocking
+```
+
 #### Changing dependencies
 
 Dependencies are declared in `pyproject.toml`. After changing them, regenerate `requirements.txt`:
