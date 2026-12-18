@@ -5,6 +5,7 @@ import pytest
 from clash.cards import Ability, load_cards
 from clash.cards.decks import (
     DEALT_AS_SAFEGUARDS,
+    DECK_SIZE,
     InvalidDeck,
     in_order,
     is_playable,
@@ -74,7 +75,7 @@ def test_premade_decks_are_playable():
         assert is_playable(deck), name
 
 
-@pytest.mark.parametrize(("name", "elements"), [("Blitz", 3), ("Fire and Water", 2), ("Fortress", 3)])
+@pytest.mark.parametrize(("name", "elements"), [("Blitz", 2), ("Fire and Water", 2), ("Fortress", 3)])
 def test_premade_decks_have_enough_mana_of_every_element_and_enough_cheap_cards(name, elements):
     deck = load_premade_decks(CARDS)[name]
     by_element = Counter()
@@ -84,6 +85,18 @@ def test_premade_decks_have_enough_mana_of_every_element_and_enough_cheap_cards(
     assert len(by_element) == elements
     assert min(by_element.values()) >= 8
     assert sum(copies for card_id, copies in deck.items() if CARDS[card_id].cost <= 3) >= 12
+
+
+@pytest.mark.parametrize("name", ["Blitz", "Fire and Water", "Fortress"])
+def test_premade_decks_are_not_too_dear_to_play(name):
+    deck = load_premade_decks(CARDS)[name]
+
+    average = sum(CARDS[card_id].cost * copies for card_id, copies in deck.items()) / DECK_SIZE
+
+    # one card a turn can become mana, so a deck of cards that cost 5 on average can't play much before turn 5
+    assert average <= 4.3
+    # nothing that most matches never get to pay for
+    assert max(CARDS[card_id].cost for card_id in deck) <= 7
 
 
 def test_testing_decks_are_complete_and_together_hold_every_card():

@@ -1,42 +1,39 @@
 {
   "Blitz": {
-    "Jollish": 4,
     "Flux": 4,
+    "Qroax": 4,
     "Hulor": 4,
-    "Qroax": 3,
-    "Cyclonius": 4,
     "Zrul": 4,
-    "Elemental Burn": 1,
-    "June": 4,
-    "Tsunami": 4,
+    "Volta": 4,
+    "Cyclonius": 4,
+    "Elemental Burn": 4,
+    "Gulgurd": 4,
     "Cataclysm": 4,
-    "Gulgurd": 4
+    "Baraq": 4
   },
   "Fire and Water": {
     "Jollish": 4,
-    "Hulor": 4,
     "Qroax": 4,
+    "Hulor": 4,
     "Zrul": 4,
+    "Glynrid": 4,
     "Orkallion": 4,
     "Elemental Burn": 4,
     "June": 4,
-    "Tsunami": 4,
     "Gulgurd": 4,
-    "Eliondrox": 4
+    "Tsunami": 4
   },
   "Fortress": {
-    "Murriephan, The Puny": 2,
     "Hulor": 4,
-    "Qroax": 3,
-    "Araneidae": 1,
-    "Ejzif": 4,
+    "Murriephan, The Puny": 4,
     "Zrul": 4,
-    "Decadence of Life": 2,
+    "Elemental Burn": 4,
     "Jugguro, The Protector": 4,
-    "Elemental Burn": 3,
-    "Gulgurd": 4,
-    "Siorvys, Forest Aegis": 1,
+    "Decadence of Life": 4,
+    "Siorvys, Forest Aegis": 3,
+    "Gulgurd": 3,
+    "Ejzif": 4,
     "Rockoz": 4,
-    "Eliondrox": 4
+    "Araneidae": 2
   }
 }
