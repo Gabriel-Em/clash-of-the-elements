@@ -16,6 +16,7 @@ from websockets.http11 import Request, Response
 
 from clash.cards import load_cards
 from clash.protocol import PROTOCOL_VERSION, VERSION_HEADER, ProtocolError, decode_request, encode, messages
+from clash.rules.position import Position
 from clash.server.clock import TimeLimits
 from clash.server.database import open_database
 from clash.server.game_server import GameServer, Session
@@ -25,6 +26,8 @@ PING_INTERVAL = 10
 PING_TIMEOUT = 10
 CLOSE_TIMEOUT = 1
 
+# the addresses that only this computer can connect to
+LOOPBACK = frozenset({"127.0.0.1", "::1", "localhost"})
 MAX_REQUEST_BYTES = 16 * 1024
 # a client that falls this many messages behind is disconnected
 MAX_QUEUED_UPDATES = 1000
@@ -47,12 +50,16 @@ async def run_server(
     limits: TimeLimits = TimeLimits(),
     tls: ssl.SSLContext | None = None,
     scenario: tuple[Sequence[int], Sequence[int]] | None = None,
+    position: Position | None = None,
 ) -> AsyncIterator[Server]:
-    """Accepts connections for as long as the context is active. They are only encrypted with `tls`. A scenario is
-    described with GameServer."""
+    """Accepts connections for as long as the context is active. They are only encrypted with `tls`. A scenario and a
+    position are described with GameServer; a position is only played on this computer."""
+    if position and host not in LOOPBACK:
+        raise ValueError(f"a position is only played on this computer, not on {host!r}")
     cards = load_cards()
     with contextlib.closing(open_database(database, cards)) as db:
-        game = GameServer(db, cards, rng or secrets.SystemRandom(), asyncio.get_running_loop(), limits, scenario)
+        loop = asyncio.get_running_loop()
+        game = GameServer(db, cards, rng or secrets.SystemRandom(), loop, limits, scenario, position)
 
         async with serve(
             lambda connection: _serve_client(game, connection),

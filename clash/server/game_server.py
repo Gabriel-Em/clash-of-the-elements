@@ -18,6 +18,7 @@ from clash.cards.decks import InvalidDeck
 from clash.protocol import messages as m
 from clash.protocol import pacing
 from clash.rules import DecisionNeeded, EndReason, Event, IllegalMove, Match, TurnStarted, view_for
+from clash.rules.position import Position
 from clash.rules.replay import CommandFailed, RecordedMatch
 from clash.server import accounts, deck_storage
 from clash.server.accounts import InvalidRegistration, User
@@ -109,15 +110,20 @@ class GameServer:
         loop: asyncio.AbstractEventLoop,
         limits: TimeLimits = TimeLimits(),
         scenario: tuple[Sequence[int], Sequence[int]] | None = None,
+        position: Position | None = None,
     ):
         """The loop tells the time and calls back when some has passed. A scenario replaces the decks of every match
-        with two lists of cards, dealt as they are, and the owner of the room begins: for trying out how cards meet."""
+        with two lists of cards, dealt as they are, and the owner of the room begins: for trying out how cards meet.
+
+        A position starts every match in the middle of play, for trying out cards without the turns that lead to them.
+        Nobody plays such a match for real, so it has no time limits and counts for nobody's record."""
         self.db = db
         self.cards = cards
         self.rng = rng
         self.loop = loop
-        self.limits = limits
+        self.limits = TimeLimits.unlimited() if position else limits
         self.scenario = scenario
+        self.position = position
         self._closed = False
         self.sessions: dict[int, Session] = {}
         self.rooms: dict[int, Room] = {}
@@ -401,8 +407,12 @@ class GameServer:
 
     def _start_match(self, room: Room) -> None:
         seats = room.owner, room.guest
-        decks, first_player = (self.scenario, 0) if self.scenario else ([seat.deck for seat in seats], None)
-        recorded = RecordedMatch(decks, self.cards, self.rng.getrandbits(SEED_BITS), first_player)
+        seed = self.rng.getrandbits(SEED_BITS)
+        if self.position:
+            recorded = RecordedMatch.from_position(self.position, self.cards, seed)
+        else:
+            decks, first_player = (self.scenario, 0) if self.scenario else ([seat.deck for seat in seats], None)
+            recorded = RecordedMatch(decks, self.cards, seed, first_player)
         match = recorded.match
         ongoing = OngoingMatch(
             room,
@@ -500,7 +510,7 @@ class GameServer:
     def _end_match(self, ongoing: OngoingMatch) -> None:
         """Without a result, the match was abandoned by both players or could not go on after an error."""
         result = ongoing.match.result
-        if result and result.winner is not None:
+        if result and result.winner is not None and not self.position:
             winner, loser = ongoing.players[result.winner], ongoing.players[1 - result.winner]
             accounts.record_result(self.db, winner.user.id, loser.user.id)
 

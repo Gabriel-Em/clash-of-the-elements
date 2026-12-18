@@ -1,0 +1,23 @@
+{
+  "description": "Lydia Von Stein in hand, with no creature in the graveyard: nothing is chosen and she is played at once",
+  "active_player": 0,
+  "turn": 5,
+  "phase": "summon",
+  "players": [
+    {
+      "hand": [
+        "Lydia Von Stein"
+      ],
+      "mana": [
+        "Ejzif",
+        "Ejzif",
+        "Ejzif",
+        "Ejzif"
+      ],
+      "graveyard": [
+        "Black Plague"
+      ]
+    },
+    {}
+  ]
+}

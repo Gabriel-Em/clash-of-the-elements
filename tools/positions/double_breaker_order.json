@@ -1,0 +1,41 @@
+{
+  "description": "Rockoz, a Double Breaker, attacks two safeguards of five different cards: the defender chooses the order in which they are revealed",
+  "active_player": 0,
+  "turn": 7,
+  "phase": "attack",
+  "players": [
+    {
+      "battle": [
+        "Rockoz",
+        "Siorvys, Forest Aegis"
+      ],
+      "mana": [
+        "Volta",
+        "Volta",
+        "Terrane",
+        "Terrane",
+        "Ejzif",
+        "Ejzif",
+        "Zrul",
+        "Zrul",
+        "June",
+        "June"
+      ]
+    },
+    {
+      "safeguards": [
+        "Flux",
+        "Decadence of Life",
+        "June",
+        "Hulor",
+        "Baraq"
+      ],
+      "mana": [
+        "Volta",
+        "Volta",
+        "Terrane",
+        "Terrane"
+      ]
+    }
+  ]
+}

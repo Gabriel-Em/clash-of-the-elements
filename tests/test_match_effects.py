@@ -5,7 +5,7 @@ from table import BY_NAME, ME, OPPONENT, Table, card, engaged
 
 from clash.cards import Action, Effect, Side, Trigger, Zone
 from clash.client.match_events import apply_event, describe_event
-from clash.rules import CardMoved, DecisionKind, GameOver, IllegalMove, Phase, view_for
+from clash.rules import CardMoved, DecisionKind, EffectTargeted, GameOver, IllegalMove, Phase, view_for
 
 
 def board(hand, mine=(), theirs=(), **my_zones):
@@ -43,6 +43,52 @@ def test_effect_choice_is_mandatory_and_must_be_one_of_the_options():
 
     table.choose(zrul)
     assert table.names(OPPONENT, "graveyard") == ["Zrul"]
+
+
+def test_the_chosen_card_is_named_before_the_effect_acts_on_it():
+    table = Table(mine={"hand": ["Cataclysm"]}, theirs={"mana": ["June", "Flux"]})
+    played = table.play("Cataclysm")
+    spell = next(event.new_uid for event in played if isinstance(event, CardMoved))
+    june = table.theirs("June", "mana")
+
+    events = table.choose(june)
+
+    kinds = [type(event) for event in events]
+    assert events[0] == EffectTargeted(spell, Zone.MANA, (june,), (OPPONENT,))
+    assert kinds.index(EffectTargeted) < kinds.index(CardMoved)
+
+
+def test_nothing_is_named_when_there_is_nothing_to_choose():
+    table = board("Cataclysm")
+
+    events = table.play("Cataclysm")
+
+    assert not any(isinstance(event, EffectTargeted) for event in events)
+
+
+def test_cards_that_an_effect_acts_on_without_choosing_them_are_not_named():
+    table = Table(mine={"hand": ["Tsunami"]}, theirs={"battle": ["Zrul", "Flux"]})
+
+    events = table.play("Tsunami")
+
+    assert not any(isinstance(event, EffectTargeted) for event in events)
+
+
+@pytest.mark.parametrize(
+    ("zone", "owner", "seen_by", "followed"),
+    [
+        (Zone.BATTLE, OPPONENT, ME, True),
+        (Zone.GRAVEYARD, ME, OPPONENT, True),
+        (Zone.SAFEGUARDS, OPPONENT, ME, True),
+        (Zone.HAND, ME, ME, True),
+        (Zone.HAND, ME, OPPONENT, False),
+        (Zone.DECK, ME, ME, False),
+    ],
+)
+def test_a_player_is_only_told_of_targets_that_they_can_follow(zone, owner, seen_by, followed):
+    event = EffectTargeted(7, zone, (11,), (owner,))
+
+    assert event.seen_by(seen_by).uids == ((11,) if followed else ())
 
 
 @pytest.mark.parametrize(

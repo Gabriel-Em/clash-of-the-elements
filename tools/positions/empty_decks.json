@@ -1,0 +1,26 @@
+{
+  "description": "Both decks empty with one card in hand each: the draw rule and what happens when nothing can be drawn",
+  "active_player": 0,
+  "turn": 20,
+  "phase": "mana",
+  "players": [
+    {
+      "hand": [
+        "Flux"
+      ],
+      "deck": [],
+      "battle": [
+        "Hulor"
+      ]
+    },
+    {
+      "hand": [
+        "June"
+      ],
+      "deck": [],
+      "battle": [
+        "Hulor"
+      ]
+    }
+  ]
+}

@@ -7,12 +7,14 @@ from dataclasses import dataclass, field
 
 import pytest
 from server_client import choose_command, run_async
-from table import ANY_DECK, CARDS, ME, OPPONENT, Table, engaged
+from table import ANY_DECK, BY_NAME, CARDS, ME, OPPONENT, Table, engaged
 
 from clash.protocol import messages as m
 from clash.rules import CardMoved, DecisionKind, Match, Phase, TurnStarted, view_for
+from clash.rules.position import parse_position
 from clash.server import accounts, deck_storage
 from clash.cards.decks import in_order, load_testing_decks
+from clash.server.app import run_server
 from clash.server.clock import TimeLimits
 from clash.server.database import open_database
 from clash.server.game_server import GameServer, Session
@@ -80,10 +82,10 @@ class Player:
 
 
 class Server:
-    def __init__(self, db, seed, limits, scenario=None):
+    def __init__(self, db, seed, limits, scenario=None, position=None):
         self.time = FakeTime()
         self.db = db
-        self.game = GameServer(db, CARDS, random.Random(seed), self.time, limits, scenario)
+        self.game = GameServer(db, CARDS, random.Random(seed), self.time, limits, scenario, position)
         self.players = []
         for name in ("alice", "bobby"):
             user = accounts.create_user(db, name, name, f"{name}@example.com", "hash")
@@ -149,9 +151,9 @@ class Server:
 
 
 @contextlib.asynccontextmanager
-async def new_server(seed=1, limits=TimeLimits(), scenario=None):
+async def new_server(seed=1, limits=TimeLimits(), scenario=None, position=None):
     with contextlib.closing(open_database(":memory:", CARDS)) as db:
-        yield Server(db, seed, limits, scenario)
+        yield Server(db, seed, limits, scenario, position)
 
 
 # turns
@@ -716,3 +718,70 @@ async def test_scenario_starts_every_match_with_its_decks_in_their_order():
         for number, order in enumerate(scenario):
             dealt = [card.card.id for zone in ("safeguards", "hand", "deck") for card in server.match.zones[number][zone]]
             assert dealt == order
+
+
+# matches that start from a position
+
+POSITION = parse_position(
+    {
+        "active_player": 1,
+        "turn": 6,
+        "phase": "summon",
+        "players": [
+            {"hand": ["Jollish"], "graveyard": ["Zrul", "Flux"], "safeguards": ["Flux", "June"]},
+            {"hand": ["Baraq"], "mana": ["Volta"] * 3, "battle": ["Qroax"]},
+        ],
+    },
+    CARDS,
+)
+
+
+def zone_names(match, number, zone):
+    return [card.card.name for card in match.zones[number][zone]]
+
+
+@run_async
+async def test_position_starts_every_match_as_described():
+    async with new_server(position=POSITION) as server:
+        await server.start()
+
+        match = server.match
+        assert (match.active_player, match.turn, match.phase.value) == (1, 6, "summon")
+        assert zone_names(match, 0, "safeguards") == ["Flux", "June"]
+        assert zone_names(match, 0, "graveyard") == ["Zrul", "Flux"]
+        assert zone_names(match, 1, "battle") == ["Qroax"] and zone_names(match, 1, "hand") == ["Baraq"]
+        # the room's owner is player 0, and the clock starts with whoever the position says
+        assert server.players[0].last(m.MatchState).view.own.hand[0].card == BY_NAME["Jollish"].id
+        assert server.players[1].last(m.MatchState).view.active_player == 1
+
+
+@run_async
+async def test_a_match_from_a_position_never_runs_out_of_time():
+    async with new_server(position=POSITION) as server:
+        await server.start()
+        before = len(server.players[1].inbox)
+
+        server.time.advance(3 * 24 * 3600)
+
+        assert server.match.active_player == 1 and server.match.turn == 6
+        assert not server.players[0].got(m.MatchEnded)
+        assert len(server.players[1].inbox) == before
+
+
+@run_async
+async def test_a_match_from_a_position_does_not_change_anyones_record():
+    async with new_server(position=POSITION) as server:
+        await server.start()
+
+        await server.ask(server.players[0], m.Surrender())
+
+        assert server.players[1].got(m.MatchEnded)[0].outcome is m.Outcome.VICTORY
+        assert [server.record(player) for player in server.players] == [(0, 0), (0, 0)]
+
+
+@run_async
+async def test_a_position_is_only_played_on_this_computer():
+    for host in ("0.0.0.0", "192.168.1.5", "example.com", ""):
+        with pytest.raises(ValueError, match="this computer"):
+            async with run_server(host, 0, ":memory:", position=POSITION):
+                pass

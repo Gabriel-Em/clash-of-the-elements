@@ -8,6 +8,7 @@ from table import ANY_DECK, CARDS
 from clash.cards import Zone
 from clash.protocol import messages as m
 from clash.rules import CardMoved, EndReason
+from clash.rules.position import parse_position
 from clash.server import accounts, deck_storage
 from clash.server.clock import TimeLimits
 from clash.server.database import open_database
@@ -330,3 +331,28 @@ async def test_draw_is_reported_and_not_recorded():
             assert (profile.games_won, profile.games_lost) == (0, 0)
         await game.handle(alice, m.CreateRoom())
         assert alice.room
+
+
+@run_async
+async def test_a_match_from_a_position_is_played_over_the_network_without_a_clock_or_a_record(tmp_path):
+    position = parse_position(
+        {
+            "active_player": 1,
+            "phase": "summon",
+            "players": [{"hand": ["Jollish"]}, {"hand": ["Flux"], "mana": ["Volta", "Volta"]}],
+        },
+        CARDS,
+    )
+    async with server_with_users(tmp_path, "alice", "bobby", position=position) as server:
+        async with server.client("alice") as alice, server.client("bobby") as bobby:
+            first, second = await start_match(alice, bobby)
+
+            assert [state.view.active_player for state in (first, second)] == [1, 1]
+            assert [CARDS[card.card].name for card in first.view.own.hand] == ["Jollish"]
+            assert [CARDS[card.card].name for card in second.view.own.hand] == ["Flux"]
+            clock = await alice.expect(m.ClockChanged)
+            assert clock.milliseconds > 24 * 3600 * 1000
+
+            await alice.send(m.Surrender())
+            assert (await bobby.expect(m.MatchEnded)).outcome is m.Outcome.VICTORY
+        assert server.results() == {"alice": (0, 0), "bobby": (0, 0)}

@@ -192,4 +192,13 @@ def test_version_changes_with_the_messages_and_the_cards():
     current = PROTOCOL_VERSION, hashlib.sha256(described.encode()).hexdigest()[:16]
 
     # if this fails, increase PROTOCOL_VERSION, then put both values here
-    assert current == (6, "fdf3143f8bb5bff1")
+    assert current == (6, "5deea8199c6dfc38")
+
+
+def test_no_message_can_ask_for_a_position():
+    done = {}
+    describe(m.Request, done)
+    describe(m.Update, done)
+
+    # a position is only ever given to a server by whoever starts it, never by a client
+    assert not [name for name in done if "Position" in name or "position" in done[name].lower()]

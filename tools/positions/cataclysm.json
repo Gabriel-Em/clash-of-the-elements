@@ -1,0 +1,49 @@
+{
+  "description": "Cataclysm in hand against creatures of every power and a mana zone: its three effects ask for a creature, a card of the mana zone and another creature, one after the other",
+  "active_player": 0,
+  "turn": 6,
+  "phase": "summon",
+  "players": [
+    {
+      "hand": [
+        "Cataclysm",
+        "Black Plague",
+        "Elemental Burn"
+      ],
+      "mana": [
+        "Volta",
+        "Volta",
+        "Volta",
+        "Volta",
+        "Volta",
+        "Volta",
+        "Volta",
+        "Volta",
+        "Terrane",
+        "Terrane",
+        "Ejzif",
+        "Ejzif",
+        "Zrul",
+        "Zrul",
+        "June",
+        "June"
+      ]
+    },
+    {
+      "battle": [
+        "Zrul",
+        "Hulor",
+        "Flux",
+        "Baraq",
+        "Qroax"
+      ],
+      "mana": [
+        "June",
+        "Terrane",
+        "Ejzif",
+        "Volta",
+        "Zrul"
+      ]
+    }
+  ]
+}

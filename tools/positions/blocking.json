@@ -1,0 +1,48 @@
+{
+  "description": "Attacks on safeguards, on a creature and on the player, against a board with three Defenders and creatures that can't block",
+  "active_player": 0,
+  "turn": 7,
+  "phase": "attack",
+  "players": [
+    {
+      "battle": [
+        "Zrul",
+        "Rockoz",
+        "Orkallion",
+        "Qroax"
+      ],
+      "mana": [
+        "Volta",
+        "Volta",
+        "Terrane",
+        "Terrane",
+        "Ejzif",
+        "Ejzif",
+        "Zrul",
+        "Zrul",
+        "June",
+        "June"
+      ]
+    },
+    {
+      "battle": [
+        "Hulor",
+        "Jugguro, The Protector",
+        "Glynrid",
+        "Flux",
+        {
+          "card": "Volta",
+          "engaged": true
+        }
+      ],
+      "mana": [
+        "Volta",
+        "Volta",
+        "Terrane",
+        "Terrane",
+        "Ejzif",
+        "Ejzif"
+      ]
+    }
+  ]
+}

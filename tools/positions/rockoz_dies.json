@@ -1,0 +1,48 @@
+{
+  "description": "Your opponent's Rockoz dies to Eliondrox, and its Revive chooses from a graveyard with cards of every cost (cost 5 or less can be chosen)",
+  "active_player": 0,
+  "turn": 6,
+  "phase": "attack",
+  "players": [
+    {
+      "battle": [
+        "Eliondrox"
+      ],
+      "mana": [
+        "Volta",
+        "Volta",
+        "Terrane",
+        "Terrane",
+        "Ejzif",
+        "Ejzif",
+        "Zrul",
+        "Zrul",
+        "June",
+        "June"
+      ]
+    },
+    {
+      "battle": [
+        {
+          "card": "Rockoz",
+          "engaged": true
+        }
+      ],
+      "mana": [
+        "Volta",
+        "Volta",
+        "Terrane",
+        "Terrane"
+      ],
+      "graveyard": [
+        "Hulor",
+        "Volta",
+        "Flux",
+        "Jollish",
+        "Zrul",
+        "Gulgurd",
+        "Baraq"
+      ]
+    }
+  ]
+}

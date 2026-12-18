@@ -1,0 +1,25 @@
+{
+  "description": "Ejzif revives Ejzif, which revives Murriephan, which returns a card from the mana zone: three choices in a row, two from the graveyard",
+  "active_player": 0,
+  "turn": 5,
+  "phase": "summon",
+  "players": [
+    {
+      "hand": [
+        "Ejzif"
+      ],
+      "mana": [
+        "Ejzif",
+        "Terrane",
+        "June",
+        "Zrul"
+      ],
+      "graveyard": [
+        "Ejzif",
+        "Murriephan, The Puny",
+        "Gulgurd"
+      ]
+    },
+    {}
+  ]
+}

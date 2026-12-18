@@ -113,7 +113,7 @@
 | `ether_ejzif` | Ejzif | Ether | Creature (Wizard) | 3 / 500 | When you summon this creature, **Revive** a creature with cost 3 or less. |
 | `ether_ash_cowl_stalker` | Ash-Cowl Stalker | Ether | Creature (Spirit) | 3 / 2500 | **Reckless.** When this creature is destroyed, destroy an engaged enemy creature with power 3000 or less. |
 | `ether_hollow_whisper` | Hollow Whisper | Ether | Spell | 3 / — | **Safeguard Active.** Your opponent discards a card at random. Put the top 2 cards of your deck into your graveyard. |
-| `ether_lydia_von_stein` | Lydia Von Stein | Ether | Creature (Witch) | 4 / 2000 | When you summon this creature, return up to 2 creatures from your graveyard to your hand. |
+| `ether_lydia_von_stein` | Lydia Von Stein | Ether | Creature (Witch) | 4 / 2000 | When you summon this creature, return 2 creatures from your graveyard to your hand. |
 | `ether_coven_hex_relay` | Coven Hex-Relay | Ether | Creature (Witch) | 4 / 2500 | **Circuit** *(Active while you control another Circuit creature)*: Your Circuit creatures have **Bane** *(When this creature battles another creature, destroy both.)* |
 | `ether_blight_fang_stalker` | Blight-Fang Stalker | Ether | Creature (Beast) | 4 / 2500 | **Hunter** *(This creature can attack ready enemy creatures with lower power.)* Whenever this creature wins a battle, your opponent discards a card at random. |
 | `ether_grave_snare` | Grave Snare | Ether | Spell | 4 / — | **Safeguard Active.** Destroy an enemy creature with power 4000 or less. |

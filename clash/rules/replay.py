@@ -12,6 +12,7 @@ from typing import Any
 from clash.cards import Card
 from clash.rules.events import Event
 from clash.rules.match import IllegalMove, Match
+from clash.rules.position import Position
 
 COMMANDS = frozenset(
     {
@@ -39,10 +40,17 @@ class RecordedMatch:
         cards: Mapping[int, Card],
         seed: int,
         first_player: int | None = None,
+        position: Position | None = None,
     ):
+        """With a position, the match starts there and the decks are not used."""
         self.decks, self.cards, self.seed, self.first_player = tuple(decks), cards, seed, first_player
+        self.position = position
         self.commands: list[Command] = []
-        self.match = replay(self.decks, cards, seed, first_player, ())
+        self.match = replay(self.decks, cards, seed, first_player, (), position)
+
+    @classmethod
+    def from_position(cls, position: Position, cards: Mapping[int, Card], seed: int) -> RecordedMatch:
+        return cls((), cards, seed, position=position)
 
     def run(self, name: str, player: int, *arguments: Any) -> list[Event]:
         """A refused command changes nothing, as always. Any other error leaves the match as it was before."""
@@ -56,7 +64,7 @@ class RecordedMatch:
         except IllegalMove:
             raise
         except Exception as error:
-            self.match = replay(self.decks, self.cards, self.seed, self.first_player, self.commands)
+            self.match = replay(self.decks, self.cards, self.seed, self.first_player, self.commands, self.position)
             raise CommandFailed(f"{command} failed after {len(self.commands)} commands") from error
         self.commands.append(command)
         return events
@@ -68,8 +76,12 @@ def replay(
     seed: int,
     first_player: int | None,
     commands: Sequence[Command],
+    position: Position | None = None,
 ) -> Match:
-    match = Match(decks, cards, random.Random(seed), first_player)
+    if position:
+        match = Match.from_position(position, cards, random.Random(seed))
+    else:
+        match = Match(decks, cards, random.Random(seed), first_player)
     for command in commands:
         getattr(match, command.name)(command.player, *command.arguments)
     return match

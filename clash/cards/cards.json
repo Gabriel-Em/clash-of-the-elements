@@ -181,7 +181,7 @@
     "cost": 4,
     "power": 2000,
     "race": "Witch",
-    "text": "When you summon this creature, return up to 2 creatures from your graveyard to your hand.",
+    "text": "When you summon this creature, return 2 creatures from your graveyard to your hand.",
     "effects": [
       {"trigger": "play", "action": "move", "count": 2, "side": "own", "zone": "graveyard", "destination": "hand", "card_type": "creature"}
     ]

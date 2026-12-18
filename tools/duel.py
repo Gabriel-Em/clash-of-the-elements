@@ -1,10 +1,13 @@
-"""Starts a server and two clients whose players meet in a match at once, dealt from two testing decks in the order
-that those decks give, for trying cards out against each other.
+"""Starts a server and two clients whose players meet in a match at once, for trying cards out.
 
     uv run python -m tools.duel Deaths Blocking
+    uv run python -m tools.duel --position rockoz_dies
+    uv run python -m tools.duel --list
 
-The first deck is PlayerOne's, who begins, in the left window. The server keeps its accounts in a database that is
-thrown away at the end. Closing either window, or Ctrl+C here, ends all three.
+With two testing decks, the match is dealt from them in the order that they give, and the first deck is PlayerOne's,
+who begins, in the left window. With a position (a file of `tools/positions`), the match starts in the middle of play
+as the file says, without time limits and without counting for anyone's record. The server keeps its accounts in a
+database that is thrown away at the end. Closing either window, or Ctrl+C here, ends all three.
 """
 
 import argparse
@@ -29,10 +32,12 @@ from clash.client.look import LOGICAL_SIZE
 from clash.client.preferences import PREFERENCES_FILE, Preferences
 from clash.client.remembered_login import LoginStore
 from clash.protocol import messages as m
+from clash.rules.position import InvalidPosition, load_position
 from clash.server.create_test_accounts import ACCOUNTS, PASSWORD, create_test_accounts
 from clash.server.database import open_database
 
 ROOT = Path(__file__).parent.parent
+POSITIONS = Path(__file__).parent / "positions"
 # in seconds
 SERVER_START_TIME = 20
 GAP = 10
@@ -95,8 +100,11 @@ class DuelApp(App):
 
 def main() -> None:
     testing_decks = sorted(load_testing_decks(load_cards()))
+    positions = sorted(path.stem for path in POSITIONS.glob("*.json"))
     parser = argparse.ArgumentParser(prog="python -m tools.duel", description=__doc__.splitlines()[0])
     parser.add_argument("decks", nargs="*", metavar="DECK", help=f"two of: {', '.join(testing_decks)}")
+    parser.add_argument("--position", choices=positions, help="starts in the middle of play instead: " + ", ".join(positions))
+    parser.add_argument("--list", action="store_true", help="lists the positions with what each is for")
     # what the two windows are started with
     parser.add_argument("--seat", choices=("owner", "guest"), help=argparse.SUPPRESS)
     parser.add_argument("--port", type=int, help=argparse.SUPPRESS)
@@ -106,12 +114,31 @@ def main() -> None:
     if arguments.seat:
         play(arguments.seat == "owner", arguments.port, arguments.window, arguments.folder)
         return
+    if arguments.list:
+        list_positions(positions)
+        return
+    if arguments.position:
+        if arguments.decks:
+            parser.error("name a position or two testing decks, not both")
+        duel(["--position", str(POSITIONS / f"{arguments.position}.json")])
+        return
     if len(arguments.decks) != 2 or not set(arguments.decks) <= set(testing_decks):
-        parser.error(f"name two testing decks, of: {', '.join(testing_decks)}")
-    duel(*arguments.decks)
+        parser.error(f"name two testing decks, of: {', '.join(testing_decks)}, or a position")
+    duel(["--scenario", *arguments.decks])
 
 
-def duel(first: str, second: str) -> None:
+def list_positions(names: list[str]) -> None:
+    cards = load_cards()
+    for name in names:
+        try:
+            description = load_position(POSITIONS / f"{name}.json", cards).description
+        except InvalidPosition as error:
+            description = f"can't be used: {error}"
+        print(f"{name}: {description}")
+
+
+def duel(start: list[str]) -> None:
+    """The arguments with which the server starts every match."""
     # also when the terminal closes or the duel is told to stop, it ends the server and the windows first
     for ending in (signal.SIGTERM, signal.SIGHUP):
         signal.signal(ending, _stop)
@@ -122,7 +149,7 @@ def duel(first: str, second: str) -> None:
             create_test_accounts(db, cards)
         port = _free_port()
         command = [sys.executable, "-m", "clash.server", "--port", str(port), "--database", str(database)]
-        server = subprocess.Popen([*command, "--scenario", first, second], cwd=ROOT, stdout=subprocess.PIPE, text=True)
+        server = subprocess.Popen([*command, *start], cwd=ROOT, stdout=subprocess.PIPE, text=True)
         processes = [server]
         try:
             _wait_until_listening(server)

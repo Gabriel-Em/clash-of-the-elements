@@ -3,10 +3,11 @@
 import random
 
 import pytest
-from table import CARDS, ME, OPPONENT
+from table import CARDS, ME, OPPONENT, PLENTY_OF_MANA
 from test_random_matches import random_command, random_deck
 
 from clash.rules import IllegalMove, view_for
+from clash.rules.position import parse_position
 from clash.rules.replay import Command, CommandFailed, RecordedMatch, replay
 
 
@@ -127,3 +128,49 @@ def test_command_that_advanced_is_played_again_the_same():
     again = replay(recorded.decks, CARDS, recorded.seed, recorded.first_player, recorded.commands)
     assert again.phase.value == "summon"
     assert views(again) == views(recorded.match)
+
+
+# matches that start from a position
+
+POSITION = {
+    "phase": "summon",
+    "players": [{"hand": ["Flux", "Zrul"], "mana": PLENTY_OF_MANA, "deck": ["June"]}, {"safeguards": ["Hulor", "Baraq"]}],
+}
+
+
+def position_match(seed=4):
+    return RecordedMatch.from_position(parse_position(POSITION, CARDS), CARDS, seed)
+
+
+def test_match_from_a_position_is_played_again_the_same():
+    recorded = position_match()
+    flux, zrul = [card.uid for card in recorded.match.zones[ME]["hand"]]
+    mana = [card.uid for card in recorded.match.zones[ME]["mana"]]
+    recorded.run("play_card", ME, flux, mana[:2])
+    recorded.run("play_card", ME, zrul, mana[6:9])
+    recorded.run("next_phase", ME)
+    recorded.run("end_turn", ME)
+
+    again = replay((), CARDS, recorded.seed, None, recorded.commands, recorded.position)
+
+    assert views(again) == views(recorded.match)
+    assert [card.card.name for card in again.zones[ME]["battle"]] == ["Flux", "Zrul"]
+
+
+def test_command_that_fails_inside_a_match_from_a_position_leaves_it_as_it_was():
+    recorded = position_match()
+    flux = recorded.match.zones[ME]["hand"][0].uid
+    recorded.run("play_card", ME, flux, [card.uid for card in recorded.match.zones[ME]["mana"][:2]])
+    recorded.run("next_phase", ME)
+    before = views(recorded.match)
+
+    def broken(player):
+        raise RuntimeError("a bug in the engine")
+
+    recorded.match._draw = broken
+    with pytest.raises(CommandFailed):
+        recorded.run("end_turn", ME)
+
+    # rebuilt from the position and the commands, not from decks
+    assert views(recorded.match) == before
+    assert [card.card.name for card in recorded.match.zones[ME]["battle"]] == ["Flux"]

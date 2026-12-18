@@ -242,6 +242,21 @@ class AttackDeclared(Event):
 
 
 @dataclass(frozen=True)
+class EffectTargeted(Event):
+    """The cards that an effect of `source` is about to act on, which are chosen for it or picked from a zone. Each
+    owner is the owner of the uid at the same place."""
+
+    source: int
+    zone: Zone
+    uids: tuple[int, ...]
+    owners: tuple[int, ...]
+
+    def seen_by(self, player: int) -> Self:
+        followed = [(uid, owner) for uid, owner in zip(self.uids, self.owners) if can_follow(self.zone, owner, player)]
+        return replace(self, uids=tuple(uid for uid, _ in followed), owners=tuple(owner for _, owner in followed))
+
+
+@dataclass(frozen=True)
 class Blocked(Event):
     attacker: int
     blocker: int

@@ -5,6 +5,8 @@ from dataclasses import dataclass
 
 # less time than this is none, because adding up times isn't exact
 EPSILON = 1e-6
+# in seconds, about a hundred days
+UNLIMITED = 10_000_000
 
 
 @dataclass(frozen=True)
@@ -19,6 +21,11 @@ class TimeLimits:
     absent_decision: float = 3
     # how long each player's absence can pause a match, all absences together
     pause: float = 60
+
+    @classmethod
+    def unlimited(cls) -> TimeLimits:
+        """For matches that nobody plays for real: more than anyone waits, and no player can be absent for long enough."""
+        return cls(UNLIMITED, UNLIMITED, UNLIMITED, UNLIMITED, UNLIMITED)
 
     def __post_init__(self):
         for seconds in (self.turn, self.decision, self.absent_turn, self.absent_decision):

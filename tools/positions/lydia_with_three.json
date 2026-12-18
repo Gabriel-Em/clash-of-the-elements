@@ -1,0 +1,26 @@
+{
+  "description": "Lydia Von Stein in hand, with three creatures and a spell in the graveyard: two are returned",
+  "active_player": 0,
+  "turn": 5,
+  "phase": "summon",
+  "players": [
+    {
+      "hand": [
+        "Lydia Von Stein"
+      ],
+      "mana": [
+        "Ejzif",
+        "Ejzif",
+        "Ejzif",
+        "Ejzif"
+      ],
+      "graveyard": [
+        "Zrul",
+        "Flux",
+        "Black Plague",
+        "Hulor"
+      ]
+    },
+    {}
+  ]
+}

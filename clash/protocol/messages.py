@@ -12,6 +12,7 @@ from clash.rules import (
     CardsEngaged,
     CardsReadied,
     DecisionNeeded,
+    EffectTargeted,
     EndReason,
     EngagedByEffect,
     GameOver,
@@ -36,6 +37,7 @@ MatchEvent = (
     | CardsEngaged
     | CardsReadied
     | DecisionNeeded
+    | EffectTargeted
     | EngagedByEffect
     | GameOver
     | LookedAt

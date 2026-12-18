@@ -26,6 +26,7 @@ from clash.rules.events import (
     Decision,
     DecisionKind,
     DecisionNeeded,
+    EffectTargeted,
     EndReason,
     EngagedByEffect,
     Event,
@@ -44,6 +45,7 @@ from clash.rules.events import (
     TurnEffectsEnded,
     TurnStarted,
 )
+from clash.rules.position import Position
 
 STARTING_SAFEGUARDS = 5
 STARTING_HAND = 5
@@ -204,6 +206,28 @@ class Match:
             for card in shuffled:
                 self.zones[player][Zone.DECK].append(CardInstance(self._new_uid(), card, player, Zone.DECK))
             self._deal(player)
+
+    @classmethod
+    def from_position(cls, position: Position, cards: Mapping[int, Card], rng: random.Random) -> Match:
+        """A match that starts in the middle of play, with nothing dealt or drawn: what the position says, and no more."""
+        match = cls(([], []), cards, rng, position.active_player)
+        match.turn, match.phase = position.turn, position.phase
+        for player, side in enumerate(position.sides):
+            for zone in Zone:
+                match.zones[player][zone] = [
+                    CardInstance(
+                        match._new_uid(),
+                        cards[placement.card],
+                        player,
+                        zone,
+                        engaged=placement.engaged,
+                        summoning_sick=placement.summoning_sick,
+                        mana_on_destroy=placement.mana_on_destroy,
+                        safeguard_number=number if zone is Zone.SAFEGUARDS else None,
+                    )
+                    for number, placement in enumerate(getattr(side, zone), start=1)
+                ]
+        return match
 
     def _deal(self, player: int) -> None:
         zones = self.zones[player]
@@ -770,6 +794,8 @@ class Match:
             targets = yield Decision(source.owner, kind, _uids(targets), amount, amount, source.uid, effect)
         if not targets:
             return
+        if effect.count is not None and not effect.itself:
+            self._events.append(EffectTargeted(source.uid, effect.zone, _uids(targets), tuple(t.owner for t in targets)))
 
         match effect.action:
             case Action.DESTROY:

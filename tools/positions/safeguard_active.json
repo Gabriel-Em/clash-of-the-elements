@@ -1,0 +1,46 @@
+{
+  "description": "Zrul attacks safeguard 1, which is Decadence of Life (Safeguard Active), and the others are cards that can't be played for free; for the settings that decide when you are asked",
+  "active_player": 0,
+  "turn": 6,
+  "phase": "attack",
+  "players": [
+    {
+      "battle": [
+        "Zrul",
+        "Jugguro, The Protector"
+      ],
+      "mana": [
+        "Volta",
+        "Volta",
+        "Terrane",
+        "Terrane",
+        "Ejzif",
+        "Ejzif",
+        "Zrul",
+        "Zrul",
+        "June",
+        "June"
+      ]
+    },
+    {
+      "safeguards": [
+        "Decadence of Life",
+        "Flux",
+        "June",
+        "Hulor",
+        "Baraq"
+      ],
+      "battle": [
+        "Orkallion"
+      ],
+      "mana": [
+        "Volta",
+        "Volta",
+        "Terrane",
+        "Terrane",
+        "Ejzif",
+        "Ejzif"
+      ]
+    }
+  ]
+}

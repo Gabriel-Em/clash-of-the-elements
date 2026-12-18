@@ -1,0 +1,28 @@
+{
+  "description": "Black Plague and Elemental Burn in hand against an empty battle zone, for the warning about spells that would do nothing",
+  "active_player": 0,
+  "turn": 4,
+  "phase": "summon",
+  "players": [
+    {
+      "hand": [
+        "Black Plague",
+        "Elemental Burn",
+        "Flux"
+      ],
+      "mana": [
+        "Volta",
+        "Volta",
+        "Terrane",
+        "Terrane",
+        "Ejzif",
+        "Ejzif",
+        "Zrul",
+        "Zrul",
+        "June",
+        "June"
+      ]
+    },
+    {}
+  ]
+}

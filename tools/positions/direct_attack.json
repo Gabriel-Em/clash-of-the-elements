@@ -1,0 +1,32 @@
+{
+  "description": "The opponent has no safeguards left: an attack on the player ends the match",
+  "active_player": 0,
+  "turn": 9,
+  "phase": "attack",
+  "players": [
+    {
+      "battle": [
+        "Zrul",
+        "Flux"
+      ],
+      "mana": [
+        "Volta",
+        "Volta",
+        "Terrane",
+        "Terrane",
+        "Ejzif",
+        "Ejzif",
+        "Zrul",
+        "Zrul",
+        "June",
+        "June"
+      ]
+    },
+    {
+      "safeguards": [],
+      "battle": [
+        "Hulor"
+      ]
+    }
+  ]
+}

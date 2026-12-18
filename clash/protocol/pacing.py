@@ -3,6 +3,7 @@
 from collections.abc import Iterable
 from itertools import groupby
 
+from clash.cards import Zone
 from clash.rules import (
     AttackDeclared,
     BattleFought,
@@ -10,6 +11,7 @@ from clash.rules import (
     CardMoved,
     CardsEngaged,
     CardsReadied,
+    EffectTargeted,
     EngagedByEffect,
     Event,
     ManaOnDestroyGranted,
@@ -56,6 +58,9 @@ def _seconds(event: Event) -> float:
         ):
             return ROTATE_TIME if uids else 0.0
         case AttackDeclared() | Blocked():
+            return ATTACK_TIME
+        case EffectTargeted(zone=zone) if zone is not Zone.DECK:
+            # of a deck, nobody can follow any card
             return ATTACK_TIME
         case BattleFought():
             return BATTLE_TIME
