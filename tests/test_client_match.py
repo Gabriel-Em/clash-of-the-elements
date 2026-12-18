@@ -663,9 +663,19 @@ def test_choosing_for_an_effect_on_the_board():
     assert not window.app.dialog
 
     window.click_card(table.theirs("Baraq"))
-    window.click("Confirm")
 
     assert window.sent == [m.Answer((table.theirs("Baraq"),), 1)]
+
+
+def test_arrow_runs_from_the_card_whose_effect_chooses_to_the_mouse_and_the_cursor_targets():
+    table = Table(mine={"hand": ["Baraq"]}, theirs={"battle": ["Zrul", "Flux"]})
+    table.play("Baraq")
+    window = MatchWindow(table)
+    zrul, flux = window.card_position(table.theirs("Zrul")), window.card_position(table.theirs("Flux"))
+
+    assert cursor_at(window, zrul) == Cursor.TARGET
+    assert window.screen._choice_arrow(window.screen.board, zrul) == (rect_of(window, table.mine("Baraq", "battle")).center, zrul)
+    assert cursor_at(window, flux) != Cursor.TARGET
 
 
 def guards(window):
@@ -1714,7 +1724,6 @@ def test_effects_of_creatures_that_come_back_are_chosen_one_after_the_other():
         assert window.shows(prompt)
         assert bool(window.screen._graveyards) == (zone == "graveyard")
         window.click_card(table.mine(name, zone))
-        window.click("Confirm")
         assert window.sent.pop() == m.Answer((table.mine(name, zone),), number)
         table.choose(table.mine(name, zone))
         window.match_changed()

@@ -208,7 +208,8 @@ def play_one_step(window):
     screen = window.app.screen
     controls = screen.controls
     buttons = controls.buttons
-    if not buttons:
+    # a single card for an effect has no button: it is chosen by its click
+    if not buttons and not (controls.choice and controls.choice.at_once and not controls.waiting):
         return None
 
     if usable := controls.moves.usable:
@@ -239,15 +240,20 @@ def play_one_step(window):
         (uid for uid in controls.clickable if uid not in controls.selected),
         key=lambda uid: getattr(controls._cards.get(controls._visible[uid].card), "element", None) != element,
     )
-    for uid in candidates[: wanted - len(controls.selected)]:
-        window.click_at(window.card_position(uid))
-        assert uid in controls.selected
-
-    enabled = [button.text for button in controls.buttons if button.enabled]
     kind = None
     if decision and choice:
         zone = controls._visible[decision.options[0]] if decision.options else None
         kind = (str(decision.kind), str(decision.effect.zone) if decision.effect else bool(zone))
+    asked = decision.number if decision else None
+    for uid in candidates[: wanted - len(controls.selected)]:
+        window.click_at(window.card_position(uid))
+        # a single card for an effect is chosen by its click, and the server may have answered already
+        now = controls.view.decision
+        if controls.waiting or not now or now.number != asked:
+            return kind
+        assert uid in controls.selected
+
+    enabled = [button.text for button in controls.buttons if button.enabled]
     button = window.button(enabled[0])
     if not button.is_enabled:
         # End turn doesn't take a press in the first half second
@@ -321,7 +327,7 @@ def test_whole_match_is_played_with_the_mouse_and_interrupted(tmp_path):
                     assert window.app.screen.controls.view == before
                     interrupted = True
                 choices.add(play_one_step(window))
-                assert not window.app.dialog, window.texts()
+                assert not window.app.dialog, window.app.dialog.text
 
         for window in windows:
             window.wait_for(is_on(window, ResultScreen))

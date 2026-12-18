@@ -702,12 +702,12 @@ def test_choosing_a_card_for_an_effect_can_not_be_avoided():
     assert player.controls.prompt == (
         "Baraq: Choose a creature of your opponent with power 3000 or less to destroy."
     )
-    assert player.buttons() == {"Confirm": False}
+    # one click chooses a single card, and nothing declines
+    assert player.buttons() == {}
     player.click(table.theirs("Flux"), table.mine("Baraq"))
-    assert player.controls.selected == []
+    assert (player.controls.selected, player.sent) == ([], [])
 
-    player.click(table.theirs("Zrul"), table.theirs("Volta"))
-    player.press("Confirm")
+    player.click(table.theirs("Volta"))
 
     assert player.sent == [m.Answer((table.theirs("Volta"),), 1)]
     player.deliver()

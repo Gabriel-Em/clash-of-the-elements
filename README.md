@@ -227,7 +227,7 @@ Running out of time never loses a match by itself, however often it happens.
 | Match | Drag an arrow from one of your creatures to what it attacks | Attacks an engaged creature, a safeguard, or, once they have no safeguards left, your opponent, where their hand is at the top. During the Mana or Summon phase this also skips the phases before the attack, after asking |
 | Match | Left click on one of your creatures, then on what it attacks | The same as dragging the arrow |
 | Match | Drag a Defender onto what is attacked, marked **Block** | Blocks, when your opponent attacks and you are asked: onto the attacked safeguard, either of two, the attacked creature, or your hand for an attack on you. Left click on the Defender, then on the mark, does the same |
-| Match | Left click on a card for an effect | Chooses it, or takes it back. Cards that can be chosen glow blue, chosen ones glow gold |
+| Match | Left click on a card for an effect | Chooses it: at once when the effect takes one card, otherwise it can be taken back until Confirm. An arrow runs from the card whose effect it is to the mouse. Cards that can be chosen glow blue, chosen ones glow gold |
 | Match | Right click or Escape while holding a card or an arrow | Puts it back. With two arrows, takes back the first |
 | Match | Escape | Closes the graveyards, or deselects your mana |
 | Match | Hold the right button on a card | Enlarges it |

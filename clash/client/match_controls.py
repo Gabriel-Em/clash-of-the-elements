@@ -31,6 +31,13 @@ class Choice:
     decline: str | None = None
     # the order of the chosen cards matters
     ordered: bool = False
+    # chosen for an effect of the source, which an arrow from it points at
+    aimed: bool = False
+
+    @property
+    def at_once(self) -> bool:
+        """A single card for an effect is chosen by the click on it, as the preview is on hover."""
+        return self.aimed and self.minimum == self.maximum == 1
 
 
 @dataclass(frozen=True)
@@ -155,6 +162,9 @@ class MatchControls:
     def click(self, uid: int) -> None:
         if uid not in self.clickable:
             return
+        if self.choice and self.choice.at_once:
+            self.send(self.choice.request((uid,)))
+            return
         if uid in self.selected:
             self.selected.remove(uid)
         elif not self.choice or self.choice.maximum == 1:
@@ -185,7 +195,7 @@ class MatchControls:
     def _choice_buttons(self, choice: Choice) -> list[Button]:
         chosen = tuple(self.selected)
         buttons = []
-        if choice.maximum:
+        if choice.maximum and not choice.at_once:
             enabled = max(1, choice.minimum) <= len(chosen) <= choice.maximum
             buttons.append(Button(choice.confirm, lambda: self.send(choice.request(chosen)), enabled, primary=True))
         if choice.decline:
@@ -199,14 +209,14 @@ class MatchControls:
         if not decision or decision.player != self.view.player:
             return None
 
-        ordered = False
+        ordered = aimed = False
         decline = None
         maximum = decision.maximum
         match decision.kind:
             case DecisionKind.CHOOSE_CARDS:
                 source = self.card(decision.source)
                 prompt = f"{source.name}: {texts.describe_effect(decision.effect, decision.maximum)}"
-                confirm = "Confirm"
+                confirm, aimed = "Confirm", True
             case DecisionKind.BLOCK:
                 prompt = f"{self._describe_attack()} {self._block_consequence()}"
                 # a Defender blocks by being dragged onto the attacker, so the only button doesn't block
@@ -230,6 +240,7 @@ class MatchControls:
             decision.source,
             decline,
             ordered=ordered,
+            aimed=aimed,
         )
 
     def _describe_waiting(self) -> str:

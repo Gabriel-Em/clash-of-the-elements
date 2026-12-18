@@ -446,7 +446,8 @@ class MatchScreen(Screen):
         if not self._graveyards and not (placed and placed.zone is Zone.HAND) and self.board.is_graveyard(position):
             return Cursor.POINT
         if placed and placed.view.uid in self.controls.clickable:
-            return Cursor.POINT
+            choice = self.controls.choice
+            return Cursor.TARGET if choice and choice.aimed else Cursor.POINT
         if placed and not self._graveyards and moves.takes_click(placed.view.uid):
             return Cursor.POINT
         if placed and placed.view.card:
@@ -614,6 +615,18 @@ class MatchScreen(Screen):
             start = placed[decision.source].rect.center
             for end in self._incoming_ends(board):
                 draw_arrow(painter, start, end, 1.0)
+        if aimed := self._choice_arrow(board, mouse):
+            draw_arrow(painter, *aimed, 1.0)
+
+    def _choice_arrow(
+        self, board: Board, mouse: tuple[int, int] | None
+    ) -> tuple[tuple[int, int], tuple[int, int]] | None:
+        """From the card whose effect chooses cards to the mouse, while the player chooses them."""
+        choice = self.controls.choice
+        if not (choice and choice.aimed and mouse) or self._stage.is_busy or self._graveyards:
+            return None
+        source = next((placed for placed in board.cards if placed.view.uid == choice.source), None)
+        return (source.rect.center, mouse) if source else None
 
     def _incoming_ends(self, board: Board) -> list[tuple[int, int]]:
         """Where the arrow of the attack that waits for the block points: at what is attacked, or at the Defender that
