@@ -123,6 +123,9 @@ class App:
         if event.type == pygame.QUIT:
             self.running = False
             return
+        if event.type == pygame.KEYDOWN and event.key == pygame.K_F11:
+            self.display.toggle_fullscreen()
+            return
         dialog = self.dialog
         if dialog and event.type in (pygame.KEYDOWN, pygame.TEXTINPUT):
             # without its own text field, one behind the dialog may still have the focus

@@ -13,6 +13,7 @@ from window import FakeConnection, NoLogins, NoScreen
 from clash.client import cursors, render_check, skin
 from clash.client import painter as painter_module
 from clash.client.app import App
+from clash.client.board import collection
 from clash.client.card_faces import Face
 from clash.client.cursors import Cursor
 from clash.client.display import Display, cover, fit, initial_window_size, to_canvas
@@ -200,6 +201,31 @@ def test_title_can_be_changed(shown):
     shown.set_title("Clash of the Elements - Alice")
 
     assert shown.title == "Clash of the Elements - Alice"
+
+
+def test_window_goes_to_borderless_fullscreen_and_back(shown):
+    assert not shown.is_fullscreen
+
+    shown.toggle_fullscreen()
+    assert shown.is_fullscreen
+
+    shown.toggle_fullscreen()
+    assert not shown.is_fullscreen
+    assert shown.size == (1000, 700)
+
+
+def test_f11_switches_fullscreen_on_and_off_also_over_a_question(shown):
+    app = App(shown, FakeConnection, NoLogins(), HiddenNotices(None), Preferences(None))
+    app.connected = True
+    app.screen = None
+    app.show(LoginScreen)
+    app.dialog = skin_dialog = object()
+
+    for expected in (True, False):
+        pygame.event.post(pygame.Event(pygame.KEYDOWN, key=pygame.K_F11, mod=0, unicode="", scancode=0))
+        app.step(0.02)
+        assert shown.is_fullscreen is expected
+    assert app.dialog is skin_dialog
 
 
 def test_client_is_used_with_the_mouse_in_a_window_of_another_shape(shown, monkeypatch):
@@ -434,6 +460,52 @@ def window_painter():
     painter.begin()
     assert painter.scale != round(painter.scale)
     return painter, display
+
+
+class TurnRecordingDisplay(RecordingDisplay):
+    """A window of a given height that keeps what is drawn, with the angle."""
+
+    def __init__(self, height):
+        super().__init__()
+        self.size = (1920, height)
+        self.angles = []
+
+    def draw(self, texture, center, size, angle=0.0, opacity=1.0, color="white"):
+        super().draw(texture, center, size, angle, opacity, color)
+        self.angles.append(angle)
+
+
+@pytest.mark.parametrize("height", range(960, 1081, 6))
+@pytest.mark.parametrize("angle", [90, 180, 270])
+def test_card_turned_by_quarters_is_drawn_from_a_turned_image_and_never_rotated_by_the_graphics_card(height, angle):
+    """Rotating by the graphics card puts a card on half a pixel when its width and height are of different parity in
+    the pixels of the window, which blurs it."""
+    display = TurnRecordingDisplay(height)
+    painter = Painter(display)
+    painter.begin()
+    card = next(card for card in collection().values() if card.name == "Volta")
+    painter.card(card, Face.COMPACT, (960, 300), (140, 196))
+    painter.card(card, Face.COMPACT, (960, 300), (140, 196), angle)
+
+    [(upright, _, upright_size), (turned, _, size)] = display.drawn
+    assert display.angles == [0.0, 0.0]
+    # turned clockwise, which no other turn of the image does
+    expected = pygame.transform.rotate(upright, -angle)
+    assert turned.get_size() == expected.get_size()
+    assert pygame.image.tobytes(turned, "RGBA") == pygame.image.tobytes(expected, "RGBA")
+    # at the size of the image, which rounding the height of the card separately would stretch by a pixel
+    assert (round(upright_size[0]), round(upright_size[1])) == upright.get_size()
+    assert (round(size[0]), round(size[1])) == turned.get_size()
+
+
+def test_card_turned_by_another_angle_is_still_rotated_by_the_graphics_card():
+    display = TurnRecordingDisplay(1080)
+    painter = Painter(display)
+    painter.begin()
+
+    painter.card(None, Face.COMPACT, (960, 300), (140, 196), 17.0)
+
+    assert display.angles == [17.0]
 
 
 def test_text_is_drawn_at_the_size_it_was_written_in_so_it_is_never_stretched():

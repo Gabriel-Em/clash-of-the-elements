@@ -98,6 +98,7 @@ class Display:
         if size[0] >= MINIMUM_WINDOW[0] and size[1] >= MINIMUM_WINDOW[1]:
             self._window.minimum_size = MINIMUM_WINDOW
         self._renderer = video.Renderer(self._window, vsync=vsync)
+        self.is_fullscreen = False
         self._textures: weakref.WeakSet[Texture] = weakref.WeakSet()
         self.canvas = pygame.Surface(canvas_size)
         self._canvas_texture = video.Texture(
@@ -112,6 +113,14 @@ class Display:
 
     def set_title(self, title: str) -> None:
         self._window.title = title
+
+    def toggle_fullscreen(self) -> None:
+        """Between the window and the whole screen, without a border and at the screen's own resolution."""
+        if self.is_fullscreen:
+            self._window.set_windowed()
+        else:
+            self._window.set_fullscreen(desktop=True)
+        self.is_fullscreen = not self.is_fullscreen
 
     def move_to(self, position: tuple[int, int]) -> None:
         """Of the window's top left corner, on the desktop."""

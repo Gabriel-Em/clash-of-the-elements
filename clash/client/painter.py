@@ -239,20 +239,31 @@ class Painter:
     ) -> None:
         """Without a card, its back. A moving card keeps the image that was made for one width. A creature that has more
         or less power than is printed shows it."""
-        texture = self._card_texture(card, face, self.pixels(made_for or size[0]), power)
+        turns = _quarter_turns(angle)
+        texture = self._card_texture(card, face, self.pixels(made_for or size[0]), power, turns)
+        if made_for is None:
+            size = self._native(size)
+        if turns:
+            size, angle = _turned(size, turns), 0.0
         self._draw_centered(texture, center, size, angle, opacity, color)
 
     def prepare_card(self, card: Card | None, face: Face, width: float) -> None:
         """Makes the image now, so that the frame in which the card appears doesn't have to."""
         self._card_texture(card, face, self.pixels(width))
 
-    def _card_texture(self, card: Card | None, face: Face, width: int, power: int | None = None) -> Any:
+    def _card_texture(self, card: Card | None, face: Face, width: int, power: int | None = None, turns: int = 0) -> Any:
+        """Of the card as it lies, or turned clockwise by quarters, which is made by turning the image: a card that
+        the graphics card rotates lies on half a pixel whenever its width and height in pixels differ by an odd
+        number, which blurs it."""
         if card is None:
-            return self._texture(("back", width), lambda: card_faces.render_back(width))
+            return self._texture(("back", width, turns), lambda: _turned_image(card_faces.render_back(width), turns))
         printed = card.slug, card.name, card.cost, card.power, card.text
         # the printed power is the same image as no power at all
         power = None if power == card.power else power
-        return self._texture((printed, face, width, power), lambda: card_faces.render(card, face, width, power=power))
+        return self._texture(
+            (printed, face, width, power, turns),
+            lambda: _turned_image(card_faces.render(card, face, width, power=power), turns),
+        )
 
     def safeguard(
         self,
@@ -264,8 +275,25 @@ class Painter:
         made_for: float | None = None,
     ) -> None:
         width = self.pixels(made_for or size[0])
-        texture = self._texture(("safeguard", number, width), lambda: card_faces.render_safeguard(width, number))
+        turns = _quarter_turns(angle)
+        texture = self._texture(
+            ("safeguard", number, width, turns),
+            lambda: _turned_image(card_faces.render_safeguard(width, number), turns),
+        )
+        if made_for is None:
+            size = self._native(size)
+        if turns:
+            size, angle = _turned(size, turns), 0.0
         self._draw_centered(texture, center, size, angle, 1.0, color)
+
+    def _native(self, size: Point) -> Point:
+        """The size of a card in the pixels of its image. Rounding its width and its height separately from the
+        window's scale can make the height one pixel more than the image's, which stretches it and softens it."""
+        width = self.pixels(size[0])
+        height = round(width * card_faces.ASPECT)
+        if abs(size[1] * self.scale - height) < 2:
+            return width / self.scale, height / self.scale
+        return size
 
     def _draw_centered(
         self, texture: Any, center: Point, size: Point, angle: float, opacity: float, color: Color
@@ -394,6 +422,19 @@ def nine_slice(
 
 
 @functools.lru_cache(maxsize=128)
+def _quarter_turns(angle: float) -> int:
+    """How many quarters clockwise an angle is, if it is a whole number of them, and 0 if it isn't a turn at all."""
+    return round(angle / 90) % 4 if angle % 90 == 0 else 0
+
+
+def _turned(size: Point, turns: int) -> tuple[float, float]:
+    return (size[1], size[0]) if turns % 2 else (size[0], size[1])
+
+
+def _turned_image(image: pygame.Surface, turns: int) -> pygame.Surface:
+    return pygame.transform.rotate(image, -90 * turns) if turns else image
+
+
 def _source(name: str) -> pygame.Surface:
     return assets.load_image(name)
 
