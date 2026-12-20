@@ -24,10 +24,10 @@ from clash.client.screens.result import ResultScreen
 from clash.client.screens.room import RoomScreen
 from clash.client.widgets import Dialog
 from clash.protocol import messages as m
+from clash.protocol.messages import CHAT_HISTORY
 
 TITLE = "Clash of the Elements"
 FRAMES_PER_SECOND = 60
-CHAT_HISTORY = 100
 UNREACHABLE = "The server can't be reached."
 UPDATE_GAME = "Update your game to play on this server."
 UPDATE_SERVER = "This server needs to be updated."

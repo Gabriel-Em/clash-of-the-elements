@@ -15,6 +15,7 @@ from dataclasses import dataclass, field, replace
 from clash.cards import Ability, Action, Aura, Card, CardType, Condition, Effect, Element, Side, State, Trigger, Zone
 from clash.rules.events import (
     PUBLIC_ZONES,
+    STARTING_SAFEGUARDS,
     AttackDeclared,
     AttackTarget,
     BattleFought,
@@ -47,7 +48,6 @@ from clash.rules.events import (
 )
 from clash.rules.position import Placement, Position
 
-STARTING_SAFEGUARDS = 5
 STARTING_HAND = 5
 # with both decks empty, this many turns in a row without progress are a draw; only public facts count, because a rule
 # that looked at hands would tell each player about the other's

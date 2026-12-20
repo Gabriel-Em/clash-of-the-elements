@@ -17,9 +17,8 @@ from clash.client.look import GOLD, GREEN
 from clash.client.preferences import SafeguardAsking
 from clash.client.style import Typeface
 from clash.client.style import font as typeface_font
-from clash.protocol.messages import ChatLine
+from clash.protocol.messages import MAX_CHAT_LENGTH, ChatLine
 
-MAX_CHAT_LENGTH = 150
 
 
 def style(name: str | None) -> ObjectID | None:

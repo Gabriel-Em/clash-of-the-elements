@@ -26,11 +26,11 @@ from pathlib import Path
 from typing import Any
 
 from clash.cards import Card, CardType, Zone
+from clash.rules.events import STARTING_SAFEGUARDS
 from clash.rules.events import Phase
 
 # the creature without abilities or effects
 FILLER = "Qroax"
-STARTING_SAFEGUARDS = 5
 FILLER_DECK = 20
 
 PLAYERS = "players"

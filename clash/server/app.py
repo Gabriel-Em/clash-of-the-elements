@@ -15,17 +15,22 @@ from websockets.exceptions import ConnectionClosed
 from websockets.http11 import Request, Response
 
 from clash.cards import load_cards
-from clash.protocol import PROTOCOL_VERSION, VERSION_HEADER, ProtocolError, decode_request, encode, messages
+from clash.protocol import (
+    CLOSE_TIMEOUT,
+    PING_INTERVAL,
+    PING_TIMEOUT,
+    PROTOCOL_VERSION,
+    VERSION_HEADER,
+    ProtocolError,
+    decode_request,
+    encode,
+    messages,
+)
 from clash.rules.position import Position
 from clash.server.clock import TimeLimits
 from clash.server.database import open_database
 from clash.server.game_server import GameServer, Session
 from clash.server.rate_limit import RateLimits
-
-# in seconds; a connection that stops answering is noticed after at most the sum of these
-PING_INTERVAL = 10
-PING_TIMEOUT = 10
-CLOSE_TIMEOUT = 1
 
 # the addresses that only this computer can connect to
 LOOPBACK = frozenset({"127.0.0.1", "::1", "localhost"})

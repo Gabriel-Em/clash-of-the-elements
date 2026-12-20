@@ -15,8 +15,8 @@ from clash.client.countdown import Countdown
 from clash.client.keywords import Shown, keywords_now, keywords_of
 from clash.client.painter import Painter
 from clash.client.style import Typeface
-from clash.client.widgets import MAX_CHAT_LENGTH, TextField, add_button
-from clash.protocol.messages import ChatLine
+from clash.client.widgets import TextField, add_button
+from clash.protocol.messages import MAX_CHAT_LENGTH, ChatLine
 from clash.rules import MatchView, Phase, SideView
 
 AVATARS = (

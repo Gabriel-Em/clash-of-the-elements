@@ -8,6 +8,10 @@ DEFAULT_PORT = 8765
 # rules. Both sides tell theirs while connecting, in a header, so that this works whatever the messages look like.
 PROTOCOL_VERSION = 7
 VERSION_HEADER = "Clash-Protocol"
+# in seconds; a connection that stops answering is noticed after at most the sum of these
+PING_INTERVAL = 10
+PING_TIMEOUT = 10
+CLOSE_TIMEOUT = 1
 
 
 def decode_request(text: str) -> messages.Request:
@@ -21,7 +25,10 @@ def decode_update(text: str) -> messages.Update:
 
 
 __all__ = [
+    "CLOSE_TIMEOUT",
     "DEFAULT_PORT",
+    "PING_INTERVAL",
+    "PING_TIMEOUT",
     "PROTOCOL_VERSION",
     "VERSION_HEADER",
     "ProtocolError",

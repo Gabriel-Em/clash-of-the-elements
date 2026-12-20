@@ -54,6 +54,10 @@ MatchEvent = (
 # the backgrounds that a match can be played in, named as the client's assets are
 ARENAS = ("match_arena_1", "match_arena_2")
 
+# the longest chat message that the server takes, and the lines of chat that are kept
+MAX_CHAT_LENGTH = 150
+CHAT_HISTORY = 100
+
 # parts of updates
 
 

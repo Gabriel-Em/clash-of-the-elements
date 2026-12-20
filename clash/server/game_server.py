@@ -17,6 +17,7 @@ from clash.cards import Card
 from clash.cards.decks import InvalidDeck
 from clash.protocol import messages as m
 from clash.protocol import pacing
+from clash.protocol.messages import CHAT_HISTORY, MAX_CHAT_LENGTH
 from clash.rules import DecisionNeeded, EndReason, Event, IllegalMove, Match, TurnStarted, view_for
 from clash.rules.position import Position
 from clash.rules.replay import CommandFailed, RecordedMatch
@@ -25,15 +26,12 @@ from clash.server.accounts import InvalidRegistration, User
 from clash.server.clock import MatchClock, TimeLimits
 from clash.server.rate_limit import RateLimits, SlidingWindow
 
-MAX_CHAT_LENGTH = 150
 # the bits of a match's seed
 SEED_BITS = 64
 UNDONE = "Something went wrong on the server, so that move was undone. Please try again."
 TOO_FAST = "You are sending requests too fast. Wait a moment."
 
 logger = logging.getLogger(__name__)
-# lines that a player gets to see again after rejoining
-CHAT_HISTORY = 100
 
 
 class RequestRefused(Exception):

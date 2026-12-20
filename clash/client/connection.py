@@ -12,14 +12,19 @@ from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import ConnectionClosed, InvalidHandshake, InvalidStatus, InvalidURI
 from websockets.http11 import Response
 
-from clash.protocol import PROTOCOL_VERSION, VERSION_HEADER, ProtocolError, decode_update, encode
+from clash.protocol import (
+    CLOSE_TIMEOUT,
+    PING_INTERVAL,
+    PING_TIMEOUT,
+    PROTOCOL_VERSION,
+    VERSION_HEADER,
+    ProtocolError,
+    decode_update,
+    encode,
+)
 from clash.protocol.messages import Request, Update
 
 CONNECT_TIMEOUT = 5
-# in seconds; a server that stops answering is noticed after at most the sum of these
-PING_INTERVAL = 10
-PING_TIMEOUT = 10
-CLOSE_TIMEOUT = 1
 
 logger = logging.getLogger(__name__)
 

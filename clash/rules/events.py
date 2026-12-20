@@ -11,6 +11,8 @@ from clash.cards import Effect, Zone
 
 # zones whose cards lie face up
 PUBLIC_ZONES = frozenset({Zone.MANA, Zone.BATTLE, Zone.GRAVEYARD})
+# that each player is dealt
+STARTING_SAFEGUARDS = 5
 
 
 def can_follow(zone: Zone, owner: int, player: int) -> bool:
