@@ -3,14 +3,15 @@
 Every command checks that the player is allowed to do it, changes the match and returns what happened. A command that is
 not allowed raises IllegalMove and changes nothing.
 
-Commands that may have to wait for a choice are generators: they yield a Decision and continue with the chosen cards. The
-match keeps the paused generator until `answer` is called.
+Commands that may have to wait for a choice are generators: they yield a Decision and continue with the chosen cards.
+The match keeps the paused generator until `answer` is called.
 """
 
 import random
 from collections import Counter
 from collections.abc import Generator, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from typing import cast
 
 from clash.cards import Ability, Aura, Card, CardType, Effect, Element, Trigger, Zone
 from clash.rules import effects
@@ -135,7 +136,7 @@ class _Pending:
 
 
 # a command that can pause for decisions: yields a Decision, receives the chosen cards
-type Flow = Generator[Decision, list[CardInstance], None]
+type Flow = Generator[Decision, list[CardInstance]]
 
 
 class Match:
@@ -193,7 +194,8 @@ class Match:
 
     @classmethod
     def from_position(cls, position: Position, cards: Mapping[int, Card], rng: random.Random) -> Match:
-        """A match that starts in the middle of play, with nothing dealt or drawn: what the position says, and no more."""
+        """A match that starts in the middle of play, with nothing dealt or drawn: what the position says, and no
+        more."""
         match = cls(([], []), cards, rng, position.active_player)
         match.turn, match.phase = position.turn, position.phase
         for player, side in enumerate(position.sides):
@@ -204,7 +206,9 @@ class Match:
                 ]
         return match
 
-    def _placed(self, placement: Placement, cards: Mapping[int, Card], player: int, zone: Zone, number: int) -> CardInstance:
+    def _placed(
+        self, placement: Placement, cards: Mapping[int, Card], player: int, zone: Zone, number: int
+    ) -> CardInstance:
         instance = CardInstance(
             self._new_uid(),
             cards[placement.card],
@@ -344,7 +348,10 @@ class Match:
         if not creatures and not safeguards and not player:
             return None
         attacking = self.power(attacker) + self.bloodthirst(attacker)
-        forecasts = tuple(self._forecast(attacker, attacking, self._find(1 - attacker.owner, Zone.BATTLE, uid), 0) for uid in creatures)
+        forecasts = tuple(
+            self._forecast(attacker, attacking, self._find(1 - attacker.owner, Zone.BATTLE, uid), 0)
+            for uid in creatures
+        )
         return Attack(attacker.uid, creatures, safeguards, player, forecasts, tuple(refusals))
 
     def _forecast(self, attacker: CardInstance, attacking: int, defender: CardInstance, fortify: int) -> Forecast:
@@ -400,6 +407,7 @@ class Match:
                 self._set_phase(Phase.ATTACK)
             attacker = reckless[0]
             attack = self._possible_attack(attacker)
+            assert attack, "a reckless attacker is one that can attack"
             choices = [(AttackTarget.CREATURE, [uid]) for uid in attack.creatures]
             if attack.safeguards:
                 safeguards = uids_of(self.zones[1 - player][Zone.SAFEGUARDS])
@@ -418,7 +426,8 @@ class Match:
             case DecisionKind.ORDER_SAFEGUARDS:
                 safeguards = self.zones[decision.player][Zone.SAFEGUARDS]
                 numbers = {card.uid: card.safeguard_number for card in safeguards}
-                return sorted(decision.options, key=numbers.__getitem__)
+                # every safeguard has a number
+                return sorted(decision.options, key=lambda uid: cast(int, numbers[uid]))
             case DecisionKind.CHOOSE_CARDS | DecisionKind.LOOK:
                 return self._rng.sample(decision.options, decision.minimum)
             case _:
@@ -535,6 +544,7 @@ class Match:
 
     def power(self, instance: CardInstance) -> int:
         """Printed, changed by auras and effects, and by Bloodthirst or Fortify while attacking or blocking."""
+        assert instance.card.power is not None, "only creatures have power"
         power = instance.card.power + sum(amount for _, amount, _ in self.bonuses(instance))
         if instance is self._attacker:
             power += self.bloodthirst(instance)
@@ -599,7 +609,9 @@ class Match:
     def _continue(self, chosen: list[CardInstance] | None) -> None:
         self.decision = None
         try:
-            decision = self._flow.send(chosen)
+            assert self._flow is not None, "only a command that is waiting is continued"
+            # a generator is started by sending it nothing
+            decision = self._flow.send(chosen)  # type: ignore[arg-type]
         except StopIteration:
             self._flow = None
         else:
@@ -634,8 +646,14 @@ class Match:
         instance.modifiers = []
         self._events.append(
             CardMoved(
-                old_uid, instance.uid, instance.owner, source, destination, instance.card.id,
-                self.is_sick(instance), number,
+                old_uid,
+                instance.uid,
+                instance.owner,
+                source,
+                destination,
+                instance.card.id,
+                self.is_sick(instance),
+                number,
             )
         )
 
@@ -677,9 +695,12 @@ class Match:
                 self._pending.append(_Pending(source, effect, position))
 
     def _resolve_pending(self) -> Flow:
-        """The active player's triggers first, each player's from left to right. What one causes comes right after it."""
+        """The active player's triggers first, each player's from left to right. What one causes comes right after
+        it."""
         while self._pending:
-            batch = sorted(self._pending, key=lambda pending: (pending.source.owner != self.active_player, pending.position))
+            batch = sorted(
+                self._pending, key=lambda pending: (pending.source.owner != self.active_player, pending.position)
+            )
             self._pending = []
             for pending in batch:
                 yield from effects.resolve(self, pending.effect, pending.source)
@@ -725,7 +746,8 @@ class Match:
     # cards entering the battle zone, and their triggers
 
     def _enter_battle(self, instance: CardInstance) -> Flow:
-        """Paid for, played for free from a safeguard, or put there by an effect. A spell leaves once it has resolved."""
+        """Paid for, played for free from a safeguard, or put there by an effect. A spell leaves once it has
+        resolved."""
         self._move(instance, Zone.BATTLE)
         if not instance.is_creature:
             self._spells_played.add(instance.owner)
@@ -772,7 +794,9 @@ class Match:
 
         # whatever left meanwhile, even if it came back, is out of the attack
         zone = Zone.SAFEGUARDS if target is AttackTarget.SAFEGUARDS else Zone.BATTLE
-        remaining = [instance for instance, number in attacked if (instance.zone, instance.object_number) == (zone, number)]
+        remaining = [
+            instance for instance, number in attacked if (instance.zone, instance.object_number) == (zone, number)
+        ]
         defender_unprotected = not self.zones[1 - attacker.owner][Zone.SAFEGUARDS]
         if self._still(attacker, attacking) and (remaining if targets else defender_unprotected):
             blocker = yield from self._ask_for_blocker(attacker, target, remaining)
@@ -815,8 +839,16 @@ class Match:
             return None
         forecasts = tuple(self._forecast(attacker, self.power(attacker), card, card.card.fortify) for card in blockers)
         chosen = yield Decision(
-            defender, DecisionKind.BLOCK, uids_of(blockers), 0, 1, attacker.uid,
-            attack_target=target, attacked=uids_of(targets), forecasts=forecasts, reasons=tuple(refusals),
+            defender,
+            DecisionKind.BLOCK,
+            uids_of(blockers),
+            0,
+            1,
+            attacker.uid,
+            attack_target=target,
+            attacked=uids_of(targets),
+            forecasts=forecasts,
+            reasons=tuple(refusals),
         )
         return chosen[0] if chosen else None
 
@@ -841,7 +873,9 @@ class Match:
 
         bane = Ability.BANE in self.abilities(attacker) or Ability.BANE in self.abilities(defender)
         attacker_destroyed, defender_destroyed = _outcome(attacker_power, defender_power, bane)
-        destroyed = [instance for instance, loses in ((defender, defender_destroyed), (attacker, attacker_destroyed)) if loses]
+        destroyed = [
+            instance for instance, loses in ((defender, defender_destroyed), (attacker, attacker_destroyed)) if loses
+        ]
         self._destroy(destroyed)
         if len(destroyed) == 1:
             winner = attacker if destroyed[0] is defender else defender
@@ -867,7 +901,12 @@ class Match:
             # asked for every card, so that the attacker can't tell which ones have Safeguard Active
             options = (safeguard.uid,) if Ability.SAFEGUARD_ACTIVE in safeguard.card.abilities else ()
             play = yield Decision(
-                owner, DecisionKind.REVEAL_SAFEGUARD, options, 0, len(options), safeguard.uid,
+                owner,
+                DecisionKind.REVEAL_SAFEGUARD,
+                options,
+                0,
+                len(options),
+                safeguard.uid,
                 revealed_card=safeguard.card.id,
             )
             if play:

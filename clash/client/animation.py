@@ -1,7 +1,7 @@
 """Plays what happens in a match, one step after the other.
 
-A step leads from one view of the match to the next. Where cards lie follows from the views, so a step only has to show the
-way between two boards.
+A step leads from one view of the match to the next. Where cards lie follows from the views, so a step only has to show
+the way between two boards.
 """
 
 import math
@@ -139,7 +139,9 @@ class Glide(Step):
         for move in self._moves:
             own = move.owner == player
             start = _pose(old[move.uid]) if move.uid in old else _spot(move.source, own, move.card, before.view)
-            end = _pose(new[move.new_uid]) if move.new_uid in new else _spot(move.destination, own, move.card, after.view)
+            end = (
+                _pose(new[move.new_uid]) if move.new_uid in new else _spot(move.destination, own, move.card, after.view)
+            )
             if self._lifted and move.uid == self._lifted.view.uid:
                 # still the card that was let go when it gets there, and only then what lies in that zone
                 end = replace(end, face=start.face)
@@ -250,7 +252,9 @@ class Arrow(Step):
         cards = {placed.view.uid: placed for placed in before.cards}
         # a card in a graveyard lies under the one on top, where the arrow points
         piles = {
-            card.uid: side.graveyard[-1].uid for side in (before.view.own, before.view.opponent) for card in side.graveyard
+            card.uid: side.graveyard[-1].uid
+            for side in (before.view.own, before.view.opponent)
+            for card in side.graveyard
         }
         self._source_card = cards[piles.get(self._source, self._source)]
         self._target_cards = [cards[piles.get(uid, uid)] for uid in self._targets]
@@ -439,9 +443,7 @@ def _step_for(group: Sequence[Event], before: MatchView, after: MatchView, text:
         case ManaOnDestroyGranted(uids=uids):
             return Shine(after, uids)
         case TurnStarted():
-            return Banner(
-                after, "Your turn" if own_turn else "Opponent's turn", style.GOLD if own_turn else style.TEXT
-            )
+            return Banner(after, "Your turn" if own_turn else "Opponent's turn", style.GOLD if own_turn else style.TEXT)
         case (
             PhaseChanged()
             | PowerChanged()

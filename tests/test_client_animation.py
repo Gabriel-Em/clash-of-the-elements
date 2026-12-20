@@ -11,7 +11,19 @@ from window import NoScreen
 
 from clash.cards import Zone
 from clash.client import layout, style
-from clash.client.animation import BANNER_MARGIN, Arrow, Banner, Glide, Stage, Step, banner_layout, deal_steps, draw_arrow, is_untouched, steps_for
+from clash.client.animation import (
+    BANNER_MARGIN,
+    Arrow,
+    Banner,
+    Glide,
+    Stage,
+    Step,
+    banner_layout,
+    deal_steps,
+    draw_arrow,
+    is_untouched,
+    steps_for,
+)
 from clash.client.board import Board, InPlace
 from clash.client.layout import OPPONENT_ZONES, OWN_ZONES
 from clash.client.match_controls import MatchControls
@@ -19,11 +31,11 @@ from clash.client.match_events import apply_event, describe_event
 from clash.client.painter import Painter
 from clash.client.preferences import SafeguardAsking
 from clash.client.screens.result import ResultScreen
+from clash.client.style import Typeface
 from clash.protocol import messages as m
 from clash.protocol import pacing
-from clash.rules import events as rule_events
-from clash.client.style import Typeface
 from clash.rules import CardMoved, EndReason, Match, Phase, view_for
+from clash.rules import events as rule_events
 
 
 def seen(events, player):
@@ -67,7 +79,12 @@ def test_every_animation_of_random_matches_can_be_drawn_and_ends_at_the_right_po
                 stage.draw(painter, lambda board, in_place: board.draw(painter, controls, None, in_place=in_place))
                 stage.advance(0.23)
             # what auras and effects make of the cards only comes with views, never from events
-            assert replace(stage.view, actions=view.actions, decision=view.decision, result=view.result, states=view.states) == view
+            assert (
+                replace(
+                    stage.view, actions=view.actions, decision=view.decision, result=view.result, states=view.states
+                )
+                == view
+            )
             stage.view = view
             controls.set_view(view)
 
@@ -179,7 +196,11 @@ def drawn_halfway_through_the_first_move(view, events):
 
 
 def mana_in_layout_order(view):
-    return [CARDS[placed.view.card].name for placed in Board(view).cards if placed.zone is Zone.MANA and placed.view.uid in {c.uid for c in view.own.mana}]
+    return [
+        CARDS[placed.view.card].name
+        for placed in Board(view).cards
+        if placed.zone is Zone.MANA and placed.view.uid in {c.uid for c in view.own.mana}
+    ]
 
 
 def test_mana_that_makes_room_keeps_its_depth_and_the_card_put_into_mana_flies_over_everything():
@@ -678,7 +699,9 @@ def test_a_target_that_the_player_cannot_follow_draws_no_arrow():
     table = Table(mine={"hand": ["Cataclysm"]}, theirs={"mana": ["June"]})
     before = view_for(table.match, ME)
     events = table.play("Cataclysm") + table.choose(table.theirs("June", "mana"))
-    hidden = [replace(event, uids=(), owners=()) if type(event).__name__ == "EffectTargeted" else event for event in events]
+    hidden = [
+        replace(event, uids=(), owners=()) if type(event).__name__ == "EffectTargeted" else event for event in events
+    ]
 
     steps = steps_for(before, hidden, CARDS)
 
@@ -721,7 +744,9 @@ def test_whatever_waits_to_be_drawn_over_the_cards_is_drawn_after_them():
     controls = MatchControls(CARDS, view_for(table.match, ME), lambda request: None, lambda *question: None)
     drawn = []
 
-    Board(view_for(table.match, ME)).draw(Painter(NoScreen()), controls, None, in_place=InPlace(over_cards=lambda: drawn.append(1)))
+    Board(view_for(table.match, ME)).draw(
+        Painter(NoScreen()), controls, None, in_place=InPlace(over_cards=lambda: drawn.append(1))
+    )
 
     assert drawn == [1]
 

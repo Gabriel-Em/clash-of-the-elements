@@ -150,7 +150,8 @@ class MatchMoves:
 
     @property
     def reveal_areas(self) -> set[Area]:
-        """Where the revealed safeguard can be let go: always in the hand, and in the battle zone if it can be played."""
+        """Where the revealed safeguard can be let go: always in the hand, and in the battle zone if it can be
+        played."""
         reveal = self._reveal
         if not reveal:
             return set()
@@ -314,7 +315,9 @@ class MatchMoves:
             case Dropped(card=uid, on=on) if self._block:
                 self._refuse(None)
                 self._controls.send(m.Answer((uid,), self._block.number))
-            case Dropped(card=uid, on=(area,)) | Missed(card=uid, on=area) if self._reveal and uid == self._reveal.source:
+            case Dropped(card=uid, on=(area,)) | Missed(card=uid, on=area) if (
+                self._reveal and uid == self._reveal.source
+            ):
                 self._answer_reveal(uid, area)
             case Missed(card=uid, on=Area.HAND) if self._in_hand(uid):
                 pass

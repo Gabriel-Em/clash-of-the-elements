@@ -98,7 +98,9 @@ REVEALED_WIDTH = 250
 REVEALED = pygame.Rect((0, 0), card_size(REVEALED_WIDTH))
 REVEALED.center = (620, RIBBON.centery)
 # where the ribbon writes meanwhile: to the right of that card
-RIBBON_TEXT_BESIDE = pygame.Rect(REVEALED.right + 20, RIBBON_TEXT.top, RIBBON_TEXT.right - REVEALED.right - 20, RIBBON_TEXT.height)
+RIBBON_TEXT_BESIDE = pygame.Rect(
+    REVEALED.right + 20, RIBBON_TEXT.top, RIBBON_TEXT.right - REVEALED.right - 20, RIBBON_TEXT.height
+)
 
 
 class Round(pygame.Rect):
@@ -119,13 +121,13 @@ def round_at(center: tuple[int, int], diameter: int) -> Round:
     return rect
 
 
-# the player's portrait in its round frame, as large as it comes to meet a direct attack. At rest it lies in the row of the
-# back row of its side where the safeguards would be, which a player with none left no longer has, clear of the cards
-# of the battle zone
+# the player's portrait in its round frame, as large as it comes to meet a direct attack. At rest it lies in the row of
+# the back row of its side where the safeguards would be, which a player with none left no longer has, clear of the
+# cards of the battle zone
 PORTRAIT_SIZE = 220
 OPPONENT_PORTRAIT = round_at((OPPONENT_HAND.centerx, 120), PORTRAIT_SIZE)
-# in the middle of what lies under the battle zone: the back row of the player and the hand, with no safeguards and a hand that
-# has slid away
+# in the middle of what lies under the battle zone: the back row of the player and the hand, with no safeguards and a
+# hand that has slid away
 OWN_PORTRAIT = round_at(
     (OWN_ZONES[Zone.HAND].centerx, (OWN_ZONES[Zone.BATTLE].bottom + SCREEN.bottom) // 2), PORTRAIT_SIZE
 )

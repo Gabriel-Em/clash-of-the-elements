@@ -44,7 +44,8 @@ DEAL_TIME = 0.14
 
 
 def together(event: Event) -> object:
-    """Cards that make the same way one after the other, such as all the creatures that Tsunami returns, move at once."""
+    """Cards that make the same way one after the other, such as all the creatures that Tsunami returns, move at
+    once."""
     return (event.source, event.destination) if isinstance(event, CardMoved) else id(event)
 
 

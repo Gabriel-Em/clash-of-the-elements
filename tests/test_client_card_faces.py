@@ -9,8 +9,7 @@ import pygame
 import pytest
 from table import BY_NAME, CARDS
 
-from clash.cards import Card, CardType, Element
-from clash.cards import Ability
+from clash.cards import Ability, Card, CardType, Element
 from clash.client import assets, card_faces, keywords, typesetting
 from clash.client.card_faces import Face
 from tools import focal_points as focus_tool
@@ -58,7 +57,10 @@ def test_the_whole_list_is_covered():
         ("**Rush**", [("Rush", "keyword")]),
         ("**Bane** *(Destroy both.)*", [("Bane", "keyword"), (" ", "plain"), ("(Destroy both.)", "reminder")]),
         ("**Circuit**: Draw.", [("Circuit", "keyword"), (": Draw.", "plain")]),
-        ("[Defender] (can block). Draw.", [("Defender", "keyword"), (" ", "plain"), ("(can block)", "reminder"), (". Draw.", "plain")]),
+        (
+            "[Defender] (can block). Draw.",
+            [("Defender", "keyword"), (" ", "plain"), ("(can block)", "reminder"), (". Draw.", "plain")],
+        ),
         ('give: "Go to mana."', [('give: "Go to mana."', "plain")]),
         ("", []),
     ],
@@ -70,7 +72,10 @@ def test_marks_become_styles(text, spans):
 @pytest.mark.parametrize(
     ("text", "shown"),
     [
-        ("[Defender] (whenever it is attacked). This creature cannot attack.", "Defender. This creature cannot attack."),
+        (
+            "[Defender] (whenever it is attacked). This creature cannot attack.",
+            "Defender. This creature cannot attack.",
+        ),
         ("**Bane** *(When this creature battles, destroy both.)*", "Bane"),
         ("**Circuit** *(Active while you control another Circuit creature)*: Draw a card.", "Circuit: Draw a card."),
         ("**Rush** *(It can attack at once.)* Draw a card.", "Rush Draw a card."),
@@ -177,9 +182,15 @@ def test_lines_can_be_closer_than_the_font_puts_them():
 def test_line_is_as_wide_as_there_is_room_at_its_height():
     widths = {0: 200, 20: 70}
 
-    paragraph = typesetting.wrap(typesetting.parse("one two three four five six"), monospace, lambda top, _: widths.get(top, 70))
+    paragraph = typesetting.wrap(
+        typesetting.parse("one two three four five six"), monospace, lambda top, _: widths.get(top, 70)
+    )
 
-    assert ["".join(piece.text for piece in line.pieces) for line in paragraph.lines] == ["one two three four", "five", "six"]
+    assert ["".join(piece.text for piece in line.pieces) for line in paragraph.lines] == [
+        "one two three four",
+        "five",
+        "six",
+    ]
     assert paragraph.height == 60
 
 
@@ -229,7 +240,11 @@ def test_face_follows_the_focal_point_it_is_given():
 
 @pytest.mark.parametrize(
     ("point", "step", "expected"),
-    [((0.5, 0.5), (0.01, 0), (0.51, 0.5)), ((0.3, 0.3), (-0.01, 0.01), (0.29, 0.31)), ((0.98, 0.02), (0.05, -0.05), (1.0, 0.0))],
+    [
+        ((0.5, 0.5), (0.01, 0), (0.51, 0.5)),
+        ((0.3, 0.3), (-0.01, 0.01), (0.29, 0.31)),
+        ((0.98, 0.02), (0.05, -0.05), (1.0, 0.0)),
+    ],
 )
 def test_focal_point_is_nudged_and_stays_on_the_artwork(point, step, expected):
     assert focus_tool.nudge(point, *step) == expected
@@ -345,7 +360,9 @@ def test_rules_keep_away_from_the_edges_of_their_panel():
     assert 682 + 16 <= box.top < box.bottom <= 967 - 16
 
 
-@pytest.mark.parametrize("card", [card for card in [*LISTED, *CARDS.values()] if card.power], ids=lambda card: card.slug)
+@pytest.mark.parametrize(
+    "card", [card for card in [*LISTED, *CARDS.values()] if card.power], ids=lambda card: card.slug
+)
 def test_rules_keep_away_from_the_power_plate(card):
     # measured on the frames: the bevel around the power plate starts at y 906, and its left edge is never left of x 444
     for rect in card_faces.lay_out_rules(card, 750).line_rects():
@@ -404,7 +421,8 @@ def power_ink(printed, face, width):
 
 # the sizes of the battle zone, the hand, the raised card of the hand and the inspector
 @pytest.mark.parametrize(
-    ("face", "width"), [
+    ("face", "width"),
+    [
         (Face.COMPACT, 100),
         (Face.COMPACT, 140),
         (Face.COMPACT, 750),
@@ -435,7 +453,18 @@ def test_power_lies_in_the_middle_of_its_plate_at_every_size(face, width, power)
 # judged by eye, the type looks centered a little higher on the large ones
 @pytest.mark.parametrize(
     ("width", "expected"),
-    [(213, 639), (267, 639), (299, 639), (320, 639), (356, 639), (374, 639), (427, 639), (540, 636), (720, 636), (750, 636)],
+    [
+        (213, 639),
+        (267, 639),
+        (299, 639),
+        (320, 639),
+        (356, 639),
+        (374, 639),
+        (427, 639),
+        (540, 636),
+        (720, 636),
+        (750, 636),
+    ],
 )
 @pytest.mark.parametrize("name", ["Zrul", "Murriephan, The Puny"])
 def test_type_lies_a_little_below_the_middle_of_its_band(name, width, expected):
@@ -483,8 +512,18 @@ def test_every_keyword_printed_on_a_card_has_a_tooltip(card):
 
 def test_keywords_with_amounts_and_revive_have_tooltips_with_their_amounts():
     tough = Card(
-        id=1, slug="earth_tough", name="Tough", type=CardType.CREATURE, element=Element.EARTH, cost=1, power=1000,
-        race="Giant", text="", fortify=1500, guardbreaker=3000, bloodthirst=500,
+        id=1,
+        slug="earth_tough",
+        name="Tough",
+        type=CardType.CREATURE,
+        element=Element.EARTH,
+        cost=1,
+        power=1000,
+        race="Giant",
+        text="",
+        fortify=1500,
+        guardbreaker=3000,
+        bloodthirst=500,
         abilities=frozenset({Ability.HUNTER, Ability.RECKLESS, Ability.CIRCUIT}),
         effects=(BY_NAME["Ejzif"].effects[0],),
     )
@@ -498,7 +537,11 @@ def test_keywords_with_amounts_and_revive_have_tooltips_with_their_amounts():
 
 
 def test_every_tooltip_has_its_icon():
-    for keyword in [*keywords.BY_ABILITY.values(), *keywords.keywords_of(BY_NAME["Qroax"]), *keywords.keywords_of(BY_NAME["Ejzif"])]:
+    for keyword in [
+        *keywords.BY_ABILITY.values(),
+        *keywords.keywords_of(BY_NAME["Qroax"]),
+        *keywords.keywords_of(BY_NAME["Ejzif"]),
+    ]:
         assert assets.path(f"icons/{keyword.icon}.png")
 
 
@@ -536,13 +579,19 @@ def test_power_that_is_the_printed_one_is_drawn_exactly_as_printed():
     printed = card_faces.render(zrul, Face.COMPACT, 300)
 
     assert pygame.image.tobytes(same, "RGBA") == pygame.image.tobytes(printed, "RGBA")
-    assert pygame.image.tobytes(card_faces.render(zrul, Face.COMPACT, 300, power=1), "RGBA") != pygame.image.tobytes(printed, "RGBA")
+    assert pygame.image.tobytes(card_faces.render(zrul, Face.COMPACT, 300, power=1), "RGBA") != pygame.image.tobytes(
+        printed, "RGBA"
+    )
 
 
 # the keywords that a creature has now
 
+
 def now(card, abilities=None, cannot_block=False):
-    return [(shown.keyword.name, shown.granted, shown.cancelled) for shown in keywords.keywords_now(card, abilities, cannot_block)]
+    return [
+        (shown.keyword.name, shown.granted, shown.cancelled)
+        for shown in keywords.keywords_now(card, abilities, cannot_block)
+    ]
 
 
 def test_keywords_now_are_the_printed_ones_when_nothing_changes_them():

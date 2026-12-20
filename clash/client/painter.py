@@ -156,10 +156,11 @@ class Painter:
         area.center = round(center[0]), round(center[1])
         for kind, strength, tint in (("fill", fill, fill_color), ("ring", ring, color)):
             if strength:
-                texture = self._texture((kind, pixels, soft), lambda: _disc_image(pixels, soft, kind))
+                texture = self._texture((kind, pixels, soft), lambda: _disc_image(pixels, soft, kind))  # noqa: B023 (called at once)
                 self._draw(texture, area, opacity=strength, color=tint)
         if light:
-            self._draw(self._texture(("glow", pixels, soft), lambda: _disc_image(pixels, soft, "glow"), True), area, opacity=light, color=color)
+            glow = self._texture(("glow", pixels, soft), lambda: _disc_image(pixels, soft, "glow"), True)
+            self._draw(glow, area, opacity=light, color=color)
 
     def halo(
         self,
@@ -196,7 +197,10 @@ class Painter:
         corner = ORNAMENTS.get(name, BUTTON_ORNAMENT)
         down = min(self.pixels(border), size[1] // 2)
         edge = min(down * corner[0] // corner[1], size[0] // 2), down
-        make = lambda: nine_slice(_source(f"ui/{name}.png"), size, corner, edge)
+
+        def make() -> pygame.Surface:
+            return nine_slice(_source(f"ui/{name}.png"), size, corner, edge)
+
         return self._texture((name, size, edge), make)
 
     # cards
@@ -277,7 +281,9 @@ class Painter:
         x, y = self._to_window(position)
         drawn = pygame.Rect(0, 0, width, height)
         setattr(drawn, anchor, (round(x), round(y)))
-        self._display.draw(texture, (drawn.left + width / 2, drawn.top + height / 2), (width, height), 0.0, opacity, color)
+        self._display.draw(
+            texture, (drawn.left + width / 2, drawn.top + height / 2), (width, height), 0.0, opacity, color
+        )
         return rect
 
     def number(self, text: str, center: Point, size: float, color: Color, typeface: Typeface) -> None:
@@ -297,7 +303,9 @@ class Painter:
     def paragraph_height(self, text: str, width: float, size: float) -> float:
         """How high the text is when it is wrapped to the width at this size."""
         font = style.font(Typeface.BODY, self.pixels(size))
-        wrapped = typesetting.wrap([typesetting.Span(text)], lambda _: font, lambda top, line_height: self.pixels(width))
+        wrapped = typesetting.wrap(
+            [typesetting.Span(text)], lambda _: font, lambda top, line_height: self.pixels(width)
+        )
         return len(wrapped.lines) * wrapped.line_height / self.scale
 
     def paragraph(
@@ -317,7 +325,7 @@ class Painter:
         width, height = self.pixels(rect.width), self.pixels(rect.height)
         while True:
             font = style.font(Typeface.BODY, self.pixels(size))
-            wrapped = typesetting.wrap(spans, lambda _: font, lambda top, line_height: width)
+            wrapped = typesetting.wrap(spans, lambda _: font, lambda top, line_height: width)  # noqa: B023 (called at once)
             if (wrapped.fits_width and wrapped.height <= height) or size <= smallest:
                 break
             size -= 1
@@ -327,7 +335,7 @@ class Painter:
         for index, line in enumerate(wrapped.lines):
             words = "".join(piece.text for piece in line.pieces)
             key = "text", words, Typeface.BODY, self.pixels(size)
-            texture = self._texture(key, lambda: font.render(words, True, "white"))
+            texture = self._texture(key, lambda: font.render(words, True, "white"))  # noqa: B023 (called at once)
             area = pygame.Rect(rect.left, 0, round(line.width / self.scale), round(line_height))
             area.top = round(top + index * line_height)
             if centered:

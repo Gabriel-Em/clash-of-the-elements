@@ -10,7 +10,7 @@ from collections.abc import Mapping
 from dataclasses import MISSING, fields, is_dataclass
 from enum import Enum
 from types import NoneType
-from typing import Any, Union, get_args, get_origin, get_type_hints
+from typing import Any, Union, cast, get_args, get_origin, get_type_hints
 
 # the range that SQLite can store
 MIN_INT, MAX_INT = -(2**63), 2**63 - 1
@@ -46,7 +46,7 @@ def _from_data(data: Any, expected: Any) -> Any:
     if get_origin(expected) is Union:
         return _from_data(data, _choose_option(data, expected))
     if is_dataclass(expected):
-        return _to_dataclass(data, expected)
+        return _to_dataclass(data, cast(type, expected))
     if get_origin(expected) is tuple:
         if type(data) is not list:
             raise ProtocolError("expected a list")
@@ -100,7 +100,7 @@ def _choose_option(data: Any, union: Any) -> Any:
 @functools.cache
 def _union_options(union: Any) -> tuple[dict[str, type], list[Any]]:
     options = get_args(union)
-    by_name = {option.__name__: option for option in options if is_dataclass(option)}
+    by_name = {cast(type, option).__name__: cast(type, option) for option in options if is_dataclass(option)}
     return by_name, [option for option in options if not is_dataclass(option)]
 
 

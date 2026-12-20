@@ -56,7 +56,9 @@ def during(available: int, resident: int) -> str | None:
     if resident > MOST_FOR_A_RUN:
         return f"Stopping the tests: this run holds {_gib(resident)}, more than the {_gib(MOST_FOR_A_RUN)} it may."
     if available < RESERVE:
-        return f"Stopping the tests: only {_gib(available)} free, less than the {_gib(RESERVE)} kept for everything else."
+        return (
+            f"Stopping the tests: only {_gib(available)} free, less than the {_gib(RESERVE)} kept for everything else."
+        )
     return None
 
 

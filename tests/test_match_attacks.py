@@ -489,8 +489,19 @@ def test_breaking_a_safeguard_is_not_winning_a_battle():
 # interrupted attacks
 
 SELF_DESTRUCTING = card(
-    "Self-Destructing", power=1000,
-    effects=[{"trigger": "attack", "action": "destroy", "count": "all", "side": "both", "zone": "battle", "card_type": "creature", "max_power": 1000}],
+    "Self-Destructing",
+    power=1000,
+    effects=[
+        {
+            "trigger": "attack",
+            "action": "destroy",
+            "count": "all",
+            "side": "both",
+            "zone": "battle",
+            "card_type": "creature",
+            "max_power": 1000,
+        }
+    ],
 )
 
 
@@ -515,8 +526,19 @@ def test_attack_on_safeguards_ends_when_the_attacker_leaves_during_its_own_attac
 def test_creature_that_leaves_and_comes_back_during_an_attack_on_it_is_no_longer_attacked():
     # destroyed by the attacker's trigger, then brought back by its own
     phoenix = card(
-        "Phoenix", power=1000,
-        effects=[{"trigger": "destroyed", "action": "move", "count": 1, "side": "own", "zone": "graveyard", "destination": "battle", "card_type": "creature"}],
+        "Phoenix",
+        power=1000,
+        effects=[
+            {
+                "trigger": "destroyed",
+                "action": "move",
+                "count": 1,
+                "side": "own",
+                "zone": "graveyard",
+                "destination": "battle",
+                "card_type": "creature",
+            }
+        ],
     )
     table = attack_table(["Baraq"], [engaged(phoenix)])
     table.attack_creature("Baraq", "Phoenix")
@@ -530,8 +552,19 @@ def test_creature_that_leaves_and_comes_back_during_an_attack_on_it_is_no_longer
 
 def test_one_of_two_attacked_safeguards_that_leaves_during_the_attack_leaves_the_other_to_break():
     thief = card(
-        "Thief", power=5000, abilities=["double_breaker"],
-        effects=[{"trigger": "attack", "action": "move", "count": 1, "side": "opponent", "zone": "safeguards", "destination": "graveyard"}],
+        "Thief",
+        power=5000,
+        abilities=["double_breaker"],
+        effects=[
+            {
+                "trigger": "attack",
+                "action": "move",
+                "count": 1,
+                "side": "opponent",
+                "zone": "safeguards",
+                "destination": "graveyard",
+            }
+        ],
     )
     table = attack_table([thief])
     first, second = table.safeguards(1, 2)
@@ -555,11 +588,24 @@ def test_rebound_creature_that_left_and_came_back_during_its_attack_stays():
 
 
 def test_attack_on_the_player_ends_when_they_gained_a_safeguard_meanwhile():
-    node = card("Node", power=2500, effects=[{"trigger": "destroyed", "action": "move", "count": 1, "side": "own", "zone": "deck", "destination": "safeguards"}])
+    node = card(
+        "Node",
+        power=2500,
+        effects=[
+            {
+                "trigger": "destroyed",
+                "action": "move",
+                "count": 1,
+                "side": "own",
+                "zone": "deck",
+                "destination": "safeguards",
+            }
+        ],
+    )
     table = attack_table(["Baraq"], [node], safeguards=[])
     table.attack_player("Baraq")
 
-    events = table.choose(table.theirs("Node"))
+    table.choose(table.theirs("Node"))
 
     assert table.match.result is None
     assert table.names(OPPONENT, "safeguards") == ["Hulor"]
@@ -567,7 +613,9 @@ def test_attack_on_the_player_ends_when_they_gained_a_safeguard_meanwhile():
 
 
 def test_attacker_readied_after_its_attack_can_attack_again():
-    duelist = card("Duelist", power=3500, effects=[{"trigger": "wins_battle", "action": "ready", "count": 1, "itself": True}])
+    duelist = card(
+        "Duelist", power=3500, effects=[{"trigger": "wins_battle", "action": "ready", "count": 1, "itself": True}]
+    )
     table = attack_table([duelist], [engaged("Zrul"), engaged("Qroax")])
 
     table.attack_creature("Duelist", "Zrul")

@@ -83,7 +83,9 @@ def test_without_any_files_the_cursor_of_the_system_stays(cursor_folder):
     assert cursors.make(Cursor.DEFAULT, 32) is None
 
 
-@pytest.mark.parametrize(("window", "size"), [((1280, 720), 32), ((1920, 1080), 32), ((2560, 1440), 48), ((3840, 2160), 48)])
+@pytest.mark.parametrize(
+    ("window", "size"), [((1280, 720), 32), ((1920, 1080), 32), ((2560, 1440), 48), ((3840, 2160), 48)]
+)
 def test_cursors_grow_on_large_windows(window, size):
     assert cursors.size_for(window) == size
 

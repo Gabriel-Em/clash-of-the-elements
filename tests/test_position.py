@@ -61,7 +61,12 @@ def test_cards_are_read_by_name_in_the_order_given_with_their_flags():
         CARDS,
     )
 
-    assert (position.description, position.active_player, position.turn, position.phase) == ("a test", 1, 7, Phase.ATTACK)
+    assert (position.description, position.active_player, position.turn, position.phase) == (
+        "a test",
+        1,
+        7,
+        Phase.ATTACK,
+    )
     side = position.sides[1]
     assert [CARDS[p.card].name for p in side.hand] == ["Flux", "June"]
     assert [(CARDS[p.card].name, p.engaged) for p in side.mana] == [("Volta", False), ("Zrul", True)]

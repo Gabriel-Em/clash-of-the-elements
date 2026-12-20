@@ -62,7 +62,9 @@ def apply_event(view: MatchView, event: Event) -> MatchView:
         case LookedAt(uids=uids, cards=cards):
             # without the cards, which only the one who looked gets, nothing is learned
             known = dict(zip(uids, cards))
-            return replace(view, own=_reveal(view.own, known), opponent=_reveal(view.opponent, known)) if cards else view
+            return (
+                replace(view, own=_reveal(view.own, known), opponent=_reveal(view.opponent, known)) if cards else view
+            )
         case (
             PowerChanged()
             | BlockingPrevented()
@@ -160,7 +162,9 @@ def describe_event(event: Event, view: MatchView, cards: Mapping[int, Card]) -> 
         case Shuffled(player=player):
             return "You shuffle your deck." if player == view.player else "Your opponent shuffles their deck."
         case LookedAt(player=player, uids=uids):
-            numbers = {card.uid: card.safeguard_number for side in (view.own, view.opponent) for card in side.safeguards}
+            numbers = {
+                card.uid: card.safeguard_number for side in (view.own, view.opponent) for card in side.safeguards
+            }
             own_side = {card.uid for card in view.own.safeguards}
             looker = player == view.player
             groups = []
@@ -200,7 +204,11 @@ def _list_targets(targets: list[CardView], cards: Mapping[int, Card]) -> str:
     if len(targets) > 2:
         return f"{len(targets)} cards"
     names = [
-        cards[card.card].name if card.card else f"safeguard {card.safeguard_number}" if card.safeguard_number else "a card"
+        cards[card.card].name
+        if card.card
+        else f"safeguard {card.safeguard_number}"
+        if card.safeguard_number
+        else "a card"
         for card in targets
     ]
     return " and ".join(names)

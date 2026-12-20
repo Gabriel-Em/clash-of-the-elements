@@ -103,7 +103,9 @@ def main() -> None:
     positions = sorted(path.stem for path in POSITIONS.glob("*.json"))
     parser = argparse.ArgumentParser(prog="python -m tools.duel", description=__doc__.splitlines()[0])
     parser.add_argument("decks", nargs="*", metavar="DECK", help=f"two of: {', '.join(testing_decks)}")
-    parser.add_argument("--position", choices=positions, help="starts in the middle of play instead: " + ", ".join(positions))
+    parser.add_argument(
+        "--position", choices=positions, help="starts in the middle of play instead: " + ", ".join(positions)
+    )
     parser.add_argument("--list", action="store_true", help="lists the positions with what each is for")
     # what the two windows are started with
     parser.add_argument("--seat", choices=("owner", "guest"), help=argparse.SUPPRESS)

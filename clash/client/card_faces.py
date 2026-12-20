@@ -167,7 +167,9 @@ def lay_out_rules(card: Card, width: int) -> Rules:
     plate = power_plate(width) if card.power else None
     if plate:
         margin_x, margin_y = _point(RULES_MARGIN, width)
-        plate = pygame.Rect(plate.left - margin_x, plate.top - margin_y, plate.width + margin_x, plate.height + margin_y)
+        plate = pygame.Rect(
+            plate.left - margin_x, plate.top - margin_y, plate.width + margin_x, plate.height + margin_y
+        )
     spans = typesetting.without_reminders(typesetting.parse(card.text))
 
     def room(top: int, height: int) -> int:
@@ -177,7 +179,10 @@ def lay_out_rules(card: Card, width: int) -> Rules:
     for size in RULES_SIZES:
         pixels = _pixels(size, width)
         paragraph = typesetting.wrap(
-            spans, lambda text_style: _rules_font(text_style, pixels), room, round(pixels * RULES_LEADING)
+            spans,
+            lambda text_style: _rules_font(text_style, pixels),  # noqa: B023 (called at once)
+            room,
+            round(pixels * RULES_LEADING),
         )
         if paragraph.fits_width and paragraph.height <= box.height:
             break
@@ -222,7 +227,9 @@ def render(
         return image
     if card.power:
         shown, color = _power_shown(card, power)
-        _centered(image, shown, Typeface.DISPLAY, _pixels(74, width), _exact_point(COMPACT_PLATE, width), color, ink=True)
+        _centered(
+            image, shown, Typeface.DISPLAY, _pixels(74, width), _exact_point(COMPACT_PLATE, width), color, ink=True
+        )
     elif card.type is CardType.SPELL:
         size = _pixels(62, width)
         _centered(image, "SPELL", Typeface.DISPLAY, size, _exact_point(COMPACT_PLATE, width), style.SOFT_TEXT, ink=True)

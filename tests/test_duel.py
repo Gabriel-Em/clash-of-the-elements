@@ -33,7 +33,9 @@ def test_guest_waits_for_the_owners_room_and_joins_it():
     assert logged_in(guest) == []
     assert guest.follow(m.LobbyState((), (m.RoomInfo(4, "Someone", None, False),))) == []
 
-    joined = guest.follow(m.LobbyState((), (m.RoomInfo(4, "Someone", None, False), m.RoomInfo(5, "PlayerOne", None, False))))
+    joined = guest.follow(
+        m.LobbyState((), (m.RoomInfo(4, "Someone", None, False), m.RoomInfo(5, "PlayerOne", None, False)))
+    )
 
     assert joined == [m.JoinRoom(5)]
     # once

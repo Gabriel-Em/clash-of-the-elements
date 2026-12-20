@@ -42,7 +42,9 @@ def test_login_is_never_used_for_another_server(store, tmp_path):
     assert LoginStore(tmp_path / "remembered_login.json", "ws://example.com:8765").load() is None
 
 
-@pytest.mark.parametrize("content", ["", "{", "[]", "5", "{}", '{"server": "ws://127.0.0.1:8765", "username": "alice"}', "\udcff"])
+@pytest.mark.parametrize(
+    "content", ["", "{", "[]", "5", "{}", '{"server": "ws://127.0.0.1:8765", "username": "alice"}', "\udcff"]
+)
 def test_damaged_file_is_reported_and_not_used(store, tmp_path, caplog, content):
     (tmp_path / "remembered_login.json").write_bytes(content.encode("utf-8", "surrogateescape"))
 

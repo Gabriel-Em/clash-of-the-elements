@@ -202,8 +202,8 @@ class MatchControls:
             self.selected.append(uid)
 
     def take_safeguards_by_itself(self, asking: SafeguardAsking) -> None:
-        """Answers for the player as they prefer: a broken safeguard goes to the hand, every one or each that couldn't be
-        played anyway. Safeguards broken together are then taken in the order of their numbers, when all go to the
+        """Answers for the player as they prefer: a broken safeguard goes to the hand, every one or each that couldn't
+        be played anyway. Safeguards broken together are then taken in the order of their numbers, when all go to the
         hand, as the order matters only for what is played."""
         decision = self.view.decision
         if self.waiting or self.paused or self.busy or not self.choice or decision.player != self.view.player:

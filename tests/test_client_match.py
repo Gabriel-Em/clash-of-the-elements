@@ -5,29 +5,35 @@ import pytest
 from table import ANY_DECK, BY_NAME, CARDS, ME, OPPONENT, Table, engaged, sick
 from window import NoScreen, Window
 
-from clash.cards import Element, Zone
-from clash.client import board, layout, style
+from clash.cards import Ability, Element, Zone
+from clash.client import board, layout, match_panels, style
+from clash.client import board as board_module
 from clash.client.animation import Glide, Return
-from clash.client.board import ATTACKER, CLICKABLE, DEFENDED, GRANTED, SELECTED, Board, dims, glowing_zones, highlights, zone_lights
+from clash.client.board import (
+    ATTACKER,
+    DEFENDED,
+    GRANTED,
+    SELECTED,
+    Board,
+    dims,
+    glowing_zones,
+    highlights,
+    zone_lights,
+)
 from clash.client.card_faces import Face
 from clash.client.cursors import Cursor
-from clash.client.layout import OPPONENT_PLATE, OPPONENT_ZONES, OWN_PLATE, OWN_ZONES, SCREEN, spread
 from clash.client.hidden_notices import HiddenNotices, Notice
+from clash.client.layout import OPPONENT_PLATE, OPPONENT_ZONES, OWN_PLATE, OWN_ZONES, SCREEN, spread
 from clash.client.match_controls import MatchControls
 from clash.client.match_events import apply_event
 from clash.client.match_moves import Area
-from clash.client import match_panels
-from clash.client.match_panels import AVATARS, MatchChat, Plate, avatars_for, mana_by_element
+from clash.client.match_panels import AURA_ICON, AVATARS, Aura, MatchChat, Plate, avatars_for, mana_by_element
 from clash.client.painter import Painter
 from clash.client.preferences import Preferences, SafeguardAsking
-from clash.client.match_panels import AURA_ICON, Aura
 from clash.client.screens.match import MatchScreen, _describe_state
 from clash.client.style import Typeface
 from clash.protocol import messages as m
-from clash.rules import DecisionKind, LookedAt, Phase, view_for
-from clash.cards import Ability
-from clash.client import board as board_module
-from clash.rules import CardState
+from clash.rules import CardState, DecisionKind, LookedAt, Phase, view_for
 from clash.rules.match import Modifier
 
 PROFILE = m.Profile("alice", "Alice", "alice@example.com", 0, 0)
@@ -266,7 +272,8 @@ def test_raised_card_of_the_hand_lies_over_the_count_of_the_graveyard():
     assert rising.colliderect(count)
     screen = DrawingOrder()
 
-    board.draw(Painter(screen), MatchControls(CARDS, board.view, lambda request: None, lambda *question: None), card.view.uid)
+    controls = MatchControls(CARDS, board.view, lambda request: None, lambda *question: None)
+    board.draw(Painter(screen), controls, card.view.uid)
 
     assert screen.drawn.index((rising.center, rising.size)) > screen.drawn.index((count.center, count.size))
 
@@ -314,7 +321,9 @@ def test_number_of_a_crowded_safeguard_that_was_looked_at_covers_nothing_that_is
     assert badge.collidelist(PRINTED_CORNERS) == -1
 
 
-@pytest.mark.parametrize(("count", "top"), [(0, (0, 0)), (1, (-3, -2)), (10, (-3, -2)), (11, (-6, -4)), (21, (-9, -6)), (40, (-9, -6))])
+@pytest.mark.parametrize(
+    ("count", "top"), [(0, (0, 0)), (1, (-3, -2)), (10, (-3, -2)), (11, (-6, -4)), (21, (-9, -6)), (40, (-9, -6))]
+)
 @pytest.mark.parametrize("player", [ME, OPPONENT])
 def test_count_of_a_deck_lies_on_its_top_card(count, top, player):
     table = Table(mine={"deck": ["Hulor"] * count})
@@ -360,16 +369,22 @@ def test_whatever_can_not_be_chosen_steps_back_with_all_that_is_on_it():
     places = {
         "own deck": OWN_ZONES[Zone.DECK],
         "opponent's deck": OPPONENT_ZONES[Zone.DECK],
-        "count of the graveyard": pygame.Rect(OWN_ZONES[Zone.GRAVEYARD].centerx - 5, OWN_ZONES[Zone.GRAVEYARD].bottom - 26, 10, 14),
+        "count of the graveyard": pygame.Rect(
+            OWN_ZONES[Zone.GRAVEYARD].centerx - 5, OWN_ZONES[Zone.GRAVEYARD].bottom - 26, 10, 14
+        ),
         "opponent's hand": layout.opponent_hand(3)[1][0].clip(SCREEN),
         "creature and its marks": orkallion,
     }
 
     for name, place in places.items():
-        brightness = [bright for center, bright in drawn if place.collidepoint(center) or (name == "opponent's hand" and center[1] < 40)]
+        brightness = [
+            bright
+            for center, bright in drawn
+            if place.collidepoint(center) or (name == "opponent's hand" and center[1] < 40)
+        ]
         assert brightness, name
         # the dimmed color of cards is #56606e
-        assert max(brightness) <= 0x6e, name
+        assert max(brightness) <= 0x6E, name
 
 
 def test_nothing_steps_back_while_there_is_nothing_to_choose():
@@ -668,10 +683,17 @@ def test_the_hand_of_the_opponent_slides_out_of_view_as_their_portrait_slides_in
 
     def backs():
         painter = Painter(Written())
-        monkeypatch.setattr(painter, "card", lambda card, face, center, *a, **k: cards.append(center) if card is None and face is Face.COMPACT else None)
+        monkeypatch.setattr(
+            painter,
+            "card",
+            lambda card, face, center, *a, **k: cards.append(center) if card is None and face is Face.COMPACT else None,
+        )
         cards.clear()
         window.screen.board.draw(
-            painter, window.screen.controls, None, hand_lift=round(window.screen._portrait[False] * layout.OPPONENT_HAND_SLIDE)
+            painter,
+            window.screen.controls,
+            None,
+            hand_lift=round(window.screen._portrait[False] * layout.OPPONENT_HAND_SLIDE),
         )
         return [center for center in cards if layout.OPPONENT_HAND.left <= center[0] <= layout.OPPONENT_HAND.right]
 
@@ -688,8 +710,16 @@ def test_the_hand_of_the_opponent_slides_out_of_view_as_their_portrait_slides_in
 
 def test_the_portraits_rest_clear_of_the_cards_of_the_battle_zones():
     # the cards of a battle zone lie between 245 and 441 for the opponent and 503 and 699 for the player
-    opponent_cards = max(card.rect.top for card in layout.place_side(view_for(Table(theirs={"battle": ["Zrul"]}).match, ME).opponent, False, CARDS) if card.zone is Zone.BATTLE)
-    own_cards = min(card.rect.bottom for card in layout.place_side(view_for(Table(mine={"battle": ["Zrul"]}).match, ME).own, True, CARDS) if card.zone is Zone.BATTLE)
+    opponent_cards = max(
+        card.rect.top
+        for card in layout.place_side(view_for(Table(theirs={"battle": ["Zrul"]}).match, ME).opponent, False, CARDS)
+        if card.zone is Zone.BATTLE
+    )
+    own_cards = min(
+        card.rect.bottom
+        for card in layout.place_side(view_for(Table(mine={"battle": ["Zrul"]}).match, ME).own, True, CARDS)
+        if card.zone is Zone.BATTLE
+    )
 
     assert layout.OPPONENT_PORTRAIT.bottom <= opponent_cards
     assert layout.OWN_PORTRAIT.top >= own_cards
@@ -761,7 +791,9 @@ def test_cursor_shows_what_an_arrow_would_do():
 
 
 def test_attack_from_the_summon_phase_asks_first():
-    table = Table(Phase.SUMMON, {"battle": ["Zrul"], "hand": ["Hulor"], "mana": ["Zrul"] * 2}, {"battle": [engaged("Volta")]})
+    table = Table(
+        Phase.SUMMON, {"battle": ["Zrul"], "hand": ["Hulor"], "mana": ["Zrul"] * 2}, {"battle": [engaged("Volta")]}
+    )
     window = MatchWindow(table)
 
     window.drag(window.card_position(table.mine("Zrul", "battle")), window.card_position(table.theirs("Volta")))
@@ -835,7 +867,10 @@ def test_arrow_runs_from_the_card_whose_effect_chooses_to_the_mouse_and_the_curs
     zrul, flux = window.card_position(table.theirs("Zrul")), window.card_position(table.theirs("Flux"))
 
     assert cursor_at(window, zrul) == Cursor.TARGET
-    assert window.screen._choice_arrow(window.screen.board, zrul) == (rect_of(window, table.mine("Baraq", "battle")).center, zrul)
+    assert window.screen._choice_arrow(window.screen.board, zrul) == (
+        rect_of(window, table.mine("Baraq", "battle")).center,
+        zrul,
+    )
     assert cursor_at(window, flux) != Cursor.TARGET
 
 
@@ -900,7 +935,9 @@ def test_guard_lies_on_the_attacked_creature():
 
 
 def test_a_direct_attack_brings_the_own_portrait_in_as_the_guard_and_the_hand_slides_away():
-    table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"battle": ["Jugguro, The Protector"], "safeguards": [], "hand": ["Flux"]})
+    table = Table(
+        Phase.ATTACK, {"battle": ["Zrul"]}, {"battle": ["Jugguro, The Protector"], "safeguards": [], "hand": ["Flux"]}
+    )
     table.attack_player("Zrul")
     window = MatchWindow(table, OPPONENT)
     window.frames(30)
@@ -928,7 +965,9 @@ def test_the_guard_of_the_portrait_is_a_circle_over_it_that_looks_as_the_other_g
     window = MatchWindow(table, OPPONENT)
     window.frames(30)
     painter, discs, others = Painter(Written()), [], []
-    monkeypatch.setattr(painter, "disc", lambda center, radius, color, **options: discs.append((center, radius, color, options)))
+    monkeypatch.setattr(
+        painter, "disc", lambda center, radius, color, **options: discs.append((center, radius, color, options))
+    )
     monkeypatch.setattr(painter, "image", lambda name, *a, **k: others.append(name))
     monkeypatch.setattr(painter, "text", lambda text, *a, **k: others.append(text))
 
@@ -962,7 +1001,9 @@ def test_the_portrait_glows_strongly_and_in_gold_while_a_defender_is_held_over_i
 
 
 def test_the_hand_slides_back_and_the_portrait_goes_out_when_the_block_is_made():
-    table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"battle": ["Jugguro, The Protector"], "safeguards": [], "hand": ["Flux"]})
+    table = Table(
+        Phase.ATTACK, {"battle": ["Zrul"]}, {"battle": ["Jugguro, The Protector"], "safeguards": [], "hand": ["Flux"]}
+    )
     table.attack_player("Zrul")
     window = MatchWindow(table, OPPONENT)
     window.frames(30)
@@ -989,7 +1030,7 @@ def test_defender_let_go_on_the_guard_waits_there_and_then_flies_back_before_the
     table.attack_safeguards("Zrul", 3)
     window = MatchWindow(table, OPPONENT)
     window.watches_animations = True
-    jugguro, zrul = table.theirs("Jugguro, The Protector"), table.mine("Zrul", "battle")
+    jugguro = table.theirs("Jugguro, The Protector")
     place = next(placed for placed in window.screen.board.cards if placed.view.uid == jugguro)
     let_go = guard(window).center
     window.drag(window.card_position(jugguro), let_go)
@@ -1261,7 +1302,10 @@ def test_mana_of_two_digits_stays_off_the_next_element_and_off_the_corner(counts
     plate.draw(painter, "Alice", AVATARS[0], view_for(table.match, ME).own, CARDS, False, 0.0)
 
     top, bottom = ((OWN_PLATE.top + at) * painter.scale for at in (86, 112))
-    row = sorted((rect for _, rect in screen.drawn if top <= rect.centery <= bottom and rect.height < 40), key=lambda rect: rect.left)
+    row = sorted(
+        (rect for _, rect in screen.drawn if top <= rect.centery <= bottom and rect.height < 40),
+        key=lambda rect: rect.left,
+    )
     assert len(row) == 10
     for number, icon in zip(row[1::2], row[2::2]):
         assert number.right < icon.left
@@ -1307,7 +1351,8 @@ def test_count_lies_in_the_middle_of_its_label_or_up_to_a_pixel_below(height, co
     layers = min(3, (count + 9) // 10)
     middle = painter._to_window((deck.centerx - 3 * layers, deck.bottom - 19 - 2 * layers))
     digits, rect = next(
-        (texture, rect) for texture, rect in reversed(screen.drawn)
+        (texture, rect)
+        for texture, rect in reversed(screen.drawn)
         if rect.collidepoint(middle) and rect.width < 40 * painter.scale
     )
     ink = digits.get_bounding_rect()
@@ -1326,7 +1371,10 @@ def cursor_at(window, position):
 def test_raised_card_over_the_graveyard_is_picked_up_and_the_graveyard_stays_closed(count):
     table = Table(Phase.MANA, {"hand": ["Flux"] * count, "graveyard": ["June"]})
     window = MatchWindow(table)
-    last = max((placed for placed in window.screen.board.cards if placed.zone is Zone.HAND), key=lambda placed: placed.rect.right)
+    last = max(
+        (placed for placed in window.screen.board.cards if placed.zone is Zone.HAND),
+        key=lambda placed: placed.rect.right,
+    )
     over_the_graveyard = layout.raised(last).rect.clip(OWN_ZONES[Zone.GRAVEYARD]).center
     window.hover(window.card_position(last.view.uid))
     window.hover(over_the_graveyard)
@@ -1341,7 +1389,10 @@ def test_raised_card_over_the_graveyard_is_picked_up_and_the_graveyard_stays_clo
 def test_double_click_on_a_raised_card_over_the_mana_zone_puts_nothing_into_mana():
     table = Table(Phase.MANA, {"hand": ["Flux"] * 9})
     window = MatchWindow(table)
-    first = min((placed for placed in window.screen.board.cards if placed.zone is Zone.HAND), key=lambda placed: placed.rect.left)
+    first = min(
+        (placed for placed in window.screen.board.cards if placed.zone is Zone.HAND),
+        key=lambda placed: placed.rect.left,
+    )
     over_the_mana = layout.raised(first).rect.clip(OWN_ZONES[Zone.MANA]).center
     window.hover(window.card_position(first.view.uid))
     window.hover(over_the_mana)
@@ -1485,7 +1536,9 @@ def test_a_choice_waits_while_the_opponent_is_gone_and_goes_on_when_they_are_bac
     window = MatchWindow(table, player)
     controls = window.screen.controls
     asked = controls.prompt
-    assert asked and (controls.buttons or controls.clickable or controls.moves.can_pick_up(controls.view.decision.source))
+    assert asked and (
+        controls.buttons or controls.clickable or controls.moves.can_pick_up(controls.view.decision.source)
+    )
 
     window.receive(m.OpponentDisconnected(40))
 
@@ -2185,7 +2238,11 @@ def test_the_keywords_of_the_inspector_are_those_that_the_creature_has_now(monke
 def test_a_granted_keyword_is_green_and_a_cancelled_defender_is_a_red_crossed_shield_on_the_card(monkeypatch):
     zrul = BY_NAME["Zrul"]
     placed = layout.PlacedCard(
-        view_for(Table(mine={"battle": ["Zrul"]}).match, ME).own.battle[0], Zone.BATTLE, pygame.Rect(0, 0, 140, 196), (140, 196), Face.COMPACT
+        view_for(Table(mine={"battle": ["Zrul"]}).match, ME).own.battle[0],
+        Zone.BATTLE,
+        pygame.Rect(0, 0, 140, 196),
+        (140, 196),
+        Face.COMPACT,
     )
     painter = Painter(Written())
     drawn = []
@@ -2210,10 +2267,17 @@ def test_a_granted_keyword_is_green_and_a_cancelled_defender_is_a_red_crossed_sh
 def test_effects_that_last_are_listed_under_the_title_aura_with_no_empty_row_between_them(monkeypatch):
     painter = Painter(Written())
     drawn = []
-    monkeypatch.setattr(painter, "paragraph", lambda text, rect, *a, **k: drawn.append(("paragraph", text, pygame.Rect(rect), a[1] if len(a) > 1 else None)))
+    monkeypatch.setattr(
+        painter,
+        "paragraph",
+        lambda text, rect, *a, **k: drawn.append(("paragraph", text, pygame.Rect(rect), a[1] if len(a) > 1 else None)),
+    )
     monkeypatch.setattr(painter, "text", lambda text, *a, **k: drawn.append(("text", text, a[0])))
     monkeypatch.setattr(painter, "image", lambda name, rect, *a, **k: drawn.append(("image", name, pygame.Rect(rect))))
-    auras = (Aura("It can't block until the end of the turn.", good=False), Aura("+1000 power until the end of the turn.", good=True))
+    auras = (
+        Aura("It can't block until the end of the turn.", good=False),
+        Aura("+1000 power until the end of the turn.", good=True),
+    )
     inspector = match_panels.Inspector()
     inspector.show(BY_NAME["Glynrid"], (), None, auras)
 
@@ -2248,7 +2312,9 @@ def test_ribbon_is_hardly_transparent_whatever_it_says(monkeypatch):
     drawn = []
     painter = Painter(Written())
     nine_slice = painter.nine_slice
-    monkeypatch.setattr(painter, "nine_slice", lambda *a, **k: drawn.append((a[0], k.get("opacity", 1.0))) or nine_slice(*a, **k))
+    monkeypatch.setattr(
+        painter, "nine_slice", lambda *a, **k: drawn.append((a[0], k.get("opacity", 1.0))) or nine_slice(*a, **k)
+    )
 
     window.screen._draw_ribbon(painter)
 
@@ -2523,7 +2589,11 @@ def test_effects_of_creatures_that_come_back_are_chosen_one_after_the_other():
 
     steps = (
         ("graveyard", "Ejzif", "Choose a creature in your graveyard with cost 3 or less to move to your battle zone."),
-        ("graveyard", "Murriephan, The Puny", "Choose a creature in your graveyard with cost 3 or less to move to your battle zone."),
+        (
+            "graveyard",
+            "Murriephan, The Puny",
+            "Choose a creature in your graveyard with cost 3 or less to move to your battle zone.",
+        ),
         ("mana", "June", "Choose a card in your mana zone to return to your hand."),
     )
     for number, (zone, name, prompt) in enumerate(steps, start=1):
@@ -2636,7 +2706,10 @@ def drawn_chat(window):
     text = window.app.painter.text
     # between the title and the field
     lines = layout.CHAT.inflate(0, 0)
-    lines.top, lines.height = layout.CHAT.top + MatchChat.HEADER, layout.CHAT.height - MatchChat.HEADER - MatchChat.FOOTER
+    lines.top, lines.height = (
+        layout.CHAT.top + MatchChat.HEADER,
+        layout.CHAT.height - MatchChat.HEADER - MatchChat.FOOTER,
+    )
 
     def recording(shown, position, size, color=style.TEXT, *arguments, **options):
         if lines.collidepoint(position):
@@ -2681,7 +2754,10 @@ def chat_rows(window):
     drawn = []
     text = window.app.painter.text
     lines = layout.CHAT.inflate(0, 0)
-    lines.top, lines.height = layout.CHAT.top + MatchChat.HEADER, layout.CHAT.height - MatchChat.HEADER - MatchChat.FOOTER
+    lines.top, lines.height = (
+        layout.CHAT.top + MatchChat.HEADER,
+        layout.CHAT.height - MatchChat.HEADER - MatchChat.FOOTER,
+    )
 
     def recording(shown, position, size, color=style.TEXT, *arguments, **options):
         rect = text(shown, position, size, color, *arguments, **options)
@@ -2731,7 +2807,9 @@ def test_message_pushed_up_loses_its_top_rows_first_and_never_leaves_empty_rows(
             # only the end of the long message is left, right at the top
             first_row = first_row or number
             # less than a row is left above it
-            assert window.chat_tops[0] - (layout.CHAT.top + MatchChat.HEADER) < window.chat_tops[1] - window.chat_tops[0]
+            assert (
+                window.chat_tops[0] - (layout.CHAT.top + MatchChat.HEADER) < window.chat_tops[1] - window.chat_tops[0]
+            )
             assert top.startswith("word1x")
     assert first_row
 
@@ -2881,7 +2959,16 @@ def test_cards_are_prepared_before_they_appear():
     display.texture = lambda surface, additive=False: made.append(surface.get_size())
 
     for card in CARDS.values():
-        for face, width in ((Face.COMPACT, 140), (Face.COMPACT, 94), (Face.MANA, 88), (Face.FULL, 156), (Face.FULL, 320), (Face.FULL, 124), (Face.FULL, 264), (Face.MANA, 48)):
+        for face, width in (
+            (Face.COMPACT, 140),
+            (Face.COMPACT, 94),
+            (Face.MANA, 88),
+            (Face.FULL, 156),
+            (Face.FULL, 320),
+            (Face.FULL, 124),
+            (Face.FULL, 264),
+            (Face.MANA, 48),
+        ):
             painter.card(card, face, (500, 500), (width, round(width * 1.4)))
 
     assert made == []

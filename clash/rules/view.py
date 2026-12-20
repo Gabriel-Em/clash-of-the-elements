@@ -86,7 +86,11 @@ def view_for(match: Match, player: int) -> MatchView:
         result=match.result,
         states=tuple(
             _state(match, instance)
-            for instance in (*match.zones[player][Zone.HAND], *match.zones[player][Zone.BATTLE], *match.zones[1 - player][Zone.BATTLE])
+            for instance in (
+                *match.zones[player][Zone.HAND],
+                *match.zones[player][Zone.BATTLE],
+                *match.zones[1 - player][Zone.BATTLE],
+            )
         ),
     )
 

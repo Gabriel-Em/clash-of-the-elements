@@ -9,8 +9,8 @@ from table import ANY_DECK, CARDS
 from websockets.exceptions import ConnectionClosed
 
 from clash.protocol import messages as m
-from clash.server import create_test_accounts as test_accounts
 from clash.server import accounts, deck_storage
+from clash.server import create_test_accounts as test_accounts
 from clash.server.database import open_database
 from clash.server.game_server import GameServer, Session
 from clash.server.rate_limit import RateLimits

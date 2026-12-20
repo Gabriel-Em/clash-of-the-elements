@@ -79,7 +79,11 @@ class Editor:
         """False when the editor is to be closed."""
         if event.type == pygame.QUIT:
             return False
-        if event.type == pygame.MOUSEBUTTONDOWN and event.button == pygame.BUTTON_LEFT and ARTWORK.collidepoint(event.pos):
+        if (
+            event.type == pygame.MOUSEBUTTONDOWN
+            and event.button == pygame.BUTTON_LEFT
+            and ARTWORK.collidepoint(event.pos)
+        ):
             self.move(point_at(event.pos, ARTWORK))
         elif event.type == pygame.MOUSEMOTION and event.buttons[0] and ARTWORK.collidepoint(event.pos):
             self.move(point_at(event.pos, ARTWORK))
@@ -95,7 +99,12 @@ class Editor:
             return False
         self.warned = False
         step = BIG_STEP if event.mod & pygame.KMOD_SHIFT else STEP
-        arrows = {pygame.K_LEFT: (-step, 0), pygame.K_RIGHT: (step, 0), pygame.K_UP: (0, -step), pygame.K_DOWN: (0, step)}
+        arrows = {
+            pygame.K_LEFT: (-step, 0),
+            pygame.K_RIGHT: (step, 0),
+            pygame.K_UP: (0, -step),
+            pygame.K_DOWN: (0, step),
+        }
         if event.key in arrows:
             self.move(nudge(self.point, *arrows[event.key]))
         elif event.key in (pygame.K_PAGEDOWN, pygame.K_TAB):
@@ -113,7 +122,8 @@ class Editor:
         card = self.cards[self.index]
         screen.fill(style.SHADE)
         state = "not saved" if self.unsaved else "saved"
-        title = f"{self.index + 1}/{len(self.cards)}  {card.name} ({card.slug})  point {self.point[0]:.2f}, {self.point[1]:.2f}  {state}"
+        x, y = self.point
+        title = f"{self.index + 1}/{len(self.cards)}  {card.name} ({card.slug})  point {x:.2f}, {y:.2f}  {state}"
         _write(screen, title, (30, 22), Typeface.DISPLAY, 26, style.GOLD)
         if self.warned:
             _write(screen, "Not saved. S saves, Escape again quits.", (900, 22), Typeface.DISPLAY, 26, style.DANGER)
@@ -138,7 +148,14 @@ class Editor:
             screen.blit(card_faces.render(card, face, width, focus=self.point), position)
         for number, line in enumerate(HELP):
             _write(screen, line, (30, 740 + 34 * number), Typeface.BODY, 22, style.TEXT)
-        _write(screen, "Gold: the full card's window. Cyan: the battle zone's.", (30, 820), Typeface.BODY, 22, style.SOFT_TEXT)
+        _write(
+            screen,
+            "Gold: the full card's window. Cyan: the battle zone's.",
+            (30, 820),
+            Typeface.BODY,
+            22,
+            style.SOFT_TEXT,
+        )
 
     def _artwork(self, slug: str) -> pygame.Surface:
         if slug not in self._artworks:
@@ -146,7 +163,9 @@ class Editor:
         return self._artworks[slug]
 
 
-def _write(screen: pygame.Surface, text: str, position: tuple[int, int], typeface: Typeface, size: int, color: str) -> None:
+def _write(
+    screen: pygame.Surface, text: str, position: tuple[int, int], typeface: Typeface, size: int, color: str
+) -> None:
     screen.blit(style.font(typeface, size).render(text, True, color), position)
 
 

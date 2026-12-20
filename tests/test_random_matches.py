@@ -305,7 +305,8 @@ def test_skipping_a_phase_is_the_same_as_passing_it_and_then_moving():
             expected += stepwise.next_phase(player)
         expected += getattr(stepwise, name)(player, *arguments)
         assert events == expected
-        assert [view_for(at_once, each) for each in (ME, OPPONENT)] == [view_for(stepwise, each) for each in (ME, OPPONENT)]
+        players = (ME, OPPONENT)
+        assert [view_for(at_once, each) for each in players] == [view_for(stepwise, each) for each in players]
         compared[name] += 1
 
     for seed in range(12):

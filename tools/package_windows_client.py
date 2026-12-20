@@ -1,4 +1,5 @@
-"""Packages the client for Windows as a zip file that runs without installing anything. Needs uv, and works on any system.
+"""Packages the client for Windows as a zip file that runs without installing anything. Needs uv, and works on any
+system.
 
 The package contains the official embeddable Python, the dependencies, the client and its assets, but not the server.
 """

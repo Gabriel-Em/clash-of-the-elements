@@ -40,7 +40,13 @@ def crowded():
     safeguards = ["Hulor"] * 9
     table = Table(
         mine={"hand": ["Flux"] * 20, "battle": battle, "mana": mana, "graveyard": graveyard, "safeguards": safeguards},
-        theirs={"hand": ["June"] * 20, "battle": battle, "mana": mana, "graveyard": graveyard, "safeguards": safeguards},
+        theirs={
+            "hand": ["June"] * 20,
+            "battle": battle,
+            "mana": mana,
+            "graveyard": graveyard,
+            "safeguards": safeguards,
+        },
     )
     return table, view_for(table.match, ME)
 
@@ -157,9 +163,7 @@ def test_every_card_of_the_fullest_hand_can_be_reached():
 @pytest.mark.parametrize("count", [1, 2, 7, 8, 14, 25, 40])
 def test_any_amount_of_mana_fits_and_can_be_reached(count):
     table = Table(mine={"mana": [engaged("June") if index % 3 == 0 else "Zrul" for index in range(count)]})
-    cards = [
-        card for card in layout.place_side(view_for(table.match, ME).own, True, CARDS) if card.zone is Zone.MANA
-    ]
+    cards = [card for card in layout.place_side(view_for(table.match, ME).own, True, CARDS) if card.zone is Zone.MANA]
 
     assert len(cards) == count
     for placed in cards:
@@ -198,7 +202,11 @@ def test_engaging_mana_moves_none_of_it():
 
 def test_battle_cards_shrink_before_they_overlap():
     few, more = (
-        [c for c in layout.place_side(view_for(Table(mine={"battle": ["Zrul"] * n}).match, ME).own, True, CARDS) if c.zone is Zone.BATTLE]
+        [
+            c
+            for c in layout.place_side(view_for(Table(mine={"battle": ["Zrul"] * n}).match, ME).own, True, CARDS)
+            if c.zone is Zone.BATTLE
+        ]
         for n in (3, 9)
     )
 
@@ -222,7 +230,11 @@ def test_faces_follow_the_zones():
 
 def test_what_lies_along_the_middle_of_the_board_shares_its_middle():
     table = Table(mine={"safeguards": ["Hulor"] * 5})
-    safeguards = [card.rect for card in layout.place_side(view_for(table.match, ME).own, True, CARDS) if card.zone is Zone.SAFEGUARDS]
+    safeguards = [
+        card.rect
+        for card in layout.place_side(view_for(table.match, ME).own, True, CARDS)
+        if card.zone is Zone.SAFEGUARDS
+    ]
 
     for zones in (layout.OWN_ZONES, layout.OPPONENT_ZONES):
         assert zones[Zone.BATTLE].centerx == 966
@@ -241,7 +253,11 @@ def test_opponents_hand_shares_the_middle_of_the_board(count):
 def test_six_safeguards_do_not_overlap_and_nine_still_show_their_numbers():
     def placed(count):
         table = Table(mine={"safeguards": ["Hulor"] * count})
-        return [card for card in layout.place_side(view_for(table.match, ME).own, True, CARDS) if card.zone is Zone.SAFEGUARDS]
+        return [
+            card
+            for card in layout.place_side(view_for(table.match, ME).own, True, CARDS)
+            if card.zone is Zone.SAFEGUARDS
+        ]
 
     six = placed(6)
     assert all(left.rect.right <= right.rect.left for left, right in zip(six, six[1:]))

@@ -162,7 +162,9 @@ class CollectionScreen(Screen):
         cards = sorted((self._cards[card_id] for card_id in self._deck), key=lambda card: (card.cost, card.name))
         self.contents.set_rows(
             [
-                Row(card.id, f"{card.cost}   {card.name}", f"x{self._deck[card.id]}", GOLD, ELEMENT_COLORS[card.element])
+                Row(
+                    card.id, f"{card.cost}   {card.name}", f"x{self._deck[card.id]}", GOLD, ELEMENT_COLORS[card.element]
+                )
                 for card in cards
             ]
         )

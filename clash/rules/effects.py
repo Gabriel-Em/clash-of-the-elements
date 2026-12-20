@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from clash.cards import Action, Condition, Effect, Side, State, Trigger, Zone
 from clash.rules.events import (
@@ -42,6 +42,7 @@ def resolve(match: Match, effect: Effect, source: CardInstance) -> Flow:
     if not _holds(match, effect, source):
         return
     if effect.action is Action.DRAW:
+        assert effect.count is not None, "a draw says how many cards"
         for _ in range(effect.count):
             match._draw(source.owner)
         return
@@ -64,12 +65,14 @@ def resolve(match: Match, effect: Effect, source: CardInstance) -> Flow:
     if not targets:
         return
     if effect.count is not None and not effect.itself:
+        assert effect.zone is not None, "an effect on other cards says where they are"
         match._events.append(EffectTargeted(source.uid, effect.zone, uids_of(targets), tuple(t.owner for t in targets)))
 
     match effect.action:
         case Action.DESTROY:
             match._destroy(targets)
         case Action.MOVE:
+            assert effect.destination is not None, "a move says where to"
             for target in targets:
                 if effect.destination is Zone.BATTLE:
                     yield from match._enter_battle(target)
@@ -119,10 +122,14 @@ def _holds(match: Match, effect: Effect, source: CardInstance) -> bool:
 
 def _valid_targets(match: Match, effect: Effect, source: CardInstance) -> list[CardInstance]:
     owners = _affected_players(match, effect, source)
-    return [card for owner in owners for card in match.zones[owner][effect.zone] if _is_target(match, effect, source, card)]
+    assert effect.zone is not None, "an effect on other cards says where they are"
+    return [
+        card for owner in owners for card in match.zones[owner][effect.zone] if _is_target(match, effect, source, card)
+    ]
 
 
 def _affected_players(match: Match, effect: Effect, source: CardInstance) -> list[int]:
+    assert effect.side is not None, "an effect on other cards says whose"
     return {
         Side.OWN: [source.owner],
         Side.OPPONENT: [1 - source.owner],
@@ -134,7 +141,10 @@ def _is_target(match: Match, effect: Effect, source: CardInstance, card: CardIns
     """Entered: the card is looked at as if it were already in the battle zone, with its printed power."""
     # only ready creatures can be engaged, and only engaged ones readied
     state = {Action.ENGAGE: State.READY, Action.READY: State.ENGAGED}.get(effect.action, effect.state)
-    power = card.card.power if entered else card.is_creature and match.power(card)
+    # only compared for creatures
+    power = 0
+    if card.is_creature:
+        power = cast(int, card.card.power) if entered else match.power(card)
     return (
         effect.card_type in (None, card.card.type)
         and (effect.max_power is None or (card.is_creature and power <= effect.max_power))
@@ -147,10 +157,17 @@ def _is_target(match: Match, effect: Effect, source: CardInstance, card: CardIns
 
 def _search(match: Match, effect: Effect, source: CardInstance) -> Flow:
     """Asked even when nothing matches, as whether something does is the owner's secret."""
+    assert effect.count is not None, "a search says how many cards"
     deck = match.zones[source.owner][Zone.DECK]
     matching = [card for card in deck if effect.card_type in (None, card.card.type)]
     found = yield Decision(
-        source.owner, DecisionKind.SEARCH, uids_of(matching), 0, min(effect.count, len(matching)), source.uid, effect,
+        source.owner,
+        DecisionKind.SEARCH,
+        uids_of(matching),
+        0,
+        min(effect.count, len(matching)),
+        source.uid,
+        effect,
         cards=tuple(card.card.id for card in matching),
     )
     for card in found:

@@ -12,7 +12,7 @@ from clash.cards import Card, Element
 from clash.client import layout, skin, style, typesetting
 from clash.client.card_faces import Face
 from clash.client.countdown import Countdown
-from clash.client.keywords import Shown, keywords_now, keywords_of
+from clash.client.keywords import Shown, keywords_of
 from clash.client.painter import Painter
 from clash.client.style import Typeface
 from clash.client.widgets import SentChat, TextField, add_button
@@ -178,7 +178,9 @@ class Inspector:
         painter.halo(area.center, area.size, style.ELEMENTS[self.card.element], 16, strength=0.45)
         painter.card(self.card, Face.FULL, area.center, area.size, power=self.power)
 
-        keywords = self._keywords if self._keywords is not None else [Shown(keyword) for keyword in keywords_of(self.card)]
+        keywords = self._keywords
+        if keywords is None:
+            keywords = [Shown(keyword) for keyword in keywords_of(self.card)]
         if not keywords and not self._notes and not self._auras:
             return
         panel = pygame.Rect(layout.INSPECTOR_NOTES)
@@ -204,7 +206,9 @@ class Inspector:
             top += round(26 * squeeze)
             for aura, height in zip(self._auras, lines):
                 area = pygame.Rect(left + indent, top, width - indent, round(height * squeeze))
-                painter.paragraph(aura.text, area, style.SMALL - 1, style.GOOD if aura.good else style.DANGER, smallest=12)
+                painter.paragraph(
+                    aura.text, area, style.SMALL - 1, style.GOOD if aura.good else style.DANGER, smallest=12
+                )
                 top = area.bottom
             top += round(gap * squeeze)
         for shown in keywords:
@@ -223,7 +227,13 @@ class Inspector:
                 length = style.font(Typeface.BODY_BOLD, style.SMALL + 1).size(keyword.name)[0]
                 painter.fill(pygame.Rect(title[0], title[1] + 1, min(length, width - 30), 2), style.DANGER)
             area = pygame.Rect(left + 30, top + 26, width - 30, round(row * squeeze) - 26)
-            painter.paragraph(keyword.definition, area, style.SMALL - 1, style.FAINT_TEXT if shown.cancelled else style.SOFT_TEXT, smallest=12)
+            painter.paragraph(
+                keyword.definition,
+                area,
+                style.SMALL - 1,
+                style.FAINT_TEXT if shown.cancelled else style.SOFT_TEXT,
+                smallest=12,
+            )
             top += round(row * squeeze)
 
 
@@ -392,7 +402,10 @@ class MatchChat:
             # the sender as a keyword, so that it keeps a color of its own wherever the line breaks
             spans = [typesetting.Span(line.text)]
             if line.sender:
-                spans = [typesetting.Span(f"{line.sender}:", typesetting.Style.KEYWORD), typesetting.Span(f" {line.text}")]
+                spans = [
+                    typesetting.Span(f"{line.sender}:", typesetting.Style.KEYWORD),
+                    typesetting.Span(f" {line.text}"),
+                ]
             wrapped = typesetting.wrap(spans, lambda _: font, lambda at, height: width, break_words=True)
             sender = style.CYAN if line.sender == self._own_name else style.GOLD
             body = style.SOFT_TEXT if line.sender else style.DANGER

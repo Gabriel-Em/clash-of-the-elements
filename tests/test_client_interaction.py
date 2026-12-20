@@ -72,7 +72,9 @@ def test_pressing_a_card_only_presses_it():
     assert (interaction.state, interaction.source) == (State.PRESSED, CARD)
 
 
-@pytest.mark.parametrize(("distance", "state"), [(0, State.PRESSED), (7, State.PRESSED), (8, State.DRAGGING), (300, State.DRAGGING)])
+@pytest.mark.parametrize(
+    ("distance", "state"), [(0, State.PRESSED), (7, State.PRESSED), (8, State.DRAGGING), (300, State.DRAGGING)]
+)
 def test_press_becomes_a_drag_8_away(distance, state):
     interaction = carrying()
     interaction.press(CARD, None, HOME)
@@ -302,7 +304,9 @@ def test_two_targets_can_be_clicked_one_after_the_other():
     assert click(interaction, SECOND, SECOND, ELSEWHERE) == Dropped(ATTACKER, (FIRST, SECOND))
 
 
-@pytest.mark.parametrize("spot", [None, 99, FIRST, CREATURE], ids=["nothing", "no target", "the pinned one", "the other kind"])
+@pytest.mark.parametrize(
+    "spot", [None, 99, FIRST, CREATURE], ids=["nothing", "no target", "the pinned one", "the other kind"]
+)
 def test_miss_of_the_second_target_keeps_the_first(spot):
     interaction = aiming()
     drag(interaction, ATTACKER, FIRST)
@@ -575,6 +579,8 @@ def test_whatever_the_mouse_does_only_what_is_allowed_comes_out():
 def test_it_works_without_pygame():
     code = "import sys; sys.modules['pygame'] = None; from clash.client import interaction; print('imported')"
 
-    run = subprocess.run([sys.executable, "-B", "-c", code], cwd=Path(__file__).parent.parent, capture_output=True, text=True)
+    run = subprocess.run(
+        [sys.executable, "-B", "-c", code], cwd=Path(__file__).parent.parent, capture_output=True, text=True
+    )
 
     assert run.stdout.splitlines()[-1:] == ["imported"], run.stderr

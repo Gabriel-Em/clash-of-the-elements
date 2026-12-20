@@ -134,7 +134,10 @@ def test_command_that_advanced_is_played_again_the_same():
 
 POSITION = {
     "phase": "summon",
-    "players": [{"hand": ["Flux", "Zrul"], "mana": PLENTY_OF_MANA, "deck": ["June"]}, {"safeguards": ["Hulor", "Baraq"]}],
+    "players": [
+        {"hand": ["Flux", "Zrul"], "mana": PLENTY_OF_MANA, "deck": ["June"]},
+        {"safeguards": ["Hulor", "Baraq"]},
+    ],
 }
 
 

@@ -8,10 +8,10 @@ from typing import get_args, get_origin, get_type_hints
 import pytest
 from table import ANY_DECK, CARDS, ME, OPPONENT, Table
 
+from clash.cards import Action, CardType, Condition, Effect, Side, Trigger, Zone
 from clash.cards.model import CARDS_FILE
 from clash.protocol import PROTOCOL_VERSION, ProtocolError, decode_request, decode_update, encode
 from clash.protocol import messages as m
-from clash.cards import Action, CardType, Condition, Effect, Side, Trigger, Zone
 from clash.rules import (
     BlockingPrevented,
     Decision,

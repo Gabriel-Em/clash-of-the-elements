@@ -131,22 +131,33 @@ EFFECTS = {
     "Cyclonius": [move(Side.OPPONENT, Zone.MANA, Zone.HAND, 1, creatures_only=False)],
     "Volta": [
         Effect(
-            Trigger.ATTACK, Action.ENGAGE, count=None, side=Side.OPPONENT, zone=Zone.BATTLE,
-            card_type=CardType.CREATURE, max_power=2500,
+            Trigger.ATTACK,
+            Action.ENGAGE,
+            count=None,
+            side=Side.OPPONENT,
+            zone=Zone.BATTLE,
+            card_type=CardType.CREATURE,
+            max_power=2500,
         )
     ],
     "Decadence of Life": [move(Side.OPPONENT, Zone.BATTLE, Zone.MANA, 1, creatures_only=True)],
     "Murriephan, The Puny": [move(Side.OWN, Zone.MANA, Zone.HAND, 1, creatures_only=False)],
     "Terrane": [
         Effect(
-            Trigger.PLAY, Action.GRANT_MANA_ON_DESTROY, count=None,
-            side=Side.OWN, zone=Zone.BATTLE, card_type=CardType.CREATURE,
+            Trigger.PLAY,
+            Action.GRANT_MANA_ON_DESTROY,
+            count=None,
+            side=Side.OWN,
+            zone=Zone.BATTLE,
+            card_type=CardType.CREATURE,
         )
     ],
     "Black Plague": [destroy(Trigger.PLAY, Side.OPPONENT, 1)],
     "Ejzif": [move(Side.OWN, Zone.GRAVEYARD, Zone.BATTLE, 1, creatures_only=True, max_cost=3)],
     "Lydia Von Stein": [move(Side.OWN, Zone.GRAVEYARD, Zone.HAND, 2, creatures_only=True)],
-    "Rockoz": [move(Side.OWN, Zone.GRAVEYARD, Zone.BATTLE, 1, creatures_only=True, trigger=Trigger.DESTROYED, max_cost=5)],
+    "Rockoz": [
+        move(Side.OWN, Zone.GRAVEYARD, Zone.BATTLE, 1, creatures_only=True, trigger=Trigger.DESTROYED, max_cost=5)
+    ],
     "Elemental Burn": [destroy(Trigger.PLAY, Side.OPPONENT, 1, max_power=5000)],
     "Gulgurd": [destroy(Trigger.PLAY, Side.BOTH, None, max_power=3000, others_only=True)],
     "Glynrid": [move(Side.OWN, Zone.BATTLE, Zone.HAND, 1, creatures_only=True), DRAW_ONE],
@@ -168,8 +179,15 @@ def test_cards_cannot_be_changed():
 
 
 CREATURE = {
-    "id": 1, "slug": "earth_golem", "name": "Golem", "type": "creature", "element": "Earth",
-    "cost": 1, "power": 1000, "race": "Giant", "text": "",
+    "id": 1,
+    "slug": "earth_golem",
+    "name": "Golem",
+    "type": "creature",
+    "element": "Earth",
+    "cost": 1,
+    "power": 1000,
+    "race": "Giant",
+    "text": "",
 }
 SPELL = {"id": 2, "slug": "fire_spark", "name": "Spark", "type": "spell", "element": "Fire", "cost": 1, "text": ""}
 MOVE = {"trigger": "play", "action": "move", "count": 1, "side": "own", "zone": "mana", "destination": "hand"}

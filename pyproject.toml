@@ -22,5 +22,71 @@ filterwarnings = ["ignore:no fast renderer available"]
 
 [dependency-groups]
 dev = [
+    "mypy>=2.5.0",
     "pytest>=9.2,<10",
+    "ruff>=0.17.8",
 ]
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+# errors and likely bugs (E, F, W, B), import order (I) and outdated syntax (UP)
+select = ["E", "F", "W", "B", "I", "UP"]
+# zip is used on sequences whose lengths follow from each other
+ignore = ["B905"]
+
+[tool.ruff.lint.flake8-bugbear]
+# immutable, so that one instance can be everybody's default
+extend-immutable-calls = [
+    "clash.server.clock.TimeLimits",
+    "clash.server.rate_limit.RateLimits",
+    "clash.server.rate_limit.RateLimits.unlimited",
+    "clash.protocol.messages.OnlineUser",
+]
+
+[tool.ruff.lint.per-file-ignores]
+# closures that are called within the same round of the loop
+"tests/*" = ["B023"]
+
+[tool.mypy]
+files = ["clash", "tools"]
+# tools has no __init__.py
+explicit_package_bases = true
+
+# Not type checked yet: take a module off the list and fix what is reported. New modules are checked.
+[[tool.mypy.overrides]]
+module = [
+    "clash.client.animation",
+    "clash.client.app",
+    "clash.client.board",
+    "clash.client.card_faces",
+    "clash.client.connection",
+    "clash.client.display",
+    "clash.client.hidden_notices",
+    "clash.client.interaction",
+    "clash.client.layout",
+    "clash.client.match_controls",
+    "clash.client.match_events",
+    "clash.client.match_moves",
+    "clash.client.match_panels",
+    "clash.client.match_texts",
+    "clash.client.preferences",
+    "clash.client.screens.base",
+    "clash.client.screens.collection",
+    "clash.client.screens.lobby",
+    "clash.client.screens.login",
+    "clash.client.screens.match",
+    "clash.client.screens.register",
+    "clash.client.screens.rejoin",
+    "clash.client.screens.result",
+    "clash.client.screens.room",
+    "clash.client.widgets",
+    "clash.server.accounts",
+    "clash.server.app",
+    "clash.server.deck_storage",
+    "clash.server.game_server",
+    "tools.duel",
+    "tools.gallery",
+]
+ignore_errors = true

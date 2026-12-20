@@ -167,7 +167,8 @@ def draw_settings(painter: Painter, panel: SettingsPanel, preferences: Preferenc
             painter.halo(area.center, area.size, style.CYAN, 10, strength=0.3)
         mark = pygame.Rect(area.left + 20, area.centery - 15, 30, 30)
         drawn(mark, button.hovered)
-        painter.text(title, (area.left + 72, area.top + 26), style.BODY, style.GOLD if on else style.TEXT, Typeface.DISPLAY)
+        color = style.GOLD if on else style.TEXT
+        painter.text(title, (area.left + 72, area.top + 26), style.BODY, color, Typeface.DISPLAY)
         words = pygame.Rect(area.left + 72, area.top + 46, area.width - 92, area.height - 54)
         painter.paragraph(text, words, style.SMALL, style.SOFT_TEXT, smallest=14)
 

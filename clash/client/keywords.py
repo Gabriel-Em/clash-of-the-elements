@@ -19,19 +19,19 @@ BY_ABILITY = {
     Ability.WARDEN: Keyword("Warden", "icon_warden", "It can only attack creatures."),
     Ability.UNBLOCKABLE: Keyword("Unblockable", "icon_unblockable", "Its attacks can't be blocked."),
     Ability.RUSH: Keyword("Rush", "icon_rush", "It can attack the turn it is summoned."),
-    Ability.REBOUND: Keyword(
-        "Rebound", "icon_rebound", "After it attacks, it returns to its owner's hand."
-    ),
+    Ability.REBOUND: Keyword("Rebound", "icon_rebound", "After it attacks, it returns to its owner's hand."),
     Ability.BANE: Keyword("Bane", "icon_bane", "When it battles, both creatures are destroyed."),
-    Ability.CRUSH: Keyword(
-        "Crush", "icon_crush", "Safeguards that it breaks go to the graveyard instead of the hand."
-    ),
+    Ability.CRUSH: Keyword("Crush", "icon_crush", "Safeguards that it breaks go to the graveyard instead of the hand."),
     Ability.SAFEGUARD_ACTIVE: Keyword(
         "Safeguard Active", "icon_safeguard_active", "It can be played for free when it is a broken safeguard."
     ),
-    Ability.DOUBLE_BREAKER: Keyword("Double Breaker", "icon_double_breaker", "It breaks two safeguards with one attack."),
+    Ability.DOUBLE_BREAKER: Keyword(
+        "Double Breaker", "icon_double_breaker", "It breaks two safeguards with one attack."
+    ),
     Ability.HUNTER: Keyword("Hunter", "icon_hunter", "It can attack ready enemy creatures with lower power."),
-    Ability.CIRCUIT: Keyword("Circuit", "icon_circuit", "Its text only works while you control another Circuit creature."),
+    Ability.CIRCUIT: Keyword(
+        "Circuit", "icon_circuit", "Its text only works while you control another Circuit creature."
+    ),
     Ability.RECKLESS: Keyword("Reckless", "icon_reckless", "It must attack each turn if it can."),
 }
 REVIVE = Keyword(
@@ -40,7 +40,8 @@ REVIVE = Keyword(
 
 
 def keywords_of(card: Card, abilities: Collection[Ability] | None = None) -> list[Keyword]:
-    """Those of the abilities that it has now, which can be more or fewer than are printed; by default the printed ones."""
+    """Those of the abilities that it has now, which can be more or fewer than are printed; by default the printed
+    ones."""
     has = card.abilities if abilities is None else abilities
     found = [keyword for ability, keyword in BY_ABILITY.items() if ability in has]
     if card.bloodthirst:

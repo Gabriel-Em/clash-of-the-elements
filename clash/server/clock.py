@@ -24,7 +24,8 @@ class TimeLimits:
 
     @classmethod
     def unlimited(cls) -> TimeLimits:
-        """For matches that nobody plays for real: more than anyone waits, and no player can be absent for long enough."""
+        """For matches that nobody plays for real: more than anyone waits, and no player can be absent for long
+        enough."""
         return cls(UNLIMITED, UNLIMITED, UNLIMITED, UNLIMITED, UNLIMITED)
 
     def __post_init__(self):

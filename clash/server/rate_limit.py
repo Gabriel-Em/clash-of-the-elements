@@ -22,7 +22,9 @@ class RateLimits:
 
     @classmethod
     def unlimited(cls) -> RateLimits:
-        return cls(requests=sys.maxsize, flood=sys.maxsize, chat=sys.maxsize, logins=sys.maxsize, password_checks=sys.maxsize)
+        return cls(
+            requests=sys.maxsize, flood=sys.maxsize, chat=sys.maxsize, logins=sys.maxsize, password_checks=sys.maxsize
+        )
 
 
 class SlidingWindow:

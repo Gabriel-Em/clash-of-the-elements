@@ -523,8 +523,19 @@ def test_target_is_random_and_valid_when_time_runs_out():
 
 def test_as_many_targets_as_needed_are_chosen_when_time_runs_out():
     collector = card(
-        "Collector", power=1000,
-        effects=[{"trigger": "play", "action": "move", "count": 2, "side": "own", "zone": "graveyard", "destination": "hand", "card_type": "creature"}],
+        "Collector",
+        power=1000,
+        effects=[
+            {
+                "trigger": "play",
+                "action": "move",
+                "count": 2,
+                "side": "own",
+                "zone": "graveyard",
+                "destination": "hand",
+                "card_type": "creature",
+            }
+        ],
     )
     table = Table(mine={"hand": [collector], "graveyard": ["Flux", "Tsunami", "June", "Zrul"]})
     table.play("Collector")
@@ -570,7 +581,8 @@ def test_playing_from_the_mana_phase_skips_it_in_the_same_command():
 
 
 @pytest.mark.parametrize(
-    ("phase", "advance"), [(Phase.MANA, False), (Phase.ATTACK, False), (Phase.ATTACK, True)],
+    ("phase", "advance"),
+    [(Phase.MANA, False), (Phase.ATTACK, False), (Phase.ATTACK, True)],
 )
 def test_card_is_only_played_in_the_summon_phase_or_by_skipping_mana(phase, advance):
     table = Table(phase, {"hand": ["Jollish"], "mana": ["June"]})
@@ -581,13 +593,17 @@ def test_card_is_only_played_in_the_summon_phase_or_by_skipping_mana(phase, adva
     assert (table.match.phase, table.names(ME, "hand")) == (phase, ["Jollish"])
 
 
-@pytest.mark.parametrize("paid", [[], ["Zrul"], ["June", "Zrul"], ["Flux"]], ids=["nothing", "element", "too much", "engaged"])
+@pytest.mark.parametrize(
+    "paid", [[], ["Zrul"], ["June", "Zrul"], ["Flux"]], ids=["nothing", "element", "too much", "engaged"]
+)
 def test_refused_play_that_would_skip_mana_leaves_the_phase_as_it_was(paid):
     table = Table(Phase.MANA, {"hand": ["Jollish"], "mana": ["June", "Zrul", engaged("Flux")]})
     before = view_for(table.match, ME)
 
     with pytest.raises(IllegalMove):
-        table.match.play_card(ME, table.mine("Jollish", "hand"), [table.mine(name, "mana") for name in paid], advance=True)
+        table.match.play_card(
+            ME, table.mine("Jollish", "hand"), [table.mine(name, "mana") for name in paid], advance=True
+        )
 
     assert view_for(table.match, ME) == before
     # nothing is left over for the next command to report
@@ -733,6 +749,9 @@ def test_deck_in_a_fixed_order_is_dealt_from_the_top_without_shuffling():
     order = [card.id for card in CARDS.values()] + [1] * 14
     match = Match((order, ANY_DECK), CARDS, random.Random(1), first_player=ME)
 
-    names = {zone: [instance.card.name for instance in match.zones[ME][zone]] for zone in (Zone.SAFEGUARDS, Zone.HAND, Zone.DECK)}
+    names = {
+        zone: [instance.card.name for instance in match.zones[ME][zone]]
+        for zone in (Zone.SAFEGUARDS, Zone.HAND, Zone.DECK)
+    }
     listed = [CARDS[card_id].name for card_id in order]
     assert (names[Zone.SAFEGUARDS], names[Zone.HAND], names[Zone.DECK]) == (listed[:5], listed[5:10], listed[10:])

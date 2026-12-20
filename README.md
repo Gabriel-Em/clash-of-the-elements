@@ -354,6 +354,13 @@ uv run pytest
 ```
 The tests don't open a window, so they also run on a machine without a screen.
 
+The tests also run [Ruff](https://docs.astral.sh/ruff/), which looks for likely mistakes, and [mypy](https://mypy-lang.org), which checks the types. To run them alone:
+```
+uv run ruff check
+uv run mypy
+```
+Some modules aren't type checked yet. `pyproject.toml` lists them.
+
 A run takes about 1.6 GB. So that test runs never fill the memory of the computer, also when several go on at once, a run doesn't start without 3 GB free on top of 2 GB kept for everything else, and stops at once (exit code 3, with the reason) when it holds more than 3 GB or less than 2 GB is left free. This reads `/proc`, so it works on Linux and WSL.
 
 #### Judging the look

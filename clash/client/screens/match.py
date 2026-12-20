@@ -14,10 +14,10 @@ from clash.client.card_faces import Face
 from clash.client.countdown import NO_LIMIT, Countdown
 from clash.client.cursors import Cursor
 from clash.client.hidden_notices import Notice
+from clash.client.keywords import keywords_now
 from clash.client.layout import PlacedCard, round_at
 from clash.client.match_controls import Button, MatchControls
 from clash.client.match_moves import Area, Question, Spot
-from clash.client.keywords import keywords_now
 from clash.client.match_panels import Aura, Inspector, MatchChat, Plate, avatars_for, draw_rope, draw_tooltip, draw_turn
 from clash.client.painter import Painter
 from clash.client.preferences import SafeguardAsking
@@ -184,7 +184,8 @@ class MatchScreen(Screen):
         for own in (False, True):
             goal = 1.0 if self._portrait_wanted(own) else 0.0
             step = seconds / PORTRAIT_TIME
-            self._portrait[own] = min(goal, self._portrait[own] + step) if goal else max(0.0, self._portrait[own] - step)
+            come = self._portrait[own]
+            self._portrait[own] = min(goal, come + step) if goal else max(0.0, come - step)
         # the hand is out of the way from the moment that the portrait is wanted
         self.board.hand_away = self._portrait_wanted(True)
 
@@ -684,7 +685,9 @@ class MatchScreen(Screen):
         if carried:
             # a Defender over a guard glows as the guard does, as it covers most of it
             blocking = self.controls.moves.would_block
-            _draw_lifted(painter, carried, self._cards, style.GOOD if blocking else style.CYAN, 1.0 if blocking else 0.7)
+            _draw_lifted(
+                painter, carried, self._cards, style.GOOD if blocking else style.CYAN, 1.0 if blocking else 0.7
+            )
 
         if self._enlarged:
             painter.shade(0.5)
@@ -832,8 +835,8 @@ class MatchScreen(Screen):
         return tuple(lines)
 
     def _draw_portraits(self, painter: Painter) -> None:
-        """A player in the round frame of their avatar, as a card: the opponent's glows red where the arrow lets go on it,
-        and the player's own has the guard over it, where a Defender is dragged to block."""
+        """A player in the round frame of their avatar, as a card: the opponent's glows red where the arrow lets go on
+        it, and the player's own has the guard over it, where a Defender is dragged to block."""
         moves = self.controls.moves
         for own in (False, True):
             if self._portrait[own] <= 0:
@@ -861,7 +864,9 @@ class MatchScreen(Screen):
             mouse = self.mouse_position()
             guards = self._guards(board)
             # beside the guard that the Defender is held over
-            near = next((guard for guard in guards if mouse and guard.collidepoint(mouse)), guards[0] if guards else None)
+            near = next(
+                (guard for guard in guards if mouse and guard.collidepoint(mouse)), guards[0] if guards else None
+            )
             attacker, defender = board.view.decision.source, moves.holding
         elif moves.over in placed:
             attacker, defender, near = moves.holding, moves.over, placed[moves.over]

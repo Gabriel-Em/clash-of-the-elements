@@ -1,6 +1,5 @@
 """Matches on the server over time, which passes only when a test says so."""
 
-import asyncio
 import contextlib
 import random
 from dataclasses import dataclass, field
@@ -9,11 +8,11 @@ import pytest
 from server_client import choose_command, run_async
 from table import ANY_DECK, BY_NAME, CARDS, ME, OPPONENT, Table, engaged
 
+from clash.cards.decks import in_order, load_testing_decks
 from clash.protocol import messages as m
 from clash.rules import CardMoved, DecisionKind, Match, Phase, TurnStarted, view_for
 from clash.rules.position import parse_position
 from clash.server import accounts, deck_storage
-from clash.cards.decks import in_order, load_testing_decks
 from clash.server.app import run_server
 from clash.server.clock import TimeLimits
 from clash.server.database import open_database
@@ -321,7 +320,8 @@ async def test_answer_to_a_decision_that_is_over_is_not_taken_for_the_next_one()
     async with new_server() as server:
         table = Table(Phase.ATTACK, {"battle": ["Rockoz"]}, {"safeguards": ["Decadence of Life"] * 3})
         await server.start(table)
-        await server.ask(server.active, m.AttackSafeguards(table.mine("Rockoz", "battle"), tuple(table.safeguards(2, 1))))
+        attack = m.AttackSafeguards(table.mine("Rockoz", "battle"), tuple(table.safeguards(2, 1)))
+        await server.ask(server.active, attack)
         order = server.match.decision
         await server.ask(server.waiting, m.Answer(order.options, order.number))
         first = server.match.decision
@@ -717,7 +717,9 @@ async def test_scenario_starts_every_match_with_its_decks_in_their_order():
 
         assert server.first == 0
         for number, order in enumerate(scenario):
-            dealt = [card.card.id for zone in ("safeguards", "hand", "deck") for card in server.match.zones[number][zone]]
+            dealt = [
+                card.card.id for zone in ("safeguards", "hand", "deck") for card in server.match.zones[number][zone]
+            ]
             assert dealt == order
 
 

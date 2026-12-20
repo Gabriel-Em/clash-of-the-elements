@@ -7,6 +7,7 @@ from dataclasses import KW_ONLY, dataclass
 from enum import StrEnum
 from pathlib import Path
 from types import MappingProxyType
+from typing import Any
 
 CARDS_FILE = Path(__file__).parent / "cards.json"
 
@@ -258,9 +259,9 @@ def load_cards(path: Path = CARDS_FILE) -> Mapping[int, Card]:
 
 
 def _parse_card(entry: dict) -> Card:
-    return Card(
-        **entry
-        | {
+    values: dict[str, Any] = dict(entry)
+    values.update(
+        {
             "type": CardType(entry["type"]),
             "element": Element(entry["element"]),
             "abilities": frozenset(Ability(ability) for ability in entry.get("abilities", ())),
@@ -268,6 +269,7 @@ def _parse_card(entry: dict) -> Card:
             "auras": tuple(_parse_aura(aura) for aura in entry.get("auras", ())),
         }
     )
+    return Card(**values)
 
 
 def _parse_aura(entry: dict) -> Aura:
@@ -284,7 +286,7 @@ def _parse_effect(entry: dict) -> Effect:
         "trigger": Trigger, "action": Action, "side": Side, "zone": Zone, "destination": Zone,
         "card_type": CardType, "state": State, "condition": Condition,
     }
-    values = {key: enums[key](value) if key in enums else value for key, value in entry.items()}
+    values: dict[str, Any] = {key: enums[key](value) if key in enums else value for key, value in entry.items()}
     if values["count"] == "all":
         values["count"] = None
     return Effect(**values)

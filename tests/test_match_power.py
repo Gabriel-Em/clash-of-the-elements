@@ -32,15 +32,22 @@ THINKER = card("Thinker", element="Water", power=2000, auras=[{"cost": -1}])
 SPARK = card("Spark", power=None, cost=3)
 WATER_SPELL = card("Water Spell", element="Water", power=None, cost=1)
 PULSE = card(
-    "Pulse", power=None, cost=2,
-    effects=[{"trigger": "play", "action": "modify_power", "count": "all", "side": "own", "zone": "battle", "amount": 1500}],
+    "Pulse",
+    power=None,
+    cost=2,
+    effects=[
+        {"trigger": "play", "action": "modify_power", "count": "all", "side": "own", "zone": "battle", "amount": 1500}
+    ],
 )
 STOKER = card(
-    "Stoker", power=1000,
+    "Stoker",
+    power=1000,
     effects=[{"trigger": "attack", "action": "modify_power", "count": 1, "itself": True, "amount": 1500}],
 )
 FREEZE = card(
-    "Freeze", power=None, cost=2,
+    "Freeze",
+    power=None,
+    cost=2,
     effects=[{"trigger": "play", "action": "prevent_blocking", "count": 1, "side": "opponent", "zone": "battle"}],
 )
 
@@ -174,7 +181,11 @@ def test_fortify_counts_while_blocking():
 
 
 def test_guardbreaker_keeps_creatures_with_that_power_or_less_from_blocking_before_fortify():
-    table = Table(Phase.ATTACK, {"battle": [BREAKER]}, {"battle": [SMALL_WALL, BIG_WALL, card("Thick Wall", power=2000, abilities=["defender"], fortify=2000)]})
+    table = Table(
+        Phase.ATTACK,
+        {"battle": [BREAKER]},
+        {"battle": [SMALL_WALL, BIG_WALL, card("Thick Wall", power=2000, abilities=["defender"], fortify=2000)]},
+    )
 
     table.attack_safeguards("Breaker", 1)
 
@@ -183,7 +194,9 @@ def test_guardbreaker_keeps_creatures_with_that_power_or_less_from_blocking_befo
 
 def test_hunter_attacks_ready_creatures_with_lower_power_only():
     weaker, equal = card("Weaker", power=4000), card("Equal", power=4500)
-    table = Table(Phase.ATTACK, {"battle": [HUNTER, GOLEM]}, {"battle": [weaker, equal, engaged(card("Giant", power=9000))]})
+    table = Table(
+        Phase.ATTACK, {"battle": [HUNTER, GOLEM]}, {"battle": [weaker, equal, engaged(card("Giant", power=9000))]}
+    )
 
     attacks = {attack.attacker: attack for attack in table.match.actions(ME).attacks}
 
@@ -254,7 +267,9 @@ def test_cheaper_spell_still_needs_mana_of_its_element():
 
 @pytest.mark.parametrize("cost", [-1, -3])
 def test_cost_auras_leave_creatures_alone(cost):
-    table = Table(mine={"battle": [card("Discounter", power=1000, auras=[{"cost": cost}])], "hand": [card("Ogre", cost=4)]})
+    table = Table(
+        mine={"battle": [card("Discounter", power=1000, auras=[{"cost": cost}])], "hand": [card("Ogre", cost=4)]}
+    )
 
     assert table.match.cost(table.find(ME, "Ogre", "hand")) == 4
 
@@ -298,7 +313,11 @@ def test_view_tells_the_cost_of_cards_in_the_own_hand_only():
 
 
 def test_attack_tells_the_outcome_of_battling_each_creature_before_effects():
-    table = Table(Phase.ATTACK, {"battle": [RAGER]}, {"battle": [engaged(GOLEM), engaged(card("Brute", power=3000)), engaged("Araneidae")]})
+    table = Table(
+        Phase.ATTACK,
+        {"battle": [RAGER]},
+        {"battle": [engaged(GOLEM), engaged(card("Brute", power=3000)), engaged("Araneidae")]},
+    )
 
     (attack,) = table.match.actions(ME).attacks
 
@@ -325,15 +344,28 @@ def reasons(table, player=ME):
 
 
 def test_view_tells_why_a_card_in_hand_cant_be_played():
-    table = Table(mine={"hand": [card("Ogre", cost=4), card("Wave", element="Water", cost=1), GOLEM], "mana": ["Zrul", "Zrul"]})
+    table = Table(
+        mine={"hand": [card("Ogre", cost=4), card("Wave", element="Water", cost=1), GOLEM], "mana": ["Zrul", "Zrul"]}
+    )
 
-    assert reasons(table) == {table.mine("Ogre", "hand"): "Needs 4 mana", table.mine("Wave", "hand"): "Needs Water mana"}
+    assert reasons(table) == {
+        table.mine("Ogre", "hand"): "Needs 4 mana",
+        table.mine("Wave", "hand"): "Needs Water mana",
+    }
 
 
 def test_view_tells_why_a_creature_cant_attack():
     table = Table(
         Phase.ATTACK,
-        {"battle": [engaged(GOLEM), sick(FIRE_IMP), "Hulor", card("Warden Imp", power=1000, abilities=["warden"]), RAGER]},
+        {
+            "battle": [
+                engaged(GOLEM),
+                sick(FIRE_IMP),
+                "Hulor",
+                card("Warden Imp", power=1000, abilities=["warden"]),
+                RAGER,
+            ]
+        },
         {"battle": []},
     )
 
@@ -396,17 +428,26 @@ def test_view_tells_why_a_target_cant_be_attacked():
 
     assert found == {
         table.mine("Hunter"): {brute: "Hunter only reaches ready creatures with lower power"},
-        table.mine("Rager"): {brute: "Only engaged creatures can be attacked", runt: "Only engaged creatures can be attacked"},
+        table.mine("Rager"): {
+            brute: "Only engaged creatures can be attacked",
+            runt: "Only engaged creatures can be attacked",
+        },
         table.mine("Warden Imp"): {
             brute: "Only engaged creatures can be attacked",
             runt: "Only engaged creatures can be attacked",
-        } | only_creatures,
+        }
+        | only_creatures,
     }
 
 
 def test_view_tells_the_defender_why_a_creature_cant_block():
-    walls = [card(name, power=power, abilities=["defender"]) for name, power in (("Able", 3500), ("Weak", 3000), ("Tired", 4000), ("Stunned", 4000))]
-    table = Table(Phase.ATTACK, {"battle": [BREAKER]}, {"battle": [walls[0], walls[1], engaged(walls[2]), walls[3], GOLEM]})
+    walls = [
+        card(name, power=power, abilities=["defender"])
+        for name, power in (("Able", 3500), ("Weak", 3000), ("Tired", 4000), ("Stunned", 4000))
+    ]
+    table = Table(
+        Phase.ATTACK, {"battle": [BREAKER]}, {"battle": [walls[0], walls[1], engaged(walls[2]), walls[3], GOLEM]}
+    )
     table.find(OPPONENT, "Stunned").modifiers = [Modifier(1, prevents_blocking=True)]
 
     table.attack_safeguards("Breaker", 1)
@@ -444,7 +485,11 @@ def test_attacked_defender_is_told_that_it_cant_block_for_itself():
         (["Cyclonius", "Jollish"], ["Flux", "June", "Zrul", "Ejzif"], [0, 2, 3]),
         (["Cyclonius", "Jollish"], ["June", "Volta", "Zrul", "Zrul"], [1, 2, 3]),
         # two need Water and one Fire, so Fire is given up
-        (["Cyclonius", "Jollish", "Jollish", card("Spit", element="Fire")], ["Flux", "Flux", "Zrul", "June"], [0, 1, 2]),
+        (
+            ["Cyclonius", "Jollish", "Jollish", card("Spit", element="Fire")],
+            ["Flux", "Flux", "Zrul", "June"],
+            [0, 1, 2],
+        ),
         # what couldn't be paid for afterwards keeps nothing
         (["Cyclonius", "Orkallion"], ["Flux", "June", "Zrul"], [0, 1, 2]),
         # engaged mana pays nothing
@@ -487,7 +532,8 @@ def test_no_other_payment_leaves_more_of_the_hand_playable():
             left = [instance for instance in ready if instance.uid not in paid]
             kinds = {instance.card.element for instance in left}
             return sum(
-                other is not paying and other.card.cost <= len(left) and other.card.element in kinds for other in in_hand
+                other is not paying and other.card.cost <= len(left) and other.card.element in kinds
+                for other in in_hand
             )
 
         payments = table.match.actions(ME).payments
@@ -544,7 +590,12 @@ def test_spell_is_without_targets_only_if_all_of_it_would_do_nothing(spell, thei
 DRAWS = {"trigger": "play", "action": "draw", "count": 1}
 MILLS = {"trigger": "play", "action": "move", "count": 2, "side": "own", "zone": "deck", "destination": "graveyard"}
 DISCARDS = {
-    "trigger": "play", "action": "move", "count": 1, "side": "opponent", "zone": "hand", "destination": "graveyard",
+    "trigger": "play",
+    "action": "move",
+    "count": 1,
+    "side": "opponent",
+    "zone": "hand",
+    "destination": "graveyard",
     "at_random": True,
 }
 FINDS_A_SPELL = {"trigger": "play", "action": "search", "count": 1, "side": "own", "zone": "deck", "card_type": "spell"}

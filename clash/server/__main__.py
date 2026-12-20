@@ -51,7 +51,9 @@ async def _keep_backed_up(database: Path, backups: Path) -> None:
 
 def main():
     parser = argparse.ArgumentParser(prog="python -m clash.server", description="Runs the game server.")
-    parser.add_argument("--host", default="127.0.0.1", help="address to listen on (default: %(default)s, this computer)")
+    parser.add_argument(
+        "--host", default="127.0.0.1", help="address to listen on (default: %(default)s, this computer)"
+    )
     parser.add_argument("--port", type=int, default=DEFAULT_PORT, help="default: %(default)s")
     parser.add_argument("--database", type=Path, default=DEFAULT_DATABASE, help="default: %(default)s")
     parser.add_argument(
@@ -68,8 +70,7 @@ def main():
         metavar=("FIRST", "SECOND"),
         choices=sorted(testing_decks),
         help="starts every match with these testing decks, the dearest cards as safeguards and then the cheapest "
-        "first, the owner of the room first: "
-        + ", ".join(sorted(testing_decks)),
+        "first, the owner of the room first: " + ", ".join(sorted(testing_decks)),
     )
     starts.add_argument(
         "--position",
@@ -79,11 +80,15 @@ def main():
         "anyone's record: for trying cards out, and only on this computer",
     )
     arguments = parser.parse_args()
-    scenario = tuple(in_order(testing_decks[name], cards) for name in arguments.scenario) if arguments.scenario else None
+    scenario = (
+        tuple(in_order(testing_decks[name], cards) for name in arguments.scenario) if arguments.scenario else None
+    )
     position = None
     if arguments.position:
         if arguments.host not in LOOPBACK:
-            parser.error("--position is only for this computer, so --host must be one of " + ", ".join(sorted(LOOPBACK)))
+            parser.error(
+                "--position is only for this computer, so --host must be one of " + ", ".join(sorted(LOOPBACK))
+            )
         try:
             position = load_position(arguments.position, cards)
         except InvalidPosition as error:

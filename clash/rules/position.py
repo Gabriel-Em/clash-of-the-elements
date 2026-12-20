@@ -16,14 +16,15 @@ Whatever isn't said is filled in: there are no cards in the hand, the mana, the 
 safeguards are as many as a match starts with, and the deck holds enough cards to draw from for a long time. Those two
 are filler cards, a plain creature each. Saying `"safeguards": []` or `"deck": []` leaves them empty.
 
-A creature of the battle zone can start with `"power_bonus": 1500` (or a negative number) and `"cannot_block": true`, as an effect gives them until the end of the turn.
+A creature of the battle zone can start with `"power_bonus": 1500` (or a negative number) and `"cannot_block": true`, as
+an effect gives them until the end of the turn.
 """
 
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from clash.cards import Card, CardType, Zone
 from clash.rules.events import STARTING_SAFEGUARDS, Phase
@@ -113,7 +114,11 @@ def parse_position(data: Any, cards: Mapping[int, Card]) -> Position:
     if not isinstance(description, str):
         raise InvalidPosition("description must be text")
     return Position(
-        tuple(_parse_side(side, f"{PLAYERS}[{number}]", by_name) for number, side in enumerate(sides)),
+        # their number has been checked
+        cast(
+            tuple[SidePosition, SidePosition],
+            tuple(_parse_side(side, f"{PLAYERS}[{number}]", by_name) for number, side in enumerate(sides)),
+        ),
         active_player,
         _number(data, "turn", 1, None, default=1),
         phase,
@@ -170,7 +175,9 @@ def _parse_placement(entry: Any, zone: Zone, where: str, by_name: Mapping[str, C
         if flag not in entry:
             continue
         if type(entry[flag]) is not (int if flag == "power_bonus" else bool):
-            raise InvalidPosition(f"{where}: {flag} must be {'a whole number' if flag == 'power_bonus' else 'true or false'}")
+            raise InvalidPosition(
+                f"{where}: {flag} must be {'a whole number' if flag == 'power_bonus' else 'true or false'}"
+            )
         if zone not in zones:
             raise InvalidPosition(f"{where}: {flag} is only for cards of the {' and '.join(zones)} zone")
         flags[flag] = entry[flag]

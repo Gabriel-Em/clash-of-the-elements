@@ -1,7 +1,7 @@
 """The guard that keeps test runs from filling the memory of the machine."""
 
 import memory_guard
-from memory_guard import GIB, MOST_FOR_A_RUN, RESERVE, NEEDED_TO_START, at_start, during
+from memory_guard import GIB, MOST_FOR_A_RUN, NEEDED_TO_START, RESERVE, at_start, during
 
 MEMINFO = """MemTotal:       20482820 kB
 MemFree:         9000000 kB

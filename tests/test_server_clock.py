@@ -26,7 +26,9 @@ def test_the_agreed_times():
     assert (limits.absent_turn, limits.absent_decision) == (10, 3)
 
 
-@pytest.mark.parametrize(("seconds", "left", "is_over"), [(0, 90, False), (89.99, 0.01, False), (90, 0, True), (500, 0, True)])
+@pytest.mark.parametrize(
+    ("seconds", "left", "is_over"), [(0, 90, False), (89.99, 0.01, False), (90, 0, True), (500, 0, True)]
+)
 def test_turn_lasts_90_seconds(seconds, left, is_over):
     clock = after(new_clock(), seconds)
 
@@ -192,7 +194,9 @@ def test_hearing_again_that_a_player_is_gone_changes_nothing():
     assert clock.time_left == pytest.approx(6)
 
 
-@pytest.mark.parametrize(("used", "before", "afterwards"), [(0, 90, 10), (10, 80, 10), (80, 10, 10), (84, 6, 6), (89.5, 0.5, 0.5)])
+@pytest.mark.parametrize(
+    ("used", "before", "afterwards"), [(0, 90, 10), (10, 80, 10), (80, 10, 10), (84, 6, 6), (89.5, 0.5, 0.5)]
+)
 def test_time_drops_to_10_seconds_only_when_the_pause_is_used_up(used, before, afterwards):
     clock = after(new_clock(), used)
 
@@ -269,7 +273,14 @@ def test_time_does_not_run_backwards():
 
 @pytest.mark.parametrize(
     "limits",
-    [{"turn": 0}, {"decision": -1}, {"pause": -1}, {"absent_turn": 0}, {"absent_decision": math.nan}, {"turn": math.inf}],
+    [
+        {"turn": 0},
+        {"decision": -1},
+        {"pause": -1},
+        {"absent_turn": 0},
+        {"absent_decision": math.nan},
+        {"turn": math.inf},
+    ],
 )
 def test_impossible_limits_are_refused(limits):
     with pytest.raises(ValueError):

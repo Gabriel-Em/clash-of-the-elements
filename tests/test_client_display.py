@@ -108,7 +108,17 @@ def test_background_fills_windows_of_every_shape(window, expected):
 
 @pytest.mark.parametrize(
     "window",
-    [(1920, 1080), (2560, 1440), (1280, 720), (1920, 1009), (1920, 1200), (2560, 1080), (3440, 1440), (1280, 1024), (960, 1400)],
+    [
+        (1920, 1080),
+        (2560, 1440),
+        (1280, 720),
+        (1920, 1009),
+        (1920, 1200),
+        (2560, 1080),
+        (3440, 1440),
+        (1280, 1024),
+        (960, 1400),
+    ],
 )
 def test_middle_of_the_board_in_the_background_stays_on_the_middle_of_the_board(window):
     # the middle of the board is at 472 of 1080
@@ -135,7 +145,9 @@ def test_match_draws_the_line_of_its_background_where_the_middle_of_the_board_is
     # a line at 472 of 1080, which is 629 of 1440
     picture.fill("red", (0, 621, 2560, 17))
     source = painter_module._source
-    monkeypatch.setattr(painter_module, "_source", lambda file: picture if file == f"backgrounds/{name}.jpg" else source(file))
+    monkeypatch.setattr(
+        painter_module, "_source", lambda file: picture if file == f"backgrounds/{name}.jpg" else source(file)
+    )
     display = Display("Test", CANVAS, size=size, hidden=True, vsync=False)
     try:
         app = App(display, FakeConnection, NoLogins(), HiddenNotices(None), Preferences(None))
@@ -233,7 +245,11 @@ def test_match_is_drawn_in_the_pixels_of_the_window(size, monkeypatch):
         app.screen._stage.advance(60)
         made = []
         texture = display.texture
-        monkeypatch.setattr(display, "texture", lambda surface, additive=False: made.append(surface.get_size()) or texture(surface, additive))
+        monkeypatch.setattr(
+            display,
+            "texture",
+            lambda surface, additive=False: made.append(surface.get_size()) or texture(surface, additive),
+        )
 
         app.draw()
 

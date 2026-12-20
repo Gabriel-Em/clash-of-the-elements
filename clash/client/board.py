@@ -106,14 +106,15 @@ class Board:
         hand_drop: int = 0,
         hand_lift: int = 0,
     ) -> None:
-        """Hidden cards are left out, because something else draws them. The cards of the own hand lie `hand_drop` lower, and
-        the backs of the opponent's `hand_lift` higher."""
+        """Hidden cards are left out, because something else draws them. The cards of the own hand lie `hand_drop`
+        lower, and the backs of the opponent's `hand_lift` higher."""
         # none of what is drawn apart from the cards can be chosen
         shade = DIMMED if controls.choice else "white"
         backs = layout.opponent_hand(self.view.opponent.hand_count)
-        moves = controls.moves
         for rect, angle in backs:
-            painter.card(None, layout.Face.COMPACT, (rect.centerx, rect.centery - hand_lift), rect.size, angle, color=shade)
+            painter.card(
+                None, layout.Face.COMPACT, (rect.centerx, rect.centery - hand_lift), rect.size, angle, color=shade
+            )
         _draw_zone_lights(painter, controls)
         for side, zones in ((self.view.opponent, OPPONENT_ZONES), (self.view.own, OWN_ZONES)):
             _draw_places(painter, zones)
@@ -124,7 +125,9 @@ class Board:
         rising = [placed for placed in shown if placed.view.uid == hovered and placed.zone is Zone.HAND]
         for draw in in_place.beneath:
             draw()
-        draw_cards(painter, [placed for placed in shown if placed not in rising], controls, hovered, in_place, hand_drop)
+        draw_cards(
+            painter, [placed for placed in shown if placed not in rising], controls, hovered, in_place, hand_drop
+        )
         for side, zones in ((self.view.opponent, OPPONENT_ZONES), (self.view.own, OWN_ZONES)):
             if side.graveyard:
                 _draw_count(painter, zones[Zone.GRAVEYARD], len(side.graveyard), shade)
@@ -354,9 +357,14 @@ def _draw_badge(
 
 def _draw_marks(painter: Painter, placed: PlacedCard, printed: Card, shade: str, state: CardState | None) -> None:
     card, rect = placed.view, placed.rect
-    # the abilities that it has now: green for a granted one, and a Defender that can't block shows as the shield crossed
+    # the abilities that it has now: green for a granted one, and a Defender that can't block shows as the shield
+    # crossed
     marks = []
-    for shown in keywords_now(printed, state.abilities, state.cannot_block) if state else [Shown(k) for k in keywords_of(printed)]:
+    for shown in (
+        keywords_now(printed, state.abilities, state.cannot_block)
+        if state
+        else [Shown(k) for k in keywords_of(printed)]
+    ):
         if shown.cancelled and shown.keyword.name == "Defender":
             marks.append(("icon_cannot_block", style.DANGER))
         elif not shown.cancelled:

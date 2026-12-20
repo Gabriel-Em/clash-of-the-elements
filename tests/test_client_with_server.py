@@ -11,8 +11,8 @@ import pygame
 import pytest
 from table import CARDS
 from websockets.asyncio.server import serve
-from websockets.sync.client import connect
 from websockets.exceptions import InvalidStatus
+from websockets.sync.client import connect
 from window import Window
 
 from clash.cards import Zone
@@ -35,7 +35,6 @@ from clash.server.app import load_server_certificate, run_server
 from clash.server.create_test_accounts import create_test_accounts
 from clash.server.database import open_database
 from clash.server.rate_limit import RateLimits
-
 
 CERTIFICATES = Path(__file__).parent / "certificates"
 

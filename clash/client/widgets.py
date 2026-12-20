@@ -10,16 +10,15 @@ from pygame_gui.core import ObjectID, UIContainer
 from pygame_gui.elements import UIButton, UICheckBox, UILabel, UIPanel, UITextBox, UITextEntryLine, UIWindow
 
 from clash.cards import Card
+from clash.client import match_texts as texts
 from clash.client import typesetting
 from clash.client.card_faces import ASPECT
 from clash.client.drawing import card_image, draw_panel
-from clash.client import match_texts as texts
 from clash.client.look import GOLD, GREEN, RED
 from clash.client.preferences import SafeguardAsking
 from clash.client.style import Typeface
 from clash.client.style import font as typeface_font
 from clash.protocol.messages import MAX_CHAT_LENGTH, ChatLine
-
 
 
 def style(name: str | None) -> ObjectID | None:
@@ -213,7 +212,9 @@ def _rules_html(text: str) -> str:
     """As printed on the card: keywords in bold, and their explanations left to the tooltips."""
     spans = typesetting.without_reminders(typesetting.parse(text))
     bold = typesetting.Style.KEYWORD
-    return "".join(f"<b>{html.escape(span.text)}</b>" if span.style is bold else html.escape(span.text) for span in spans)
+    return "".join(
+        f"<b>{html.escape(span.text)}</b>" if span.style is bold else html.escape(span.text) for span in spans
+    )
 
 
 class CardPreview:
@@ -280,7 +281,9 @@ class SettingsPanel(UIWindow):
         width = self.WIDTH - 60
         self._closed = closed
         # their texts are drawn by the game; the widgets are the places to click
-        self.auto_advance = add_button(ui, (28, 70, width, 92), texts.AUTO_ADVANCE_TITLE, change_auto_advance, None, self)
+        self.auto_advance = add_button(
+            ui, (28, 70, width, 92), texts.AUTO_ADVANCE_TITLE, change_auto_advance, None, self
+        )
         self.asking: dict[SafeguardAsking, UIButton] = {}
         for index, asking in enumerate(SafeguardAsking):
             title = texts.SAFEGUARD_ASKING[asking][0]
@@ -329,7 +332,11 @@ class Dialog(UIWindow):
 
         add_label(ui, (28, 20, self.WIDTH - 60, 36), title, "heading", self)
         body = UITextBox(
-            "", pygame.Rect(28, 64, self.WIDTH - 60, height - 140 - field_height), ui, container=self, object_id=style("plain_text")
+            "",
+            pygame.Rect(28, 64, self.WIDTH - 60, height - 140 - field_height),
+            ui,
+            container=self,
+            object_id=style("plain_text"),
         )
         body.append_html_text(html.escape(text))
 

@@ -278,7 +278,7 @@ def main() -> None:
         preferences = Preferences(None)
         # each board stays in its phase
         preferences.set_auto_advance(False)
-        app = App(display, lambda: offline, offline, HiddenNotices(None), preferences)
+        app = App(display, lambda: offline, offline, HiddenNotices(None), preferences)  # noqa: B023 (called at once)
         app.profile = m.Profile("player_one", "PlayerOne", "", 0, 0)
         pages = board_pages(app) + card_pages(app.painter)
         if arguments.save:

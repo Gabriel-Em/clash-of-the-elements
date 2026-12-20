@@ -11,7 +11,6 @@ from clash.client.preferences import SafeguardAsking
 from clash.protocol import messages as m
 from clash.rules import Phase, view_for
 
-
 # where the mouse is: on the card, and far enough from it that letting go is meant
 HOME, AWAY = (500, 900), (500, 600)
 
@@ -635,7 +634,8 @@ def test_forecast_while_aiming_at_a_creature():
 
 
 def test_attack_from_the_summon_phase_asks_first_when_cards_could_still_be_played():
-    table = Table(Phase.SUMMON, {"battle": ["Zrul"], "hand": ["Hulor"], "mana": ["Zrul"] * 2}, {"battle": [engaged("Volta")]})
+    mine = {"battle": ["Zrul"], "hand": ["Hulor"], "mana": ["Zrul"] * 2}
+    table = Table(Phase.SUMMON, mine, {"battle": [engaged("Volta")]})
     player = Player(table)
     zrul, volta = table.mine("Zrul", "battle"), table.theirs("Volta")
 
@@ -701,9 +701,7 @@ def test_choosing_a_card_for_an_effect_can_not_be_avoided():
     table = player.table
     table.play("Baraq")
     player.look()
-    assert player.controls.prompt == (
-        "Baraq: Choose a creature of your opponent with power 3000 or less to destroy."
-    )
+    assert player.controls.prompt == ("Baraq: Choose a creature of your opponent with power 3000 or less to destroy.")
     # one click chooses a single card, and nothing declines
     assert player.buttons() == {}
     player.click(table.theirs("Flux"), table.mine("Baraq"))
@@ -1098,26 +1096,95 @@ E = Trigger.PLAY
 @pytest.mark.parametrize(
     ("effect", "count", "text"),
     [
-        (Effect(E, Action.ENGAGE, count=1, side=Side.OPPONENT, zone=Zone.BATTLE, card_type=CardType.CREATURE), 1,
-         "Choose a creature of your opponent to engage."),
-        (Effect(E, Action.READY, count=1, side=Side.OWN, zone=Zone.BATTLE, card_type=CardType.CREATURE, lower_power=True), 1,
-         "Choose a creature of yours with less power to ready."),
-        (Effect(E, Action.DESTROY, count=1, side=Side.OPPONENT, zone=Zone.BATTLE, card_type=CardType.CREATURE, state=State.ENGAGED, max_power=3000), 1,
-         "Choose an engaged creature of your opponent with power 3000 or less to destroy."),
-        (Effect(E, Action.MODIFY_POWER, count=1, side=Side.OWN, zone=Zone.BATTLE, card_type=CardType.CREATURE, amount=1500), 1,
-         "Choose a creature of yours to give +1500 power until the end of the turn."),
-        (Effect(E, Action.PREVENT_BLOCKING, count=1, side=Side.OPPONENT, zone=Zone.BATTLE, card_type=CardType.CREATURE), 1,
-         "Choose a creature of your opponent to keep from blocking until the end of the turn."),
+        (
+            Effect(E, Action.ENGAGE, count=1, side=Side.OPPONENT, zone=Zone.BATTLE, card_type=CardType.CREATURE),
+            1,
+            "Choose a creature of your opponent to engage.",
+        ),
+        (
+            Effect(
+                E, Action.READY, count=1, side=Side.OWN, zone=Zone.BATTLE, card_type=CardType.CREATURE, lower_power=True
+            ),
+            1,
+            "Choose a creature of yours with less power to ready.",
+        ),
+        (
+            Effect(
+                E,
+                Action.DESTROY,
+                count=1,
+                side=Side.OPPONENT,
+                zone=Zone.BATTLE,
+                card_type=CardType.CREATURE,
+                state=State.ENGAGED,
+                max_power=3000,
+            ),
+            1,
+            "Choose an engaged creature of your opponent with power 3000 or less to destroy.",
+        ),
+        (
+            Effect(
+                E,
+                Action.MODIFY_POWER,
+                count=1,
+                side=Side.OWN,
+                zone=Zone.BATTLE,
+                card_type=CardType.CREATURE,
+                amount=1500,
+            ),
+            1,
+            "Choose a creature of yours to give +1500 power until the end of the turn.",
+        ),
+        (
+            Effect(
+                E, Action.PREVENT_BLOCKING, count=1, side=Side.OPPONENT, zone=Zone.BATTLE, card_type=CardType.CREATURE
+            ),
+            1,
+            "Choose a creature of your opponent to keep from blocking until the end of the turn.",
+        ),
         (Effect(E, Action.LOOK, count=2, side=Side.BOTH, zone=Zone.SAFEGUARDS), 2, "Choose 2 safeguards to look at."),
-        (Effect(E, Action.LOOK, count=1, side=Side.OPPONENT, zone=Zone.SAFEGUARDS), 1, "Choose a safeguard of your opponent to look at."),
-        (Effect(E, Action.SEARCH, count=1, side=Side.OWN, zone=Zone.DECK, card_type=CardType.SPELL), 1,
-         "Choose a spell in your deck to put into your hand."),
-        (Effect(E, Action.MOVE, count=1, side=Side.OPPONENT, zone=Zone.SAFEGUARDS, destination=Zone.GRAVEYARD), 1,
-         "Choose a safeguard of your opponent to put into their graveyard."),
-        (Effect(E, Action.MOVE, count=1, side=Side.OWN, zone=Zone.GRAVEYARD, destination=Zone.BATTLE, card_type=CardType.CREATURE, max_cost=3), 1,
-         "Choose a creature in your graveyard with cost 3 or less to move to your battle zone."),
-        (Effect(E, Action.MOVE, count=2, side=Side.OWN, zone=Zone.GRAVEYARD, destination=Zone.HAND, card_type=CardType.CREATURE), 2,
-         "Choose 2 creatures in your graveyard to return to your hand."),
+        (
+            Effect(E, Action.LOOK, count=1, side=Side.OPPONENT, zone=Zone.SAFEGUARDS),
+            1,
+            "Choose a safeguard of your opponent to look at.",
+        ),
+        (
+            Effect(E, Action.SEARCH, count=1, side=Side.OWN, zone=Zone.DECK, card_type=CardType.SPELL),
+            1,
+            "Choose a spell in your deck to put into your hand.",
+        ),
+        (
+            Effect(E, Action.MOVE, count=1, side=Side.OPPONENT, zone=Zone.SAFEGUARDS, destination=Zone.GRAVEYARD),
+            1,
+            "Choose a safeguard of your opponent to put into their graveyard.",
+        ),
+        (
+            Effect(
+                E,
+                Action.MOVE,
+                count=1,
+                side=Side.OWN,
+                zone=Zone.GRAVEYARD,
+                destination=Zone.BATTLE,
+                card_type=CardType.CREATURE,
+                max_cost=3,
+            ),
+            1,
+            "Choose a creature in your graveyard with cost 3 or less to move to your battle zone.",
+        ),
+        (
+            Effect(
+                E,
+                Action.MOVE,
+                count=2,
+                side=Side.OWN,
+                zone=Zone.GRAVEYARD,
+                destination=Zone.HAND,
+                card_type=CardType.CREATURE,
+            ),
+            2,
+            "Choose 2 creatures in your graveyard to return to your hand.",
+        ),
     ],
 )
 def test_every_kind_of_choice_is_described(effect, count, text):

@@ -4,8 +4,8 @@ import pytest
 from table import ANY_DECK, CARDS, ME, Table
 from window import Window
 
-from clash.client.connection import Disconnected
 from clash.client import countdown
+from clash.client.connection import Disconnected
 from clash.client.countdown import Countdown
 from clash.client.cursors import Cursor
 from clash.client.screens.lobby import LobbyScreen
@@ -19,7 +19,11 @@ from clash.protocol import messages as m
 from clash.rules import EndReason, view_for
 
 PROFILE = m.Profile("alice", "Alice", "alice@example.com", 3, 1)
-DECKS = (m.DeckInfo(5, "Same name", ANY_DECK), m.DeckInfo(6, "Unfinished", {1: 4}), m.DeckInfo(7, "Same name", ANY_DECK))
+DECKS = (
+    m.DeckInfo(5, "Same name", ANY_DECK),
+    m.DeckInfo(6, "Unfinished", {1: 4}),
+    m.DeckInfo(7, "Same name", ANY_DECK),
+)
 
 
 @pytest.fixture
@@ -570,8 +574,6 @@ def test_a_clock_of_more_than_a_day_is_not_shown(match):
     match.receive(m.ClockChanged(ME, 10_000_000_000, 0, True))
 
     assert match.app.screen.clock_text == ""
-
-
 
     assert str(Countdown(180)) == "3:00"
     assert str(Countdown(61)) == "1:01"
