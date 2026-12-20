@@ -8,14 +8,23 @@ from clash.rules import (
     AttackDeclared,
     BattleFought,
     Blocked,
+    BlockingPrevented,
     CardMoved,
     CardsEngaged,
     CardsReadied,
+    DecisionNeeded,
     EffectTargeted,
     EngagedByEffect,
     Event,
+    GameOver,
+    LookedAt,
     ManaOnDestroyGranted,
+    PhaseChanged,
+    PowerChanged,
     ReadiedByEffect,
+    Revealed,
+    Shuffled,
+    TurnEffectsEnded,
     TurnStarted,
 )
 from clash.rules.match import STARTING_HAND, STARTING_SAFEGUARDS
@@ -59,14 +68,26 @@ def _seconds(event: Event) -> float:
             return ROTATE_TIME if uids else 0.0
         case AttackDeclared() | Blocked():
             return ATTACK_TIME
-        case EffectTargeted(zone=zone) if zone is not Zone.DECK:
+        case EffectTargeted(zone=zone):
             # of a deck, nobody can follow any card
-            return ATTACK_TIME
+            return 0.0 if zone is Zone.DECK else ATTACK_TIME
         case BattleFought():
             return BATTLE_TIME
         case ManaOnDestroyGranted():
             return SHINE_TIME
         case TurnStarted():
             return BANNER_TIME
-        case _:
+        case (
+            PhaseChanged()
+            | PowerChanged()
+            | BlockingPrevented()
+            | TurnEffectsEnded()
+            | Revealed()
+            | Shuffled()
+            | LookedAt()
+            | DecisionNeeded()
+            | GameOver()
+        ):
             return 0.0
+        case _:
+            raise TypeError(f"no time is known for {event!r}")

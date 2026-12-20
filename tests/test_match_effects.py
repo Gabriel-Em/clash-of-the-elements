@@ -3,8 +3,9 @@ from dataclasses import replace
 import pytest
 from table import BY_NAME, ME, OPPONENT, Table, card, engaged
 
-from clash.cards import Action, Effect, Side, Trigger, Zone
+from clash.cards import Action, Condition, Effect, Side, Trigger, Zone
 from clash.client.match_events import apply_event, describe_event
+from clash.rules import effects
 from clash.rules import CardMoved, DecisionKind, EffectTargeted, GameOver, IllegalMove, Phase, view_for
 
 
@@ -956,3 +957,57 @@ def test_summon_trigger_of_a_circuit_creature_checks_circuit_when_it_is_summoned
     table.play("Lens")
 
     assert len(table.names(ME, "hand")) == drawn
+
+
+# every kind of effect is handled
+
+ENEMY_CREATURE = {"side": Side.OPPONENT, "zone": Zone.BATTLE, "count": 1}
+ONE_OF_EACH_ACTION = {
+    Action.DESTROY: ENEMY_CREATURE,
+    Action.MOVE: ENEMY_CREATURE | {"destination": Zone.HAND},
+    Action.DRAW: {"count": 1},
+    Action.GRANT_MANA_ON_DESTROY: ENEMY_CREATURE,
+    Action.MODIFY_POWER: ENEMY_CREATURE | {"amount": 500},
+    Action.PREVENT_BLOCKING: ENEMY_CREATURE,
+    Action.ENGAGE: ENEMY_CREATURE,
+    Action.READY: ENEMY_CREATURE,
+    Action.SEARCH: {"side": Side.OWN, "zone": Zone.DECK, "count": 1},
+    Action.LOOK: {"side": Side.OPPONENT, "zone": Zone.SAFEGUARDS, "count": 1},
+}
+
+
+def resolved(effect):
+    """Resolves the effect on a table with a creature to act on, choosing as little as it can."""
+    table = Table(mine={"battle": ["Zrul"]}, theirs={"battle": ["Flux", engaged("Volta")]})
+    flow = effects.resolve(table.match, effect, table.find(ME, "Zrul", "battle"))
+    decision = next(flow, None)
+    while decision:
+        chosen = [i for zones in table.match.zones for zone in zones.values() for i in zone if i.uid in decision.options]
+        try:
+            decision = flow.send(chosen[: decision.minimum])
+        except StopIteration:
+            decision = None
+    return table
+
+
+def test_every_action_can_be_resolved():
+    assert set(ONE_OF_EACH_ACTION) == set(Action)
+    for action, rest in ONE_OF_EACH_ACTION.items():
+        resolved(Effect(Trigger.PLAY, action, **rest))
+
+
+def test_every_condition_is_checked():
+    for condition in Condition:
+        minimum = {"minimum_mana": 99} if condition is Condition.MANA else {}
+        table = resolved(Effect(Trigger.PLAY, Action.DESTROY, condition=condition, **ENEMY_CREATURE, **minimum))
+        # none of the conditions holds on that table but the one about an engaged enemy
+        destroyed = bool(table.match.zones[OPPONENT][Zone.GRAVEYARD])
+        assert destroyed == (condition is Condition.ENEMY_ENGAGED), condition
+
+
+@pytest.mark.parametrize("unknown", ["action", "condition"])
+def test_effect_that_the_engine_does_not_know_fails(unknown):
+    known = {"action": Action.DESTROY, "condition": None} | {unknown: "unheard_of"}
+
+    with pytest.raises(TypeError, match="unheard_of"):
+        resolved(Effect(Trigger.PLAY, **known, **ENEMY_CREATURE))

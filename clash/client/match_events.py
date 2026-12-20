@@ -8,15 +8,18 @@ from clash.client.match_texts import list_safeguards
 from clash.rules import (
     AttackDeclared,
     AttackTarget,
+    BattleFought,
     Blocked,
     BlockingPrevented,
     CardMoved,
     CardsEngaged,
     CardsReadied,
     CardView,
+    DecisionNeeded,
     EffectTargeted,
     EngagedByEffect,
     Event,
+    GameOver,
     LookedAt,
     ManaOnDestroyGranted,
     MatchView,
@@ -26,6 +29,7 @@ from clash.rules import (
     Revealed,
     Shuffled,
     SideView,
+    TurnEffectsEnded,
     TurnStarted,
 )
 from clash.rules.events import PUBLIC_ZONES
@@ -55,11 +59,27 @@ def apply_event(view: MatchView, event: Event) -> MatchView:
             return _change_cards(view, uids, engaged=False)
         case EngagedByEffect(uids=uids):
             return _change_cards(view, uids, engaged=True)
-        case LookedAt(uids=uids, cards=cards) if cards:
+        case LookedAt(uids=uids, cards=cards):
+            # without the cards, which only the one who looked gets, nothing is learned
             known = dict(zip(uids, cards))
-            return replace(view, own=_reveal(view.own, known), opponent=_reveal(view.opponent, known))
-        case _:
+            return replace(view, own=_reveal(view.own, known), opponent=_reveal(view.opponent, known)) if cards else view
+        case (
+            PowerChanged()
+            | BlockingPrevented()
+            | TurnEffectsEnded()
+            | Revealed()
+            | Shuffled()
+            | AttackDeclared()
+            | Blocked()
+            | BattleFought()
+            | EffectTargeted()
+            | DecisionNeeded()
+            | GameOver()
+        ):
+            # nothing that the next view doesn't bring
             return view
+        case _:
+            raise TypeError(f"no change is known for {event!r}")
 
 
 def _move_card(side: SideView, event: CardMoved, is_own: bool) -> SideView:
@@ -156,8 +176,23 @@ def describe_event(event: Event, view: MatchView, cards: Mapping[int, Card]) -> 
         case BlockingPrevented(uids=uids):
             subject = name(uids[0]) if len(uids) == 1 else f"{len(uids)} creatures"
             return f"{subject} can't block until the end of the turn."
-        case _:
+        case (
+            PhaseChanged()
+            | CardsEngaged()
+            | CardsReadied()
+            | EngagedByEffect()
+            | ReadiedByEffect()
+            | EffectTargeted()
+            | BattleFought()
+            | ManaOnDestroyGranted()
+            | TurnEffectsEnded()
+            | DecisionNeeded()
+            | GameOver()
+        ):
+            # these are only shown
             return None
+        case _:
+            raise TypeError(f"no words are known for {event!r}")
 
 
 def _list_targets(targets: list[CardView], cards: Mapping[int, Card]) -> str:

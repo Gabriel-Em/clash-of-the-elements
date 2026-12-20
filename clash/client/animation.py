@@ -37,16 +37,25 @@ from clash.rules import (
     AttackTarget,
     BattleFought,
     Blocked,
+    BlockingPrevented,
     CardMoved,
     CardsEngaged,
     CardsReadied,
+    DecisionNeeded,
     EffectTargeted,
     EngagedByEffect,
     Event,
+    GameOver,
+    LookedAt,
     ManaOnDestroyGranted,
     MatchView,
     Phase,
+    PhaseChanged,
+    PowerChanged,
     ReadiedByEffect,
+    Revealed,
+    Shuffled,
+    TurnEffectsEnded,
     TurnStarted,
 )
 
@@ -433,8 +442,20 @@ def _step_for(group: Sequence[Event], before: MatchView, after: MatchView, text:
             return Banner(
                 after, "Your turn" if own_turn else "Opponent's turn", style.GOLD if own_turn else style.TEXT
             )
-        case _:
+        case (
+            PhaseChanged()
+            | PowerChanged()
+            | BlockingPrevented()
+            | TurnEffectsEnded()
+            | Revealed()
+            | Shuffled()
+            | LookedAt()
+            | DecisionNeeded()
+            | GameOver()
+        ):
             return Step(after)
+        case _:
+            raise TypeError(f"nothing shows {group[0]!r}")
 
 
 def is_untouched(view: MatchView) -> bool:

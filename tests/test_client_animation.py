@@ -1,6 +1,7 @@
 import math
 import random
 from dataclasses import replace
+from typing import get_args
 
 import pytest
 from table import ANY_DECK, BY_NAME, CARDS, ME, OPPONENT, PLENTY_OF_MANA, Table, engaged
@@ -20,6 +21,7 @@ from clash.client.preferences import SafeguardAsking
 from clash.client.screens.result import ResultScreen
 from clash.protocol import messages as m
 from clash.protocol import pacing
+from clash.rules import events as rule_events
 from clash.client.style import Typeface
 from clash.rules import CardMoved, EndReason, Match, Phase, view_for
 
@@ -744,3 +746,80 @@ def test_who_goes_first_is_shown_for_longer_than_whose_turn_it_is():
     assert isinstance(first, Banner)
     assert first.duration >= 2.0
     assert first.duration > pacing.BANNER_TIME
+
+
+# every kind of event is handled wherever events are
+
+
+def event_samples(table):
+    """One event of every kind, about the cards of the table."""
+    zrul, volta, flux = table.mine("Zrul", "battle"), table.theirs("Volta"), table.mine("Flux", "hand")
+    decision = rule_events.Decision(ME, rule_events.DecisionKind.CHOOSE_CARDS, (volta,), 1, 1, zrul)
+    samples = (
+        rule_events.TurnStarted(OPPONENT, 2),
+        rule_events.PhaseChanged(Phase.ATTACK),
+        CardMoved(flux, flux, ME, Zone.HAND, Zone.BATTLE, BY_NAME["Flux"].id),
+        rule_events.CardsEngaged((zrul,)),
+        rule_events.CardsReadied((zrul,)),
+        rule_events.EngagedByEffect((volta,)),
+        rule_events.ReadiedByEffect((volta,)),
+        rule_events.PowerChanged((zrul,), 500),
+        rule_events.BlockingPrevented((volta,)),
+        rule_events.TurnEffectsEnded((zrul,)),
+        rule_events.Revealed(ME, BY_NAME["Flux"].id),
+        rule_events.Shuffled(ME),
+        rule_events.LookedAt(ME, tuple(table.safeguards(1)), (BY_NAME["Hulor"].id,)),
+        rule_events.AttackDeclared(zrul, rule_events.AttackTarget.CREATURE, (volta,)),
+        rule_events.EffectTargeted(zrul, Zone.BATTLE, (volta,), (OPPONENT,)),
+        rule_events.Blocked(zrul, volta),
+        rule_events.BattleFought(zrul, volta, 3000, 1000),
+        rule_events.ManaOnDestroyGranted((zrul,)),
+        rule_events.DecisionNeeded(decision),
+        rule_events.GameOver(rule_events.Result(ME, EndReason.ATTACK)),
+    )
+    return {type(sample): sample for sample in samples}
+
+
+def sample_table():
+    return Table(Phase.ATTACK, {"battle": ["Zrul"], "hand": ["Flux"]}, {"battle": ["Volta"]})
+
+
+def handle(event, table):
+    """By everything that does something that depends on the kind of event."""
+    view = view_for(table.match, ME)
+    pacing.animation_seconds((event,))
+    apply_event(view, event)
+    describe_event(event, view, CARDS)
+    steps_for(view, (event,), CARDS)
+
+
+def test_every_kind_of_event_is_sent_to_the_clients_and_handled():
+    kinds = {
+        kind
+        for kind in vars(rule_events).values()
+        if isinstance(kind, type) and issubclass(kind, rule_events.Event) and kind is not rule_events.Event
+    }
+    table = sample_table()
+    samples = event_samples(table)
+
+    assert set(get_args(m.MatchEvent)) == kinds
+    assert set(samples) == kinds
+    for event in samples.values():
+        handle(event, table)
+
+
+@pytest.mark.parametrize("handler", ["pacing", "applying", "describing", "animating"])
+def test_event_that_nothing_is_said_about_is_not_passed_over(handler):
+    class Unheard(rule_events.Event):
+        pass
+
+    view = view_for(sample_table().match, ME)
+    handlers = {
+        "pacing": lambda event: pacing.animation_seconds((event,)),
+        "applying": lambda event: apply_event(view, event),
+        "describing": lambda event: describe_event(event, view, CARDS),
+        "animating": lambda event: steps_for(view, (event,), CARDS),
+    }
+
+    with pytest.raises(TypeError, match="Unheard"):
+        handlers[handler](Unheard())

@@ -98,18 +98,23 @@ def resolve(match: Match, effect: Effect, source: CardInstance) -> Flow:
         case Action.LOOK:
             match._known[source.owner].update(uids_of(targets))
             match._events.append(LookedAt(source.owner, uids_of(targets), tuple(target.card.id for target in targets)))
+        case _:
+            raise TypeError(f"nothing carries out {effect.action!r}")
 
 
 def _holds(match: Match, effect: Effect, source: CardInstance) -> bool:
     player = source.owner
     match effect.condition:
+        case None:
+            return True
         case Condition.MANA:
             return len(match.zones[player][Zone.MANA]) >= effect.minimum_mana
         case Condition.SPELL_PLAYED:
             return player in match._spells_played
         case Condition.ENEMY_ENGAGED:
             return any(card.engaged for card in match.zones[1 - player][Zone.BATTLE] if card.is_creature)
-    return True
+        case _:
+            raise TypeError(f"nothing checks {effect.condition!r}")
 
 
 def _valid_targets(match: Match, effect: Effect, source: CardInstance) -> list[CardInstance]:
