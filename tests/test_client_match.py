@@ -795,6 +795,19 @@ def test_refused_move_can_be_tried_again():
     assert window.sent == [m.EndTurn(), m.EndTurn()]
 
 
+def test_refused_chat_message_leaves_the_move_that_is_on_its_way():
+    window = MatchWindow(Table(Phase.ATTACK))
+    window.click("End turn")
+
+    window.receive(m.Rejected("SendChat", "Wait a moment."))
+
+    assert window.shows("Wait a moment.")
+    window.press(pygame.K_RETURN)
+    # the server hasn't answered the move yet, so it can't be made again
+    assert not window.shows("End turn")
+    assert window.sent == [m.EndTurn()]
+
+
 def test_cards_of_the_opponent_can_not_be_selected():
     table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"battle": ["Flux"]})
     window = MatchWindow(table)

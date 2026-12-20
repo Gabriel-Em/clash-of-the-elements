@@ -34,6 +34,7 @@ from clash.server import accounts, deck_storage
 from clash.server.app import load_server_certificate, run_server
 from clash.server.create_test_accounts import create_test_accounts
 from clash.server.database import open_database
+from clash.server.rate_limit import RateLimits
 
 
 CERTIFICATES = Path(__file__).parent / "certificates"
@@ -53,7 +54,9 @@ class ServerThread:
 
     async def _run(self, port):
         self._loop, self._stop = asyncio.get_running_loop(), asyncio.Event()
-        async with run_server("127.0.0.1", port, self._database, random.Random(self._seed), tls=self._tls) as server:
+        async with run_server(
+            "127.0.0.1", port, self._database, random.Random(self._seed), tls=self._tls, rates=RateLimits.unlimited()
+        ) as server:
             self.port = server.sockets[0].getsockname()[1]
             self._started.set()
             await self._stop.wait()

@@ -20,6 +20,7 @@ from clash.rules.position import Position
 from clash.server.clock import TimeLimits
 from clash.server.database import open_database
 from clash.server.game_server import GameServer, Session
+from clash.server.rate_limit import RateLimits
 
 # in seconds; a connection that stops answering is noticed after at most the sum of these
 PING_INTERVAL = 10
@@ -51,6 +52,7 @@ async def run_server(
     tls: ssl.SSLContext | None = None,
     scenario: tuple[Sequence[int], Sequence[int]] | None = None,
     position: Position | None = None,
+    rates: RateLimits = RateLimits(),
 ) -> AsyncIterator[Server]:
     """Accepts connections for as long as the context is active. They are only encrypted with `tls`. A scenario and a
     position are described with GameServer; a position is only played on this computer."""
@@ -59,7 +61,7 @@ async def run_server(
     cards = load_cards()
     with contextlib.closing(open_database(database, cards)) as db:
         loop = asyncio.get_running_loop()
-        game = GameServer(db, cards, rng or secrets.SystemRandom(), loop, limits, scenario, position)
+        game = GameServer(db, cards, rng or secrets.SystemRandom(), loop, limits, scenario, position, rates)
 
         async with serve(
             lambda connection: _serve_client(game, connection),
@@ -120,7 +122,7 @@ async def _handle_text(game: GameServer, session: Session, text: str | bytes) ->
             raise ProtocolError("expected a text message")
         request = decode_request(text)
     except ProtocolError as error:
-        session.send(messages.Rejected("", f"The server did not understand the request: {error}."))
+        game.reject_unreadable(session, str(error))
         return
     await game.handle(session, request)
 

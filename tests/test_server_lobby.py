@@ -1,13 +1,15 @@
 import contextlib
 
 import pytest
-from server_client import run_async, server_with_users
+from server_client import run_async, server_with_users, start_match
 from table import ANY_DECK, CARDS
+from websockets.exceptions import ConnectionClosed
 
 from clash.protocol import messages as m
 from clash.server import create_test_accounts as test_accounts
 from clash.server import deck_storage
 from clash.server.database import open_database
+from clash.server.rate_limit import RateLimits
 
 
 def rooms(lobby):
@@ -181,6 +183,65 @@ async def test_empty_and_too_long_chat_messages_are_refused(tmp_path):
         for text in ("", " \n ", "x" * 151):
             await alice.refused(m.SendChat(text))
         await alice.ask(m.SendChat("x" * 150), m.LobbyChat)
+
+
+@run_async
+async def test_chat_messages_with_characters_that_cannot_be_shown_are_refused(tmp_path):
+    async with server_with_users(tmp_path, "alice", "bobby") as server:
+        async with server.client("alice") as alice, server.client("bobby") as bobby:
+            for text in ("\x00", "a\x00b", "bell\x07", "delete\x7f", "zero\u200bwidth", "right\u202eto left"):
+                assert "can't be shown" in await alice.refused(m.SendChat(text))
+
+            await alice.send(m.SendChat("\u00fc \u00e9 \u65e5\u672c!"))
+
+            received = await bobby.expect(m.LobbyChat)
+            assert received.line.text == "\u00fc \u00e9 \u65e5\u672c!"
+            assert not any(isinstance(update, m.LobbyChat) for update in bobby.passed_over)
+
+
+@run_async
+async def test_refused_chat_message_is_not_kept_for_rejoining(tmp_path):
+    async with server_with_users(tmp_path, "alice", "bobby") as server:
+        async with server.client("alice") as alice:
+            async with server.client("bobby") as bobby:
+                await start_match(alice, bobby)
+                await alice.refused(m.SendChat("\x00"))
+                await alice.ask(m.SendChat("hello"), m.RoomChat)
+            async with server.client("bobby") as returned:
+                state = await returned.ask(m.Rejoin(), m.MatchState)
+
+    assert state.chat == (m.ChatLine("alice", "hello"),)
+
+
+@pytest.mark.parametrize("flooded", ["chat", "ready", "deck", "join", "rooms"])
+@run_async
+async def test_flooding_client_is_cut_off_and_nobody_else(tmp_path, flooded):
+    async with server_with_users(tmp_path, "alice", "bobby", rates=RateLimits()) as server:
+        async with server.client("alice") as attacker, server.client("bobby") as victim:
+            deck = attacker.login_reply.decks[0].id
+            room = None
+            if flooded in ("ready", "deck", "join"):
+                room = (await victim.ask(m.CreateRoom(), m.RoomState)).id
+            if flooded in ("ready", "deck"):
+                await attacker.ask(m.JoinRoom(room), m.RoomState)
+                await attacker.ask(m.ChooseDeck(deck), m.RoomState)
+            requests = {
+                "chat": (m.SendChat("x"), m.SendChat("y")),
+                "ready": (m.SetReady(True), m.SetReady(False)),
+                "deck": (m.ChooseDeck(deck), m.ChooseDeck(deck)),
+                "join": (m.JoinRoom(room), m.LeaveRoom()),
+                "rooms": (m.CreateRoom(), m.LeaveRoom()),
+            }[flooded]
+
+            with contextlib.suppress(ConnectionClosed):
+                for number in range(2000):
+                    await attacker.send(requests[number % 2])
+
+            await attacker.wait_until_closed()
+            await victim.send(m.SendChat("still here"))
+            await victim.expect(m.LobbyChat | m.RoomChat, lambda update: update.line.text == "still here")
+            # of the 2000 requests, only the few within the limit reached the victim
+            assert len(victim.passed_over) <= 100
 
 
 # decks

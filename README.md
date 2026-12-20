@@ -289,6 +289,8 @@ With pip, activate the environment and leave out `uv run` in all these commands.
 
 One computer runs the server, and everybody connects to it. The server and all clients must have the same version of the game, and the client says which of them needs an update if they differ.
 
+So that nobody can flood the others, the server takes at most 5 chat messages in 5 seconds from an account and 20 requests a second on a connection, and closes a connection that sends more than 100 in a second.
+
 #### Hosting a server
 
 1. Create a certificate, which encrypts the connections. `openssl` is part of most Linux systems and of Git for Windows:

@@ -15,6 +15,7 @@ from clash.server import accounts, deck_storage
 from clash.server.app import run_server
 from clash.server.clock import TimeLimits
 from clash.server.database import open_database
+from clash.server.rate_limit import RateLimits
 
 PATIENCE = 10
 
@@ -94,7 +95,7 @@ class RunningServer:
 
 
 @contextlib.asynccontextmanager
-async def server_with_users(tmp_path, *nicknames, seed=1, limits=TimeLimits(), position=None):
+async def server_with_users(tmp_path, *nicknames, seed=1, limits=TimeLimits(), position=None, rates=RateLimits.unlimited()):
     """Every user has the password "password", and one playable deck with the same number as the user."""
     database = tmp_path / "test.sqlite3"
     with contextlib.closing(open_database(database, CARDS)) as db:
@@ -103,7 +104,7 @@ async def server_with_users(tmp_path, *nicknames, seed=1, limits=TimeLimits(), p
             deck_id = deck_storage.create_deck(db, user.id, "Deck")
             deck_storage.save_deck(db, user.id, deck_id, ANY_DECK, CARDS)
 
-    async with run_server("127.0.0.1", 0, database, random.Random(seed), limits, position=position) as server:
+    async with run_server("127.0.0.1", 0, database, random.Random(seed), limits, position=position, rates=rates) as server:
         yield RunningServer(server.sockets[0].getsockname()[1], database)
 
 

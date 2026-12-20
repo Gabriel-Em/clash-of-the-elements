@@ -9,7 +9,7 @@ import logging
 import math
 import random
 import sqlite3
-from collections import deque
+from collections import defaultdict, deque
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 
@@ -23,11 +23,13 @@ from clash.rules.replay import CommandFailed, RecordedMatch
 from clash.server import accounts, deck_storage
 from clash.server.accounts import InvalidRegistration, User
 from clash.server.clock import MatchClock, TimeLimits
+from clash.server.rate_limit import RateLimits, SlidingWindow
 
 MAX_CHAT_LENGTH = 150
 # the bits of a match's seed
 SEED_BITS = 64
 UNDONE = "Something went wrong on the server, so that move was undone. Please try again."
+TOO_FAST = "You are sending requests too fast. Wait a moment."
 
 logger = logging.getLogger(__name__)
 # lines that a player gets to see again after rejoining
@@ -48,6 +50,9 @@ class Session:
     user: User | None = None
     room: Room | None = None
     match: OngoingMatch | None = None
+    # requests of the last second: all of them, and those that were within the limit
+    received: SlidingWindow = field(default_factory=SlidingWindow)
+    admitted: SlidingWindow = field(default_factory=SlidingWindow)
 
 
 @dataclass(eq=False)
@@ -111,6 +116,7 @@ class GameServer:
         limits: TimeLimits = TimeLimits(),
         scenario: tuple[Sequence[int], Sequence[int]] | None = None,
         position: Position | None = None,
+        rates: RateLimits = RateLimits(),
     ):
         """The loop tells the time and calls back when some has passed. A scenario replaces the decks of every match
         with two lists of cards, dealt as they are, and the owner of the room begins: for trying out how cards meet.
@@ -124,11 +130,14 @@ class GameServer:
         self.limits = TimeLimits.unlimited() if position else limits
         self.scenario = scenario
         self.position = position
+        self.rates = rates
         self._closed = False
         self.sessions: dict[int, Session] = {}
         self.rooms: dict[int, Room] = {}
         self.matches: dict[int, OngoingMatch] = {}
         self._last_room_id = 0
+        # by user id, so that connecting again doesn't start afresh
+        self._chatted: defaultdict[int, SlidingWindow] = defaultdict(SlidingWindow)
 
     def close(self) -> None:
         """Nothing happens by itself any more."""
@@ -139,7 +148,13 @@ class GameServer:
 
     # requests
 
+    def reject_unreadable(self, session: Session, problem: str) -> None:
+        if self._admit(session, ""):
+            session.send(m.Rejected("", f"The server did not understand the request: {problem}."))
+
     async def handle(self, session: Session, request: m.Request) -> None:
+        if not self._admit(session, type(request).__name__):
+            return
         try:
             if isinstance(request, m.Register | m.Login | m.LoginRemembered):
                 if session.user:
@@ -163,6 +178,23 @@ class GameServer:
         except CommandFailed:
             _log_failure(session.match)
             session.send(m.Rejected(type(request).__name__, UNDONE))
+
+    def _admit(self, session: Session, request_name: str) -> bool:
+        """Whether a request of this connection is to be handled. One that floods is closed."""
+        # requests can still arrive on a connection that the server has given up on
+        if not session.connected:
+            return False
+        now = self.loop.time()
+        if not session.received.admit(now, self.rates.flood, 1):
+            logger.warning("Closing a connection that floods: %s", session.user)
+            session.send(m.Rejected(request_name, TOO_FAST))
+            self.disconnected(session)
+            session.close()
+            return False
+        if not session.admitted.admit(now, self.rates.requests, 1):
+            session.send(m.Rejected(request_name, TOO_FAST))
+            return False
+        return True
 
     def _handle_logged_in(self, session: Session, request: m.Request) -> None:
         match request:
@@ -299,8 +331,14 @@ class GameServer:
         text = " ".join(text.split())
         if not text:
             raise RequestRefused("The message can't be empty.")
+        # a null character, for one, crashes the client that draws it
+        if not text.isprintable():
+            raise RequestRefused("The message contains characters that can't be shown.")
         if len(text) > MAX_CHAT_LENGTH:
             raise RequestRefused(f"The message can't be longer than {MAX_CHAT_LENGTH} characters.")
+        count, seconds = self.rates.chat, self.rates.chat_seconds
+        if not self._chatted[session.user.id].admit(self.loop.time(), count, seconds):
+            raise RequestRefused(f"You can send {count} messages every {seconds:g} seconds. Wait a moment.")
         line = m.ChatLine(session.user.nickname, text)
 
         room = session.match.room if session.match else session.room

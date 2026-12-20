@@ -18,6 +18,7 @@ from clash.server.app import run_server
 from clash.server.clock import TimeLimits
 from clash.server.database import open_database
 from clash.server.game_server import GameServer, Session
+from clash.server.rate_limit import RateLimits
 
 # dealing the cards and saying who begins
 DEALING = 10 * 0.14 + 2.2
@@ -82,10 +83,10 @@ class Player:
 
 
 class Server:
-    def __init__(self, db, seed, limits, scenario=None, position=None):
+    def __init__(self, db, seed, limits, scenario=None, position=None, rates=RateLimits.unlimited()):
         self.time = FakeTime()
         self.db = db
-        self.game = GameServer(db, CARDS, random.Random(seed), self.time, limits, scenario, position)
+        self.game = GameServer(db, CARDS, random.Random(seed), self.time, limits, scenario, position, rates)
         self.players = []
         for name in ("alice", "bobby"):
             user = accounts.create_user(db, name, name, f"{name}@example.com", "hash")
@@ -151,9 +152,9 @@ class Server:
 
 
 @contextlib.asynccontextmanager
-async def new_server(seed=1, limits=TimeLimits(), scenario=None, position=None):
+async def new_server(seed=1, limits=TimeLimits(), scenario=None, position=None, rates=RateLimits.unlimited()):
     with contextlib.closing(open_database(":memory:", CARDS)) as db:
-        yield Server(db, seed, limits, scenario, position)
+        yield Server(db, seed, limits, scenario, position, rates)
 
 
 # turns
@@ -785,3 +786,111 @@ async def test_a_position_is_only_played_on_this_computer():
         with pytest.raises(ValueError, match="this computer"):
             async with run_server(host, 0, ":memory:", position=POSITION):
                 pass
+
+
+# how often clients may ask
+
+
+async def in_lobby(server):
+    """Both players, logged in, a second after the requests that it took."""
+    for player in server.players:
+        await server.connect(player)
+    server.time.advance(1)
+    for player in server.players:
+        player.inbox.clear()
+    return server.players
+
+
+@run_async
+async def test_account_can_send_5_chat_messages_in_5_seconds():
+    async with new_server(rates=RateLimits()) as server:
+        alice, bobby = await in_lobby(server)
+        for number in range(5):
+            await server.ask(alice, m.SendChat(str(number)))
+        assert [update.line.text for update in bobby.got(m.LobbyChat)] == ["0", "1", "2", "3", "4"]
+
+        assert "5 messages" in await server.refused(alice, m.SendChat("5"))
+        server.time.advance(4.999)
+        await server.refused(alice, m.SendChat("too soon"))
+        server.time.advance(0.001)
+        await server.ask(alice, m.SendChat("again"))
+
+        assert bobby.last(m.LobbyChat).line.text == "again"
+        assert len(bobby.got(m.LobbyChat)) == 6
+
+
+@run_async
+async def test_chat_limit_is_not_reset_by_connecting_again_and_is_each_accounts_own():
+    async with new_server(rates=RateLimits()) as server:
+        alice, bobby = await in_lobby(server)
+        for number in range(5):
+            await server.ask(alice, m.SendChat(str(number)))
+
+        server.leave(alice)
+        await server.connect(alice)
+
+        await server.refused(alice, m.SendChat("5"))
+        await server.ask(bobby, m.SendChat("mine"))
+        assert alice.last(m.LobbyChat).line == m.ChatLine("bobby", "mine")
+
+
+@run_async
+async def test_refused_chat_messages_do_not_count():
+    async with new_server(rates=RateLimits()) as server:
+        alice, bobby = await in_lobby(server)
+        for text in ("", "x" * 151, "\x00"):
+            await server.refused(alice, m.SendChat(text))
+
+        for number in range(5):
+            await server.ask(alice, m.SendChat(str(number)))
+
+        assert len(bobby.got(m.LobbyChat)) == 5
+
+
+@run_async
+async def test_connection_can_make_20_requests_a_second():
+    async with new_server(rates=RateLimits()) as server:
+        alice, bobby = await in_lobby(server)
+        for number in range(20):
+            await server.ask(alice, m.CreateDeck(f"Deck {number}"))
+        assert len(alice.got(m.DecksChanged)) == 20
+
+        assert "too fast" in await server.refused(alice, m.CreateDeck("One more"))
+        await server.ask(bobby, m.CreateDeck("Unaffected"))
+        assert len(bobby.got(m.DecksChanged)) == 1
+        server.time.advance(1)
+        await server.ask(alice, m.CreateDeck("Later"))
+
+        assert len(alice.got(m.DecksChanged)) == 21
+        assert alice.session.connected
+
+
+@run_async
+async def test_connection_that_floods_is_closed_and_ignored():
+    async with new_server(rates=RateLimits()) as server:
+        alice, bobby = await in_lobby(server)
+        closed = []
+        alice.session.close = lambda: closed.append(True)
+        for _ in range(100):
+            await server.ask(alice, m.LeaveRoom())
+        assert not closed and alice.session.connected
+
+        await server.ask(alice, m.LeaveRoom())
+
+        assert closed == [True]
+        assert not alice.session.connected
+        assert [user.nickname for user in bobby.last(m.LobbyState).users] == ["bobby"]
+        answered = len(alice.inbox)
+        await server.ask(alice, m.SendChat("still here"))
+        assert len(alice.inbox) == answered
+        assert not bobby.got(m.LobbyChat)
+
+
+@run_async
+async def test_unreadable_messages_count_as_requests():
+    async with new_server(rates=RateLimits()) as server:
+        alice, _ = await in_lobby(server)
+        for _ in range(20):
+            server.game.reject_unreadable(alice.session, "unreadable")
+
+        assert "too fast" in await server.refused(alice, m.CreateDeck("Deck"))
