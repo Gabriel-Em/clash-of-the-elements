@@ -9,7 +9,7 @@ from clash.cards import Card, Zone
 from clash.client import layout, skin, style
 from clash.client import match_texts as texts
 from clash.client.animation import Arrow, Glide, Return, Stage, Step, deal_steps, draw_arrow, is_untouched, steps_for
-from clash.client.board import ATTACKER, DEFENDED, ZONE_OF, Board, GraveyardView, InPlace, collection, pulse
+from clash.client.board import DEFENDED, ZONE_OF, Board, GraveyardView, InPlace, collection, pulse
 from clash.client.card_faces import Face
 from clash.client.countdown import NO_LIMIT, Countdown
 from clash.client.cursors import Cursor
@@ -41,6 +41,11 @@ RIBBON_OPACITY = 0.95
 PORTRAIT_TIME = 0.25
 # how far the light around a guard and around a portrait reaches, as for cards: a soft one and a tight one
 GUARD_LIGHT, GUARD_EDGE_LIGHT = 22, 8
+# the light around the opponent's portrait while the arrow is on it, as reach and strength: wide and not at full
+# strength, as layers that are close and full burn to white and cover the rim of the frame
+AIMED_LIGHT = ((44, 0.7), (26, 0.55))
+# how far under the rim of the frame that light begins: its inner edge is hard, and would show beside the rim
+AIMED_LIGHT_UNDER = 2
 # of every frame, for making images of cards before they appear
 PREPARING_TIME = 0.003
 # more would push each other out of the cache
@@ -843,15 +848,15 @@ class MatchScreen(Screen):
                 continue
             rect = layout.portrait(own, _eased(self._portrait[own]))
             if not own and moves.over is Area.OPPONENT:
-                # as around a card that the arrow would hit, and as strong as around what a Defender would save
-                for reach in (DEFENDED.reach, ATTACKER.reach, GUARD_EDGE_LIGHT):
-                    painter.disc(rect.center, rect.radius, style.DANGER, light=1.0, reach=reach)
+                for reach, strength in AIMED_LIGHT:
+                    under = rect.radius - AIMED_LIGHT_UNDER
+                    painter.disc(rect.center, under, style.DANGER, light=strength, reach=reach)
             elif own and moves.would_block:
                 # the strong light of what a Defender held over its guard would save
                 for reach in (DEFENDED.reach, DEFENDED.inner, GUARD_EDGE_LIGHT):
                     painter.disc(rect.center, rect.radius, DEFENDED.color, light=1.0, reach=reach)
             painter.portrait(self._avatars[own], rect.inflate(-14, -14))
-            painter.image("ui/avatar_frame.png", rect)
+            painter.avatar_frame(rect)
 
     def _draw_forecast(self, painter: Painter, board: Board) -> None:
         """Both powers and what the battle would do, at the card that letting go would fight, or at the guard."""

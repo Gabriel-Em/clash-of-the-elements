@@ -27,6 +27,9 @@ GLOW_BOOST = 2
 type Color = pygame.typing.ColorLike
 type Point = tuple[float, float]
 
+# what the image of the avatar frame leaves clear around its ring, for each unit of the ring's width
+FRAME_MARGIN = 8 / 496
+
 
 class TextureCache:
     """Keeps the textures that were used last, up to a number of bytes."""
@@ -132,6 +135,11 @@ class Painter:
         rect = pygame.Rect(0, 0, round(size[0]), round(size[1]))
         rect.center = round(center[0]), round(center[1])
         self._draw(texture, rect, angle, opacity, color)
+
+    def avatar_frame(self, rect: pygame.Rect) -> None:
+        """The frame of an avatar, with its ring reaching to the edges of the rect."""
+        margin = round(rect.width * FRAME_MARGIN)
+        self.image("ui/avatar_frame.png", rect.inflate(2 * margin, 2 * margin))
 
     def portrait(self, avatar: str, rect: pygame.Rect) -> None:
         side = self.pixels(rect.width)

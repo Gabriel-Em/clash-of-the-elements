@@ -103,7 +103,7 @@ class Plate:
         if acts:
             painter.light("glow", portrait.center, (230, 230), opacity=0.4 + 0.5 * pulse, color=style.GOLD)
         painter.portrait(avatar, portrait.inflate(-14, -14))
-        painter.image("ui/avatar_frame.png", portrait)
+        painter.avatar_frame(portrait)
         name_at = self.rect.left + 124, self.rect.top + 28
         color = style.GOLD if acts else style.TEXT
         painter.text(nickname, name_at, style.HEADING, color, Typeface.DISPLAY, max_width=self.rect.width - 140)
@@ -136,7 +136,7 @@ class Plate:
 
 
 # the icon of the title of the effects that last, which are listed under it
-AURA_ICON = "icon_power_up"
+AURA_ICON = "icon_aura"
 # what a Defender is shown with while it can't block
 CANCELLED_ICON = "icon_cannot_block"
 

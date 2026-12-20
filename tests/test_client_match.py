@@ -762,9 +762,11 @@ def test_the_portrait_of_the_opponent_glows_red_while_the_arrow_is_over_it(monke
     window.hover(layout.OPPONENT_PORTRAIT.center)
     window.screen._draw_portraits(painter)
 
-    # three lights at full strength, as strong as around what a Defender would save: wide, as around a card, and tight
-    assert [(color, options["light"]) for color, options in lights] == [(style.DANGER, 1.0)] * 3
-    assert [options["reach"] for _, options in lights] == [DEFENDED.reach, ATTACKER.reach, 8]
+    # two wide lights below full strength: bright, without burning to white over the frame
+    assert [(color, options["light"], options["reach"]) for color, options in lights] == [
+        (style.DANGER, 0.7, 44),
+        (style.DANGER, 0.55, 26),
+    ]
 
 
 def test_arrow_shows_the_forecast_on_the_creature_it_points_at():

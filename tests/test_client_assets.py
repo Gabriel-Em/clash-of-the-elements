@@ -253,3 +253,13 @@ def test_packaged_client_finds_its_own_assets(tmp_path):
 
     expected = tmp_path / "assets" / "card_art" / "water" / "water_june.jpg"
     assert run.stdout.splitlines()[-1] == str(expected)
+
+
+@pytest.mark.parametrize("side", [107, 206, 228, 304, 455])
+def test_ring_of_the_avatar_frame_is_not_cut_off_by_the_edges_of_its_image(side):
+    frame = pygame.transform.smoothscale(assets.load_image("ui/avatar_frame.png"), (side, side))
+
+    ring = frame.get_bounding_rect(min_alpha=100)
+
+    assert ring.left >= 1 and ring.top >= 1
+    assert ring.right <= side - 1 and ring.bottom <= side - 1
