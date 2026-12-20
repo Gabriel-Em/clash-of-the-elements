@@ -801,8 +801,8 @@ def test_refused_chat_message_leaves_the_move_that_is_on_its_way():
 
     window.receive(m.Rejected("SendChat", "Wait a moment."))
 
+    assert window.app.dialog is None
     assert window.shows("Wait a moment.")
-    window.press(pygame.K_RETURN)
     # the server hasn't answered the move yet, so it can't be made again
     assert not window.shows("End turn")
     assert window.sent == [m.EndTurn()]

@@ -1,6 +1,7 @@
 """Building blocks shared by the screens."""
 
 import html
+from collections import deque
 from collections.abc import Callable, Iterable, Sequence
 
 import pygame
@@ -13,7 +14,7 @@ from clash.client import typesetting
 from clash.client.card_faces import ASPECT
 from clash.client.drawing import card_image, draw_panel
 from clash.client import match_texts as texts
-from clash.client.look import GOLD, GREEN
+from clash.client.look import GOLD, GREEN, RED
 from clash.client.preferences import SafeguardAsking
 from clash.client.style import Typeface
 from clash.client.style import font as typeface_font
@@ -126,6 +127,28 @@ class CheckBox(UICheckBox):
         return super().hover_point(hover_x, hover_y) or self.text_label.hover_point(hover_x, hover_y)
 
 
+class SentChat:
+    """The player's messages that the server hasn't answered yet. It answers them in the order in which they were sent,
+    each with the line that everyone gets or with a refusal."""
+
+    def __init__(self):
+        self._unanswered: deque[str] = deque()
+
+    def sent(self, text: str) -> None:
+        self._unanswered.append(text)
+
+    def answered(self) -> str | None:
+        """The message that the answer is about, unless it was sent from another screen."""
+        return self._unanswered.popleft() if self._unanswered else None
+
+    def give_back(self, field: UITextEntryLine) -> None:
+        """Puts the refused message back where it was written, unless something else is being written there by now."""
+        text = self.answered()
+        if text and not field.get_text():
+            field.set_text(text)
+            field.edit_position = len(text)
+
+
 class ChatPanel:
     def __init__(
         self,
@@ -134,8 +157,11 @@ class ChatPanel:
         title: str,
         lines: Iterable[ChatLine],
         send: Callable[[str], None],
+        own_name: str,
     ):
         self._send = send
+        self._own_name = own_name
+        self._sent = SentChat()
         self.panel = UIPanel(pygame.Rect(rect), manager=ui)
         width, height = self.panel.get_container().get_size()
         add_label(ui, (20, 10, width - 40, 34), title, "heading", self.panel)
@@ -153,13 +179,24 @@ class ChatPanel:
         if not lines:
             return
         # appended, never passed as the text of the box: that text is looked up in the library's translations
-        self._text.append_html_text("".join(_to_html(line) for line in lines))
+        for line in lines:
+            if line.sender == self._own_name:
+                self._sent.answered()
+        self._append("".join(_to_html(line) for line in lines))
+
+    def refused(self, reason: str) -> None:
+        self._sent.give_back(self.field)
+        self._append(f'<font color="{RED}">{html.escape(reason)}</font><br>')
+
+    def _append(self, text: str) -> None:
+        self._text.append_html_text(text)
         if self._text.scroll_bar:
             self._text.scroll_bar.set_scroll_from_start_percentage(1.0)
 
     def submit(self) -> None:
         text = self.field.get_text().strip()
         if text:
+            self._sent.sent(text)
             self._send(text)
             self.field.set_text("")
 

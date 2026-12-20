@@ -28,7 +28,8 @@ class RoomScreen(Screen):
         )
 
         self.chat = ChatPanel(
-            self.ui, (1020, 96, 540, 764), "Chat", app.room_chat, lambda text: app.send(m.SendChat(text))
+            self.ui, (1020, 96, 540, 764), "Chat", app.room_chat, lambda text: app.send(m.SendChat(text)),
+            app.profile.nickname,
         )
         self.fields = [self.chat.field]
         self.ready_button = add_button(self.ui, (40, 792, 630, 68), "", self.toggle_ready, "primary")
@@ -86,5 +87,7 @@ class RoomScreen(Screen):
                 self._show_room()
             case m.RoomChat(line=line):
                 self.chat.add(line)
+            case m.Rejected(request=request, reason=reason) if request == m.SendChat.__name__:
+                self.chat.refused(reason)
             case _:
                 super().handle_update(update)

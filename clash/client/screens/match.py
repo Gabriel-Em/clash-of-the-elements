@@ -401,7 +401,9 @@ class MatchScreen(Screen):
                 self._time = None if limit > NO_LIMIT else Countdown(limit, update.starts_in / 1000, update.running)
             case m.RoomChat(line=line):
                 self.chat.add(line)
-            case m.Rejected(request=request) if request != m.SendChat.__name__:
+            case m.Rejected(request=request, reason=reason) if request == m.SendChat.__name__:
+                self.chat.refused(reason)
+            case m.Rejected():
                 self.controls.refused()
                 # it snaps back
                 self._dropped = None

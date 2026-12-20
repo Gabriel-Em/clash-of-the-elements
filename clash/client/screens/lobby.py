@@ -25,7 +25,8 @@ class LobbyScreen(Screen):
         self._shown = None
 
         self.chat = ChatPanel(
-            self.ui, (40, 516, 1000, 344), "Chat", app.lobby_chat, lambda text: app.send(m.SendChat(text))
+            self.ui, (40, 516, 1000, 344), "Chat", app.lobby_chat, lambda text: app.send(m.SendChat(text)),
+            app.profile.nickname,
         )
         self.fields = [self.chat.field]
 
@@ -109,6 +110,8 @@ class LobbyScreen(Screen):
         match update:
             case m.LobbyChat(line=line):
                 self.chat.add(line)
+            case m.Rejected(request=request, reason=reason) if request == m.SendChat.__name__:
+                self.chat.refused(reason)
             case m.ProfileChanged():
                 self._show_profile()
             case _:

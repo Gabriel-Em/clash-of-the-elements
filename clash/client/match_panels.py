@@ -15,7 +15,7 @@ from clash.client.countdown import Countdown
 from clash.client.keywords import Shown, keywords_now, keywords_of
 from clash.client.painter import Painter
 from clash.client.style import Typeface
-from clash.client.widgets import TextField, add_button
+from clash.client.widgets import SentChat, TextField, add_button
 from clash.protocol.messages import MAX_CHAT_LENGTH, ChatLine
 from clash.rules import MatchView, Phase, SideView
 
@@ -297,6 +297,8 @@ class MatchChat:
         self._send = send
         # whose lines are the player's own, which have a color of their own
         self._own_name = own_name
+        self._sent = SentChat()
+        # without a sender, a note that only this player sees
         self._lines: list[ChatLine] = list(lines)
         # rows scrolled back from the newest, and as many as the oldest allows, which drawing finds out
         self._back = 0
@@ -331,6 +333,15 @@ class MatchChat:
                 widget.hide()
 
     def add(self, line: ChatLine) -> None:
+        if line.sender == self._own_name:
+            self._sent.answered()
+        self._append(line)
+
+    def refused(self, reason: str) -> None:
+        self._sent.give_back(self.field)
+        self._append(ChatLine("", reason))
+
+    def _append(self, line: ChatLine) -> None:
         self._lines.append(line)
         self._back = 0
         if not self.is_open:
@@ -339,6 +350,7 @@ class MatchChat:
     def submit(self) -> None:
         text = self.field.get_text().strip()
         if text:
+            self._sent.sent(text)
             self._send(text)
             self.field.set_text("")
 
@@ -375,16 +387,19 @@ class MatchChat:
         font = style.font(Typeface.BODY, painter.pixels(self.LINE_SIZE))
         width = painter.pixels(area.width - 34)
         top, bottom = area.top + self.HEADER, area.bottom - 4
-        rows: list[tuple[typesetting.Line, float, str, int]] = []
+        rows: list[tuple[typesetting.Line, float, tuple[str, str], int]] = []
         for number, line in enumerate(self._lines):
             # the sender as a keyword, so that it keeps a color of its own wherever the line breaks
-            spans = [typesetting.Span(f"{line.sender}:", typesetting.Style.KEYWORD), typesetting.Span(f" {line.text}")]
+            spans = [typesetting.Span(line.text)]
+            if line.sender:
+                spans = [typesetting.Span(f"{line.sender}:", typesetting.Style.KEYWORD), typesetting.Span(f" {line.text}")]
             wrapped = typesetting.wrap(spans, lambda _: font, lambda at, height: width, break_words=True)
             sender = style.CYAN if line.sender == self._own_name else style.GOLD
+            body = style.SOFT_TEXT if line.sender else style.DANGER
             row_height = wrapped.line_height / painter.scale
             for index, row in enumerate(wrapped.lines):
                 last = index == len(wrapped.lines) - 1
-                rows.append((row, row_height + (self.MESSAGE_GAP if last else 0), sender, number))
+                rows.append((row, row_height + (self.MESSAGE_GAP if last else 0), (sender, body), number))
         # how far back there is still a row to show at the top
         heights = [height for _, height, _, _ in rows]
         shown = 0
@@ -401,14 +416,14 @@ class MatchChat:
             visible.append((bottom, row))
         written = set()
         self._rows = []
-        for at_top, (row, height, sender, number) in reversed(visible):
+        for at_top, (row, height, (sender, body), number) in reversed(visible):
             self._rows.append((pygame.Rect(area.left + 18, round(at_top), area.width - 34, round(height)), number))
             if number not in written:
                 line = self._lines[number]
-                painter.texts.append(f"{line.sender}: {line.text}")
+                painter.texts.append(f"{line.sender}: {line.text}" if line.sender else line.text)
                 written.add(number)
             # each piece once, in its own color, where the wrapped text puts it
             for piece in row.pieces:
                 at = area.left + 18 + piece.x / painter.scale, at_top
-                color = sender if piece.style is typesetting.Style.KEYWORD else style.SOFT_TEXT
+                color = sender if piece.style is typesetting.Style.KEYWORD else body
                 painter.text(piece.text, at, self.LINE_SIZE, color, Typeface.BODY, "topleft")

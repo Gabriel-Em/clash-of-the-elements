@@ -312,6 +312,58 @@ def test_lobby_chat(lobby):
     assert lobby.shows("Bobby: hi there")
 
 
+def open_lobby(window):
+    window.receive(m.LoggedIn(PROFILE, DECKS, None), lobby_state())
+    return m.LobbyChat
+
+
+def open_room(window):
+    open_lobby(window)
+    window.receive(room_state(guest="Bobby"))
+    return m.RoomChat
+
+
+def open_match(window):
+    open_room(window)
+    window.receive(match_state())
+    return m.RoomChat
+
+
+def say(window, text):
+    window.click_at(window.app.screen.chat.field.rect.center)
+    window.type(text)
+    window.press(pygame.K_RETURN)
+
+
+WAIT = m.Rejected("SendChat", "Wait a moment.", temporary=True)
+
+
+@pytest.mark.parametrize("opened", [open_lobby, open_room, open_match])
+def test_refused_chat_message_is_explained_in_the_chat_and_given_back(window, opened):
+    update = opened(window)
+    say(window, "first")
+    say(window, "second")
+
+    window.receive(update(line("first", sender="Alice")), update(line("and me")), WAIT)
+
+    assert window.app.dialog is None
+    assert window.shows("Wait a moment.")
+    assert window.app.screen.chat.field.get_text() == "second"
+    window.press(pygame.K_RETURN)
+    assert window.sent[-1] == m.SendChat("second")
+
+
+@pytest.mark.parametrize("opened", [open_lobby, open_match])
+def test_refused_chat_message_does_not_replace_what_is_typed_meanwhile(window, opened):
+    opened(window)
+    say(window, "first")
+    window.type("next")
+
+    window.receive(WAIT)
+
+    assert window.app.screen.chat.field.get_text() == "next"
+
+
 @pytest.mark.parametrize(
     "text", ["<b>bold</b>", "</font> <img src='x'>", "a < b && c", "100%{name}", "%s {0}", "ăîșț ñ", "x" * 150, "&lt;"]
 )
