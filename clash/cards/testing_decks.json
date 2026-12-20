@@ -58,5 +58,41 @@
     "Glynrid": 4,
     "Jollish": 4,
     "Zrul": 4
+  },
+  "Combat": {
+    "Goliath Breaker": 4,
+    "Aegis Drifter": 4,
+    "Bastion Cub": 4,
+    "Aegis-Plate Rhino": 4,
+    "Spark Skitterer": 4,
+    "Magma Stalker": 4,
+    "Galewing Drake": 4,
+    "Jugguro, The Protector": 4,
+    "Qroax": 4,
+    "Flare Trap": 4
+  },
+  "Removal": {
+    "Meltdown Barrage": 4,
+    "Breach Ignition": 4,
+    "Grave Snare": 4,
+    "Soul Reclamation": 4,
+    "Bone-Weaver Matron": 4,
+    "Overclock Drake": 4,
+    "Rockoz": 4,
+    "Black Plague": 4,
+    "Zrul": 4,
+    "Jollish": 4
+  },
+  "Tempo": {
+    "Spiral Surge": 4,
+    "Deep Scan": 4,
+    "Leviathan Nexus": 4,
+    "Updraft Snatch": 4,
+    "Trade-Wind Toll": 4,
+    "Orkallion": 4,
+    "June": 4,
+    "Volta": 4,
+    "Flux": 4,
+    "Jollish": 4
   }
 }

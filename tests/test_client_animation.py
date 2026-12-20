@@ -3,6 +3,7 @@ import random
 from dataclasses import replace
 from typing import get_args
 
+import pygame
 import pytest
 from table import ANY_DECK, BY_NAME, CARDS, ME, OPPONENT, PLENTY_OF_MANA, Table, engaged
 from test_client_match import MatchWindow, ribbon_texts
@@ -36,6 +37,7 @@ from clash.protocol import messages as m
 from clash.protocol import pacing
 from clash.rules import CardMoved, EndReason, Match, Phase, view_for
 from clash.rules import events as rule_events
+from clash.rules.match import Modifier
 
 
 def seen(events, player):
@@ -624,7 +626,7 @@ def test_hidden_cards_are_not_named():
         (Zone.BATTLE, Zone.MANA, "Flux goes to your mana zone."),
         (Zone.GRAVEYARD, Zone.BATTLE, "Flux goes to your battle zone."),
         (Zone.MANA, Zone.HAND, "Flux goes to your hand."),
-        (Zone.SAFEGUARDS, Zone.GRAVEYARD, "Flux is crushed."),
+        (Zone.SAFEGUARDS, Zone.GRAVEYARD, "Flux goes from your safeguards to the graveyard."),
         (Zone.SAFEGUARDS, Zone.BATTLE, "You play Flux from a broken safeguard."),
     ],
 )
@@ -794,9 +796,9 @@ def event_samples(table):
         rule_events.Revealed(ME, BY_NAME["Flux"].id),
         rule_events.Shuffled(ME),
         rule_events.LookedAt(ME, tuple(table.safeguards(1)), (BY_NAME["Hulor"].id,)),
-        rule_events.AttackDeclared(zrul, rule_events.AttackTarget.CREATURE, (volta,)),
+        rule_events.AttackDeclared(zrul, rule_events.AttackTarget.CREATURE, (volta,), 3000),
         rule_events.EffectTargeted(zrul, Zone.BATTLE, (volta,), (OPPONENT,)),
-        rule_events.Blocked(zrul, volta),
+        rule_events.Blocked(zrul, volta, 1000),
         rule_events.BattleFought(zrul, volta, 3000, 1000),
         rule_events.ManaOnDestroyGranted((zrul,)),
         rule_events.DecisionNeeded(decision),
@@ -848,3 +850,305 @@ def test_event_that_nothing_is_said_about_is_not_passed_over(handler):
 
     with pytest.raises(TypeError, match="Unheard"):
         handlers[handler](Unheard())
+
+
+# Spark Skitterer loses to it, and Zrul takes it with him
+@pytest.mark.parametrize("attacker, survives", [("Spark Skitterer", True), ("Zrul", False)])
+def test_blocker_shows_its_power_with_fortify_while_the_block_is_shown(monkeypatch, attacker, survives):
+    table = Table(Phase.ATTACK, {"battle": [attacker]}, {"battle": ["Aegis Drifter"]})
+    window = AnimatedWindow(table)
+    drifter = table.theirs("Aegis Drifter")
+    events = table.attack_safeguards(attacker, 1)
+    events += table.choose(drifter)
+    shown = []
+    draw = Painter.card
+
+    def record(painter, printed, *arguments, **options):
+        if printed and printed.name == "Aegis Drifter":
+            shown.append(options.get("power"))
+        draw(painter, printed, *arguments, **options)
+
+    monkeypatch.setattr(Painter, "card", record)
+    window.happens(events)
+    while window.stage.is_busy:
+        window.wait(0.05)
+    window.wait(0.05)
+
+    # 1500 as printed until it blocks, then 3000, also while it turns
+    first = shown.index(3000)
+    block = shown[first:]
+    assert block.count(3000) > 20
+    if survives:
+        assert block[-1] in (None, 1500)
+        assert set(block[: block.count(3000)]) == {3000}
+
+
+@pytest.mark.parametrize(
+    "crushed, text", [(True, "Flux is crushed."), (False, "Flux goes from their safeguards to the graveyard.")]
+)
+def test_safeguard_is_only_said_to_be_crushed_by_a_creature_with_crush(crushed, text):
+    event = CardMoved(1, 1, OPPONENT, Zone.SAFEGUARDS, Zone.GRAVEYARD, BY_NAME["Flux"].id, crushed=crushed)
+
+    assert describe_event(event, view_for(Table().match, ME), CARDS) == text
+
+
+def powers_shown(window, events, name, monkeypatch):
+    """The power that the card is drawn with, in every frame until the events have been shown."""
+    shown = []
+    draw = Painter.card
+
+    def record(painter, printed, *arguments, **options):
+        if printed and printed.name == name:
+            shown.append(options.get("power"))
+        draw(painter, printed, *arguments, **options)
+
+    monkeypatch.setattr(Painter, "card", record)
+    window.happens(events)
+    while window.stage.is_busy:
+        window.wait(0.05)
+    window.wait(0.05)
+    return shown
+
+
+# Qroax has 2000 and attacks with 3000: it loses to the Giant, and survives against Jollish
+@pytest.mark.parametrize("victim, survives", [("Eliondrox", False), ("Jollish", True)])
+def test_attacker_shows_its_power_with_bloodthirst_while_the_attack_is_shown(monkeypatch, victim, survives):
+    table = Table(Phase.ATTACK, {"battle": ["Qroax"]}, {"battle": [engaged(victim)]})
+    window = AnimatedWindow(table)
+
+    shown = powers_shown(window, table.attack_creature("Qroax", victim), "Qroax", monkeypatch)
+
+    assert shown.count(3000) > 20
+    if survives:
+        assert shown[-1] in (None, 2000)
+
+
+def buffed(table, player, name, amount=1000):
+    creature = table.find(player, name, "battle")
+    creature.modifiers.append(Modifier(creature.uid, power=amount))
+
+
+def record_powers(monkeypatch, name):
+    """The powers that the card is drawn with on the board, without the large one that is being inspected."""
+    shown = []
+    draw = Painter.card
+
+    def record(painter, printed, face, center, size, *arguments, **options):
+        if printed and printed.name == name and size[0] != layout.INSPECTED_CARD.width:
+            shown.append(options.get("power"))
+        draw(painter, printed, face, center, size, *arguments, **options)
+
+    monkeypatch.setattr(Painter, "card", record)
+    return shown
+
+
+def test_creature_with_a_bonus_keeps_showing_it_while_it_turns(monkeypatch):
+    # no card of the table's mana, which is drawn without a power
+    table = Table(Phase.ATTACK, {"battle": ["Magma Stalker"]}, {"battle": [engaged("Volta")]})
+    buffed(table, ME, "Magma Stalker")
+    window = AnimatedWindow(table)
+    events = table.attack_creature("Magma Stalker", "Volta")
+    shown = record_powers(monkeypatch, "Magma Stalker")
+
+    window.happens(events[:2])
+    while window.stage.is_busy:
+        window.wait(0.02)
+
+    # 4500 as printed
+    assert shown and set(shown) == {5500}
+
+
+def test_defender_with_a_bonus_keeps_showing_it_while_it_is_held(monkeypatch):
+    table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"battle": ["Aegis Drifter"]})
+    buffed(table, OPPONENT, "Aegis Drifter")
+    table.attack_safeguards("Zrul", 1)
+    window = AnimatedWindow(table, OPPONENT)
+    window.click_card(table.theirs("Aegis Drifter"))
+    shown = record_powers(monkeypatch, "Aegis Drifter")
+
+    window.hover((700, 300))
+
+    # 1500 as printed
+    assert shown and set(shown) == {2500}
+
+
+def test_defender_with_a_bonus_keeps_showing_it_while_it_flies_back(monkeypatch):
+    table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"battle": ["Aegis Drifter"]})
+    buffed(table, OPPONENT, "Aegis Drifter")
+    table.attack_safeguards("Zrul", 1)
+    window = AnimatedWindow(table, OPPONENT)
+    drifter = table.theirs("Aegis Drifter")
+    window.click_card(drifter)
+    window.click_at(window.screen._guards(window.screen.board)[0].center)
+    events = table.choose(drifter)
+    shown = record_powers(monkeypatch, "Aegis Drifter")
+
+    window.happens(events)
+    window.wait(0.1)
+
+    # on the way back it already has what it blocks with, Fortify and bonus
+    assert shown and set(shown) == {4000}
+
+
+# the number on a card follows the arrow and the held Defender, as the forecast does
+
+
+def drawn_now(window, shown, position):
+    """The powers that the card is drawn with once the mouse is there."""
+    window.hover(position)
+    shown.clear()
+    window.wait(0.02)
+    return set(shown)
+
+
+def rect_center(window, uid):
+    return next(placed.rect.center for placed in window.screen.board.cards if placed.view.uid == uid)
+
+
+@pytest.mark.parametrize("target", ["creature", "safeguard", "opponent"])
+def test_attacker_shows_bloodthirst_while_the_arrow_is_over_what_it_can_attack(monkeypatch, target):
+    theirs = {"battle": [engaged("Jollish")]} | ({"safeguards": []} if target == "opponent" else {})
+    table = Table(Phase.ATTACK, {"battle": ["Spark Skitterer"]}, theirs)
+    window = AnimatedWindow(table)
+    window.click_card(table.mine("Spark Skitterer", "battle"))
+    window.wait(1)
+    positions = {
+        "creature": lambda: rect_center(window, table.theirs("Jollish")),
+        "safeguard": lambda: rect_center(window, table.safeguards(1)[0]),
+        "opponent": lambda: layout.OPPONENT_PORTRAIT.center,
+    }
+    shown = record_powers(monkeypatch, "Spark Skitterer")
+
+    # 1500 as printed, and 500 more while it attacks
+    assert drawn_now(window, shown, positions[target]()) == {2000}
+    assert drawn_now(window, shown, (700, 560)) <= {None, 1500}
+
+
+def test_defender_shows_fortify_while_it_is_held_over_the_guard(monkeypatch):
+    table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"battle": ["Aegis Drifter"]})
+    table.attack_safeguards("Zrul", 1)
+    window = AnimatedWindow(table, OPPONENT)
+    window.click_card(table.theirs("Aegis Drifter"))
+    guard = window.screen._guards(window.screen.board)[0].center
+    shown = record_powers(monkeypatch, "Aegis Drifter")
+
+    assert drawn_now(window, shown, guard) == {3000}
+    assert drawn_now(window, shown, (700, 560)) <= {None, 1500}
+
+    # let go on the guard, it keeps the number while the server decides
+    window.click_at(guard)
+    assert drawn_now(window, shown, (700, 560)) == {3000}
+
+    # and on the way back
+    events = table.choose(table.theirs("Aegis Drifter"))
+    shown.clear()
+    window.happens(events)
+    window.wait(0.1)
+    assert set(shown) == {3000}
+
+
+def test_attacker_keeps_its_number_while_the_attack_is_asked_about_and_loses_it_when_taken_back(monkeypatch):
+    mine = {"battle": ["Qroax"], "hand": ["Hulor"], "mana": ["Zrul"] * 2}
+    table = Table(Phase.SUMMON, mine, {"battle": [engaged("Jollish")]})
+    window = AnimatedWindow(table)
+    window.click_card(table.mine("Qroax", "battle"), table.theirs("Jollish"))
+    assert window.app.dialog
+    shown = record_powers(monkeypatch, "Qroax")
+
+    window.wait(0.5)
+    assert set(shown) == {3000}
+
+    window.answer("Cancel")
+    assert drawn_now(window, shown, (700, 560)) <= {None, 2000}
+
+
+@pytest.mark.parametrize("zone", ["battle", "hand"])
+def test_enlarged_card_is_always_the_printed_one(monkeypatch, zone):
+    table = Table(Phase.ATTACK, {"battle": ["Magma Stalker"], "hand": ["Magma Stalker"]})
+    buffed(table, ME, "Magma Stalker")
+    window = AnimatedWindow(table)
+    position = rect_center(window, table.mine("Magma Stalker", zone))
+    enlarged = []
+    draw = Painter.card
+
+    def record(painter, printed, face, center, size, *arguments, **options):
+        if size[0] == layout.ENLARGED_WIDTH:
+            enlarged.append((printed.name, options.get("power")))
+        draw(painter, printed, face, center, size, *arguments, **options)
+
+    monkeypatch.setattr(Painter, "card", record)
+    window.hover(position)
+    pygame.event.post(pygame.Event(pygame.MOUSEBUTTONDOWN, button=pygame.BUTTON_RIGHT, pos=position))
+    window.wait(0.02)
+    window.wait(0.02)
+
+    assert set(enlarged) == {("Magma Stalker", None)}
+
+
+# the panel at the left is about the card on the board, as it is there now
+
+
+def record_panel(monkeypatch):
+    """The name and power that the large card at the left is drawn with."""
+    shown = []
+    draw = Painter.card
+
+    def record(painter, printed, face, center, size, *arguments, **options):
+        if size[0] == layout.INSPECTED_CARD.width:
+            shown.append((printed.name, options.get("power")))
+        draw(painter, printed, face, center, size, *arguments, **options)
+
+    monkeypatch.setattr(Painter, "card", record)
+    return shown
+
+
+def panel_now(window, shown):
+    shown.clear()
+    window.wait(0.02)
+    [drawn] = shown
+    return drawn
+
+
+def test_panel_shows_the_plain_card_once_its_creature_has_left_the_board(monkeypatch):
+    table = Table(Phase.ATTACK, {"battle": ["Qroax"]}, {"battle": [engaged("Eliondrox")]})
+    buffed(table, ME, "Qroax")
+    window = AnimatedWindow(table)
+    window.hover(rect_center(window, table.mine("Qroax", "battle")))
+    shown = record_panel(monkeypatch)
+    assert panel_now(window, shown) == ("Qroax", 3000)
+    assert window.shows("Aura")
+
+    window.happens(table.attack_creature("Qroax", "Eliondrox"))
+    while window.stage.is_busy:
+        window.wait(0.05)
+
+    # the mouse has not moved
+    assert panel_now(window, shown) == ("Qroax", None)
+    assert not window.shows("Aura")
+
+
+def test_panel_follows_what_changes_about_its_card_while_the_mouse_is_elsewhere(monkeypatch):
+    table = Table(Phase.ATTACK, {"battle": ["Qroax"]})
+    window = AnimatedWindow(table)
+    window.hover(rect_center(window, table.mine("Qroax", "battle")))
+    window.hover((700, 560))
+    shown = record_panel(monkeypatch)
+
+    buffed(table, ME, "Qroax")
+    window.match_changed()
+
+    assert panel_now(window, shown) == ("Qroax", 3000)
+    assert window.shows("Aura")
+
+
+def test_panel_shows_the_number_that_the_card_shows_while_the_arrow_is_over_a_target(monkeypatch):
+    table = Table(Phase.ATTACK, {"battle": ["Qroax"]}, {"battle": [engaged("Jollish")]})
+    window = AnimatedWindow(table)
+    target = rect_center(window, table.theirs("Jollish"))
+    window.click_card(table.mine("Qroax", "battle"))
+    shown = record_panel(monkeypatch)
+
+    window.hover(target)
+    assert panel_now(window, shown) == ("Qroax", 3000)
+    window.hover((700, 560))
+    assert panel_now(window, shown) == ("Qroax", 2000)

@@ -28,6 +28,7 @@ class Cursor(StrEnum):
     BLOCK = "block"
     LOOK = "look"
     FORBIDDEN = "forbidden"
+    GRABBING_FORBIDDEN = "grabbing_forbidden"
     INSPECT = "inspect"
     TEXT = "text"
     WAIT = "wait"

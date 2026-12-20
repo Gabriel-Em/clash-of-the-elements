@@ -88,9 +88,12 @@ class MatchMoves:
         self.aimed_at_player = False
         self._refusal_left = 0.0
         self._advanced: MatchView | None = None
+        # the number of the creature that was let go on what it attacks, or on the guard, and was not settled yet
+        self.committed: dict[int, int] = {}
 
     def view_changed(self) -> None:
         self.aimed_at_player = False
+        self.committed = {}
         ready = set(self._controls.view.actions.ready_mana)
         self.selected = [uid for uid in self.selected if uid in ready]
         self._sync()
@@ -236,6 +239,21 @@ class MatchMoves:
         return next((forecast for forecast in attack.forecasts if forecast.creature == over), None)
 
     @property
+    def preview(self) -> dict[int, int]:
+        """By uid, the number that the held creature would fight with where the mouse is, so that its card shows what
+        the forecast says: an attacker over what it can reach, a Defender over the guard."""
+        held = self.holding
+        if held is None or self._in_hand(held) or self._reveal:
+            return {}
+        if block := self._block:
+            if self.over is not Area.GUARD:
+                return {}
+            return {held: next(f.defender_power for f in block.forecasts if f.creature == held)}
+        if not (self.pinned or self.over in self.open_targets):
+            return {}
+        return {held: next(attack.power for attack in self._attacks if attack.attacker == held)}
+
+    @property
     def guards(self) -> bool:
         """Whether the guard is there, as the player decides on a block."""
         return self._block is not None
@@ -286,6 +304,8 @@ class MatchMoves:
         """Returns whether the press was for the moves, and so for nothing else."""
         self._sync()
         was_held = self._interaction.source is not None
+        if not was_held:
+            self.committed = {}
         self.over = spot
         outcome = self._interaction.press(card, spot, position)
         self._follow(outcome)
@@ -313,6 +333,7 @@ class MatchMoves:
             case Clicked(card=uid):
                 self._clicked(uid)
             case Dropped(card=uid, on=on) if self._block:
+                self.committed = {uid: next(f.defender_power for f in self._block.forecasts if f.creature == uid)}
                 self._refuse(None)
                 self._controls.send(m.Answer((uid,), self._block.number))
             case Dropped(card=uid, on=(area,)) | Missed(card=uid, on=area) if (
@@ -372,6 +393,7 @@ class MatchMoves:
         view = self._controls.view
         advance = view.phase is not Phase.ATTACK
         attack = next(attack for attack in self._attacks if attack.attacker == attacker)
+        self.committed = {attacker: attack.power}
         if on == (Area.OPPONENT,):
             request = m.AttackPlayer(attacker, advance)
         elif on[0] in attack.creatures:

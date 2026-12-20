@@ -37,7 +37,7 @@ def test_deck_within_the_limits_is_valid(deck):
         {1: True},
         {1: "2"},
         {0: 1},
-        {27: 1},
+        {46: 1},
         {"1": 1},
         {True: 1},
         FULL_DECK | {11: 1},
@@ -102,7 +102,10 @@ def test_premade_decks_are_not_too_dear_to_play(name):
 def test_testing_decks_are_complete_and_together_hold_every_card():
     decks = load_testing_decks(CARDS)
 
-    assert set(decks) == {"Deaths", "Graveyard", "Safeguards", "Blocking", "Mana"}
+    assert set(decks) == {
+        "Deaths", "Graveyard", "Safeguards", "Blocking", "Mana",
+        "Combat", "Removal", "Tempo",
+    }
     for deck in decks.values():
         validate_deck(deck, CARDS)
         assert is_playable(deck)
@@ -128,7 +131,10 @@ def test_a_match_deals_as_many_safeguards_as_in_order_fills():
     assert DEALT_AS_SAFEGUARDS == STARTING_SAFEGUARDS
 
 
-@pytest.mark.parametrize("name", ["Deaths", "Graveyard", "Safeguards", "Blocking", "Mana"])
+TESTING_DECKS = ["Deaths", "Graveyard", "Safeguards", "Blocking", "Mana", "Combat", "Removal", "Tempo"]
+
+
+@pytest.mark.parametrize("name", TESTING_DECKS)
 def test_testing_deck_in_order_shows_its_safeguards_and_never_three_in_a_row_after_them(name):
     deck = load_testing_decks(CARDS)[name]
 

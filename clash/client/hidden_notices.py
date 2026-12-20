@@ -38,6 +38,14 @@ class HiddenNotices:
 
     def hide(self, notice: Notice) -> None:
         self._hidden.add(notice)
+        self._save()
+
+    def show(self, notice: Notice) -> None:
+        """As if it had never been hidden."""
+        self._hidden.discard(notice)
+        self._save()
+
+    def _save(self) -> None:
         if self._path:
             self._path.write_text(json.dumps(sorted(self._hidden)), encoding="utf-8")
 

@@ -1,0 +1,49 @@
+{
+  "description": "Bone-Weaver Matron revives a creature of cost 4 or less, Soul Reclamation any creature, and Spiral Surge returns an enemy creature to its owner's hand",
+  "active_player": 0,
+  "turn": 9,
+  "phase": "summon",
+  "players": [
+    {
+      "hand": [
+        "Bone-Weaver Matron",
+        "Soul Reclamation",
+        "Spiral Surge"
+      ],
+      "mana": [
+        "Ejzif",
+        "Ejzif",
+        "Ejzif",
+        "Ejzif",
+        "Ejzif",
+        "Ejzif",
+        "Ejzif",
+        "Ejzif",
+        "Ejzif",
+        "Ejzif",
+        "Ejzif",
+        "Ejzif",
+        "Jollish",
+        "Jollish",
+        "Jollish",
+        "Jollish",
+        "Jollish",
+        "Jollish"
+      ],
+      "graveyard": [
+        "Jollish",
+        "Glynrid",
+        "June",
+        "Rockoz",
+        "Eliondrox",
+        "Deep Scan"
+      ]
+    },
+    {
+      "battle": [
+        "Eliondrox",
+        "Qroax"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,28 @@
+{
+  "description": "Goliath Breaker attacks into Defenders with and without Fortify, of which only those with more than 3000 while blocking can block; Spark Skitterer attacks with Bloodthirst; Bastion Cub can't attack",
+  "active_player": 0,
+  "turn": 9,
+  "phase": "attack",
+  "players": [
+    {
+      "battle": [
+        "Goliath Breaker",
+        "Spark Skitterer",
+        "Bastion Cub"
+      ]
+    },
+    {
+      "battle": [
+        "Aegis Drifter",
+        "Bastion Cub",
+        "Hulor",
+        "Aegis-Plate Rhino",
+        "Siorvys, Forest Aegis",
+        {
+          "card": "Jollish",
+          "engaged": true
+        }
+      ]
+    }
+  ]
+}

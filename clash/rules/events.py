@@ -97,8 +97,14 @@ class Decision:
     reasons: tuple[Refusal, ...] = ()
     # counts the decisions of the match, so that an answer can't be taken for the answer to another one
     number: int = 0
+    # the player who can't follow `source` any more, and is not told its uid
+    source_hidden_from: int | None = None
 
     def seen_by(self, player: int) -> Self:
+        if player == self.source_hidden_from:
+            return replace(
+                self, source=None, options=(), minimum=0, maximum=0, revealed_card=None, cards=(), reasons=()
+            )
         if player == self.player:
             return self
         # the number of options would tell whether a revealed safeguard can be played, or what a deck holds
@@ -149,6 +155,8 @@ class CardMoved(Event):
     summoning_sick: bool = False
     # its place, if it has become a safeguard
     safeguard_number: int | None = None
+    # a safeguard that goes to the graveyard because the creature that broke it has Crush
+    crushed: bool = False
 
     def seen_by(self, player: int) -> Self:
         zones = {self.source, self.destination}
@@ -241,6 +249,8 @@ class AttackDeclared(Event):
     target: AttackTarget
     # the attacked creature or safeguards
     uids: tuple[int, ...]
+    # as it attacks, Bloodthirst included, which the client shows while the attack is played
+    attacker_power: int
 
 
 @dataclass(frozen=True)
@@ -248,20 +258,26 @@ class EffectTargeted(Event):
     """The cards that an effect of `source` is about to act on, which are chosen for it or picked from a zone. Each
     owner is the owner of the uid at the same place."""
 
-    source: int
+    # None for a player who can't follow the card whose effect it is any more
+    source: int | None
     zone: Zone
     uids: tuple[int, ...]
     owners: tuple[int, ...]
+    source_hidden_from: int | None = None
 
     def seen_by(self, player: int) -> Self:
         followed = [(uid, owner) for uid, owner in zip(self.uids, self.owners) if can_follow(self.zone, owner, player)]
-        return replace(self, uids=tuple(uid for uid, _ in followed), owners=tuple(owner for _, owner in followed))
+        source = None if player == self.source_hidden_from else self.source
+        uids, owners = tuple(uid for uid, _ in followed), tuple(owner for _, owner in followed)
+        return replace(self, source=source, uids=uids, owners=owners)
 
 
 @dataclass(frozen=True)
 class Blocked(Event):
     attacker: int
     blocker: int
+    # as it blocks, Fortify included, which the client shows while the battle is played
+    blocker_power: int
 
 
 @dataclass(frozen=True)

@@ -3,9 +3,12 @@ import random
 from dataclasses import asdict
 
 import pytest
-from table import CARDS, ME, OPPONENT, Table, engaged
+from table import CARDS, ME, OPPONENT, Table, card, engaged
+from test_random_matches import card_numbers
 
 from clash.cards import Zone
+from clash.client.animation import steps_for
+from clash.client.match_events import describe_event
 from clash.rules import CardMoved, DecisionKind, DecisionNeeded, Match, Phase, view_for
 
 
@@ -199,3 +202,35 @@ def test_views_and_events_can_be_written_as_json():
     assert events
     for value in [view_for(table.match, ME), *events]:
         json.dumps(asdict(value))
+
+
+# the card whose effect it is can have left for a hand by the time the effect acts
+
+RETURNS = {
+    "trigger": "play",
+    "action": "move",
+    "count": 1,
+    "itself": True,
+    "destination": "hand",
+}
+THEN_DESTROYS = {"trigger": "play", "action": "destroy", "count": 1, "side": "opponent", "zone": "battle"}
+
+
+@pytest.mark.parametrize("victims", [["Flux", "Zrul"], ["Flux"]], ids=["a choice to make", "one to destroy"])
+def test_number_of_a_card_that_went_to_a_hand_is_not_sent_to_the_opponent(victims):
+    hermit = card("Hermit", effects=[RETURNS, THEN_DESTROYS])
+    table = Table(mine={"hand": [hermit]}, theirs={"battle": victims})
+
+    events = table.play("Hermit")
+    known = {**CARDS, hermit.id: hermit}
+    in_hand = table.mine("Hermit", "hand")
+    events += table.choose(table.theirs("Flux"))
+
+    assert table.names(OPPONENT, "graveyard") == ["Flux"]
+    for event in events:
+        seen = event.seen_by(OPPONENT)
+        assert in_hand not in card_numbers(seen), seen
+        before = view_for(table.match, OPPONENT)
+        # what the opponent's game does with it
+        describe_event(seen, before, known)
+        steps_for(before, (seen,), known)

@@ -89,6 +89,8 @@ class Attack:
     # how many safeguards it has to choose; 0 if it cannot attack them
     safeguards: int
     player: bool
+    # with which it would attack, Bloodthirst included
+    power: int
     # for each creature that can be attacked
     forecasts: tuple[Forecast, ...] = ()
     # why each of the others can't be
@@ -133,6 +135,8 @@ class _Pending:
     effect: Effect
     # in its owner's battle zone, when it triggered
     position: int
+    # which object the source was then: once it has left, even if it came back, it is another one
+    object_number: int
 
 
 # a command that can pause for decisions: yields a Decision, receives the chosen cards
@@ -352,7 +356,7 @@ class Match:
             self._forecast(attacker, attacking, self._find(1 - attacker.owner, Zone.BATTLE, uid), 0)
             for uid in creatures
         )
-        return Attack(attacker.uid, creatures, safeguards, player, forecasts, tuple(refusals))
+        return Attack(attacker.uid, creatures, safeguards, player, attacking, forecasts, tuple(refusals))
 
     def _forecast(self, attacker: CardInstance, attacking: int, defender: CardInstance, fortify: int) -> Forecast:
         defending = self.power(defender) + fortify
@@ -626,7 +630,7 @@ class Match:
 
     # basic changes
 
-    def _move(self, instance: CardInstance, destination: Zone) -> None:
+    def _move(self, instance: CardInstance, destination: Zone, crushed: bool = False) -> None:
         source, old_uid = instance.zone, instance.uid
         if source is Zone.SAFEGUARDS:
             self._progress_this_turn = True
@@ -644,6 +648,11 @@ class Match:
         instance.mana_on_destroy = False
         instance.safeguard_number = number
         instance.modifiers = []
+        # it takes no part in the attack any more, also if it comes back
+        if instance is self._attacker:
+            self._attacker = None
+        if instance is self._blocker:
+            self._blocker = None
         self._events.append(
             CardMoved(
                 old_uid,
@@ -654,6 +663,7 @@ class Match:
                 instance.card.id,
                 self.is_sick(instance),
                 number,
+                crushed,
             )
         )
 
@@ -692,7 +702,7 @@ class Match:
     def _queue(self, source: CardInstance, trigger: Trigger, position: int) -> None:
         for effect in source.card.effects:
             if effect.trigger is trigger:
-                self._pending.append(_Pending(source, effect, position))
+                self._pending.append(_Pending(source, effect, position, source.object_number))
 
     def _resolve_pending(self) -> Flow:
         """The active player's triggers first, each player's from left to right. What one causes comes right after
@@ -703,7 +713,7 @@ class Match:
             )
             self._pending = []
             for pending in batch:
-                yield from effects.resolve(self, pending.effect, pending.source)
+                yield from effects.resolve(self, pending.effect, pending.source, pending.object_number)
                 yield from self._resolve_pending()
 
     def _draw(self, player: int) -> None:
@@ -760,9 +770,10 @@ class Match:
         """A Circuit card's trigger checks whether it works when it happens."""
         if not self._works(source):
             return
+        object_number = source.object_number
         for effect in source.card.effects:
             if effect.trigger is trigger:
-                yield from effects.resolve(self, effect, source)
+                yield from effects.resolve(self, effect, source, object_number)
 
     def _shuffle(self, player: int) -> None:
         """New uids for the whole deck, so that what was seen of it can't be followed."""
@@ -784,8 +795,8 @@ class Match:
         return [self._find(1 - player, zone, uid) for uid in uids]
 
     def _attack(self, attacker: CardInstance, target: AttackTarget, targets: list[CardInstance]) -> Flow:
-        self._events.append(AttackDeclared(attacker.uid, target, uids_of(targets)))
         self._attacker = attacker
+        self._events.append(AttackDeclared(attacker.uid, target, uids_of(targets), self.power(attacker)))
         self._engage([attacker])
         attacking = attacker.object_number
         attacked = [(instance, instance.object_number) for instance in targets]
@@ -801,8 +812,8 @@ class Match:
         if self._still(attacker, attacking) and (remaining if targets else defender_unprotected):
             blocker = yield from self._ask_for_blocker(attacker, target, remaining)
             if blocker:
-                self._events.append(Blocked(attacker.uid, blocker.uid))
                 self._blocker = blocker
+                self._events.append(Blocked(attacker.uid, blocker.uid, self.power(blocker)))
                 self._engage([blocker])
                 self._battle(attacker, blocker)
             elif target is AttackTarget.CREATURE:
@@ -861,8 +872,8 @@ class Match:
             return "Engaged"
         if any(modifier.prevents_blocking for modifier in card.modifiers):
             return "Can't block this turn"
-        # before Fortify, as it isn't blocking yet
-        if self.power(card) <= attacker.card.guardbreaker:
+        # the power that it would have while blocking
+        if self.power(card) + card.card.fortify <= attacker.card.guardbreaker:
             return f"Power {attacker.card.guardbreaker} or less can't block it"
         return None
 
@@ -885,7 +896,7 @@ class Match:
     def _break_safeguards(self, attacker: CardInstance, safeguards: list[CardInstance]) -> Flow:
         if Ability.CRUSH in self.abilities(attacker):
             for safeguard in safeguards:
-                self._move(safeguard, Zone.GRAVEYARD)
+                self._move(safeguard, Zone.GRAVEYARD, crushed=True)
             return
 
         owner = 1 - attacker.owner

@@ -1,0 +1,16 @@
+{
+  "description": "Attackers with Bloodthirst against Defenders with Fortify: the number on a card follows the arrow and the held Defender; a creature with a bonus, to enlarge; cards in hand to drag where they can't go",
+  "active_player": 0,
+  "turn": 9,
+  "phase": "summon",
+  "players": [
+    {
+      "hand": ["Hulor", "Jollish"],
+      "mana": ["Zrul", "Zrul", "Jollish", "Jollish"],
+      "battle": ["Qroax", "Spark Skitterer", {"card": "Magma Stalker", "power_bonus": 1000}]
+    },
+    {
+      "battle": ["Aegis Drifter", "Aegis-Plate Rhino", "Jugguro, The Protector", "Flux", {"card": "Jollish", "engaged": true}]
+    }
+  ]
+}

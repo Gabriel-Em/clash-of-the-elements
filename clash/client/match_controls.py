@@ -42,6 +42,11 @@ class Choice:
         """A single card of the board for an effect is chosen by the click on it, as the preview is on hover."""
         return self.aimed and not self.in_tray and self.minimum == self.maximum == 1
 
+    @property
+    def chained(self) -> bool:
+        """Several cards of the board, each of which keeps an arrow of its own. The last one sends them all."""
+        return self.aimed and not self.in_tray and self.minimum == self.maximum > 1
+
 
 @dataclass(frozen=True)
 class Button:
@@ -97,6 +102,8 @@ class MatchControls:
     def refused(self) -> None:
         """The server refused the last request, so nothing has changed."""
         self.waiting = False
+        if self.choice and self.choice.chained:
+            self.selected = []
         if not self.choice and not self.busy:
             self.choice = self._choice_for_decision()
 
@@ -194,6 +201,12 @@ class MatchControls:
         if self.choice and self.choice.at_once:
             self.send(self.choice.request((uid,)))
             return
+        if self.choice and self.choice.chained:
+            if uid not in self.selected:
+                self.selected.append(uid)
+                if len(self.selected) == self.choice.maximum:
+                    self.send(self.choice.request(tuple(self.selected)))
+            return
         if uid in self.selected:
             self.selected.remove(uid)
         elif not self.choice or self.choice.maximum == 1:
@@ -223,6 +236,13 @@ class MatchControls:
         self.choice = None
         self.selected = []
 
+    def take_back(self) -> bool:
+        """Takes back the target that was chosen last, if it has an arrow of its own."""
+        if not (self.choice and self.choice.chained and self.selected) or self.waiting:
+            return False
+        self.selected.pop()
+        return True
+
     def send(self, request: m.Request) -> None:
         self.waiting = True
         self.last_request = request
@@ -233,7 +253,7 @@ class MatchControls:
     def _choice_buttons(self, choice: Choice) -> list[Button]:
         chosen = tuple(self.selected)
         buttons = []
-        if choice.maximum and not choice.at_once:
+        if choice.maximum and not choice.at_once and not choice.chained:
             enabled = max(1, choice.minimum) <= len(chosen) <= choice.maximum
             buttons.append(Button(choice.confirm, lambda: self.send(choice.request(chosen)), enabled, primary=True))
         if choice.decline:

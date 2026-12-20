@@ -5,7 +5,7 @@ from table import BY_NAME, ME, OPPONENT, Table, card, engaged
 
 from clash.cards import Action, Condition, Effect, Side, Trigger, Zone
 from clash.client.match_events import apply_event, describe_event
-from clash.rules import CardMoved, DecisionKind, EffectTargeted, IllegalMove, Phase, effects, view_for
+from clash.rules import CardMoved, DecisionKind, DecisionNeeded, EffectTargeted, IllegalMove, Phase, effects, view_for
 
 
 def board(hand, mine=(), theirs=(), **my_zones):
@@ -1168,7 +1168,8 @@ ONE_OF_EACH_ACTION = {
 def resolved(effect):
     """Resolves the effect on a table with a creature to act on, choosing as little as it can."""
     table = Table(mine={"battle": ["Zrul"]}, theirs={"battle": ["Flux", engaged("Volta")]})
-    flow = effects.resolve(table.match, effect, table.find(ME, "Zrul", "battle"))
+    source = table.find(ME, "Zrul", "battle")
+    flow = effects.resolve(table.match, effect, source, source.object_number)
     decision = next(flow, None)
     while decision:
         chosen = [
@@ -1202,3 +1203,154 @@ def test_effect_that_the_engine_does_not_know_fails(unknown):
 
     with pytest.raises(TypeError, match="unheard_of"):
         resolved(Effect(Trigger.PLAY, **known, **ENEMY_CREATURE))
+
+
+# removal by power, with the limit of each card
+
+REMOVAL = [("Flare Trap", 3000), ("Grave Snare", 4000)]
+
+
+@pytest.mark.parametrize("spell, limit", REMOVAL)
+def test_removal_destroys_an_enemy_creature_up_to_its_limit(spell, limit):
+    at, over = card("At", power=limit), card("Over", power=limit + 500)
+    table = Table(mine={"hand": [spell], "battle": ["Jollish"]}, theirs={"battle": [at, over, "Jollish"]})
+
+    table.play(spell)
+
+    assert table.option_names() == ["At", "Jollish"]
+    table.choose(table.theirs("At"))
+    assert table.names(OPPONENT, "battle") == ["Over", "Jollish"]
+    assert table.names(ME, "battle") == ["Jollish"]
+
+
+@pytest.mark.parametrize("others, chosen", [(0, 0), (1, 1), (2, 2), (3, 2)])
+def test_meltdown_barrage_destroys_two_enemy_creatures_or_all_there_are(others, chosen):
+    weak = [card(f"Weak {number}", power=3000) for number in range(others)]
+    table = Table(mine={"hand": ["Meltdown Barrage"]}, theirs={"battle": [*weak, card("Strong", power=3500)]})
+
+    table.play("Meltdown Barrage")
+    if chosen:
+        assert (table.match.decision.minimum, table.match.decision.maximum) == (chosen, chosen)
+        table.choose(*table.match.decision.options[:chosen])
+
+    assert not table.match.decision
+    assert len(table.names(OPPONENT, "graveyard")) == chosen
+    assert "Strong" in table.names(OPPONENT, "battle")
+
+
+def test_breach_ignition_destroys_a_creature_and_puts_a_safeguard_of_the_opponent_into_their_graveyard():
+    at, over = card("At", power=4000), card("Over", power=4500)
+    safeguards = ["Jollish", "Flare Trap", "Zrul"]
+    table = Table(mine={"hand": ["Breach Ignition"]}, theirs={"battle": [at, over], "safeguards": safeguards})
+
+    table.play("Breach Ignition")
+    assert table.option_names() == ["At"]
+    table.choose(table.theirs("At"))
+    # the player of the spell chooses, without seeing the cards
+    assert table.match.decision.player == ME
+    assert sorted(table.match.decision.options) == sorted(table.safeguards(1, 2, 3))
+    events = table.choose(*table.safeguards(2))
+
+    # Safeguard Active doesn't apply to a safeguard that an effect puts into the graveyard
+    assert table.match.decision is None
+    assert table.names(OPPONENT, "graveyard") == ["At", "Flare Trap"]
+    assert table.names(OPPONENT, "safeguards") == ["Jollish", "Zrul"]
+    assert not any(isinstance(event, DecisionNeeded) for event in events)
+
+
+def test_breach_ignition_reaches_a_safeguard_also_without_a_creature_to_destroy():
+    table = Table(mine={"hand": ["Breach Ignition"]}, theirs={"safeguards": ["Jollish"]})
+
+    assert not table.match.actions(ME).without_targets
+    table.play("Breach Ignition")
+    table.choose(*table.safeguards(1))
+
+    assert table.names(OPPONENT, "graveyard") == ["Jollish"]
+
+
+# drawing, returning and reviving
+
+
+@pytest.mark.parametrize("name", ["Deep Scan", "Leviathan Nexus"])
+@pytest.mark.parametrize("deck, drawn", [(5, 2), (1, 1), (0, 0)])
+def test_two_cards_are_drawn_or_what_is_left(name, deck, drawn):
+    table = Table(mine={"hand": [name], "deck": ["Jollish"] * deck})
+
+    table.play(name)
+
+    assert table.names(ME, "hand") == ["Jollish"] * drawn
+
+
+def test_spiral_surge_returns_any_enemy_creature_to_its_owners_hand():
+    table = Table(mine={"hand": ["Spiral Surge"], "battle": ["Jollish"]}, theirs={"battle": ["Eliondrox", "Flux"]})
+
+    table.play("Spiral Surge")
+    assert table.option_names() == ["Eliondrox", "Flux"]
+    table.choose(table.theirs("Eliondrox"))
+
+    assert table.names(OPPONENT, "hand") == ["Eliondrox"]
+    assert table.names(ME, "battle") == ["Jollish"]
+
+
+def test_updraft_snatch_returns_enemy_mana_and_draws():
+    table = Table(mine={"hand": ["Updraft Snatch"], "deck": ["Zrul"]}, theirs={"mana": ["June", "Flux"]})
+
+    table.play("Updraft Snatch")
+    table.choose(table.theirs("June", "mana"))
+
+    assert table.names(OPPONENT, "mana") == ["Flux"]
+    assert table.names(OPPONENT, "hand") == ["June"]
+    assert table.names(ME, "hand") == ["Zrul"]
+
+
+def test_updraft_snatch_draws_also_when_the_opponent_has_no_mana():
+    table = Table(mine={"hand": ["Updraft Snatch"], "deck": ["Zrul"]})
+
+    table.play("Updraft Snatch")
+
+    assert table.names(ME, "hand") == ["Zrul"]
+
+
+@pytest.mark.parametrize("mana, returned", [(3, 2), (1, 1), (0, 0)])
+def test_trade_wind_toll_returns_two_cards_of_enemy_mana_or_all_there_are(mana, returned):
+    table = Table(mine={"hand": ["Trade-Wind Toll"]}, theirs={"mana": ["June"] * mana})
+
+    table.play("Trade-Wind Toll")
+    if returned:
+        table.choose(*table.match.decision.options[:returned])
+
+    assert table.names(OPPONENT, "hand") == ["June"] * returned
+    assert len(table.names(OPPONENT, "mana")) == mana - returned
+
+
+def test_bone_weaver_matron_revives_a_creature_with_cost_4_or_less():
+    # Glynrid costs 4 and June 5
+    graveyard = ["Glynrid", "June", "Deep Scan"]
+    table = Table(mine={"hand": ["Bone-Weaver Matron"], "graveyard": graveyard})
+
+    table.play("Bone-Weaver Matron")
+
+    assert table.option_names() == ["Glynrid"]
+
+
+def test_soul_reclamation_revives_any_creature():
+    table = Table(mine={"hand": ["Soul Reclamation"], "graveyard": ["Eliondrox", "Jollish", "Deep Scan"]})
+
+    table.play("Soul Reclamation")
+    assert table.option_names() == ["Eliondrox", "Jollish"]
+    table.choose(table.mine("Eliondrox", "graveyard"))
+
+    assert table.names(ME, "battle") == ["Eliondrox"]
+    assert table.find(ME, "Eliondrox").summoning_sick
+
+
+@pytest.mark.parametrize("name", ["Flare Trap", "Spiral Surge", "Grave Snare"])
+def test_spell_with_safeguard_active_is_played_for_free_from_a_broken_safeguard(name):
+    table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"safeguards": [name], "mana": []})
+
+    table.attack_safeguards("Zrul", 1)
+    table.choose(*table.match.decision.options)
+    table.choose(table.mine("Zrul", "battle"))
+
+    assert table.names(OPPONENT, "graveyard") == [name]
+    assert "Zrul" not in table.names(ME, "battle")

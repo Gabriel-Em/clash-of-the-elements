@@ -1,0 +1,56 @@
+{
+  "description": "Flare Trap, Meltdown Barrage, Grave Snare and Breach Ignition against creatures on both sides of their power limits; Breach Ignition also chooses one of the opponent's safeguards, one of which has Safeguard Active",
+  "active_player": 0,
+  "turn": 9,
+  "phase": "summon",
+  "players": [
+    {
+      "hand": [
+        "Flare Trap",
+        "Meltdown Barrage",
+        "Grave Snare",
+        "Breach Ignition"
+      ],
+      "mana": [
+        "Zrul",
+        "Zrul",
+        "Zrul",
+        "Zrul",
+        "Zrul",
+        "Zrul",
+        "Zrul",
+        "Zrul",
+        "Zrul",
+        "Zrul",
+        "Zrul",
+        "Zrul",
+        "Ejzif",
+        "Ejzif",
+        "Ejzif",
+        "Ejzif",
+        "Ejzif",
+        "Ejzif",
+        "Ejzif",
+        "Ejzif"
+      ]
+    },
+    {
+      "battle": [
+        "Qroax",
+        "Aegis-Plate Rhino",
+        "Zrul",
+        "Glynrid",
+        "Galewing Drake",
+        "Magma Stalker",
+        "Goliath Breaker"
+      ],
+      "safeguards": [
+        "Jollish",
+        "Spiral Surge",
+        "Hulor",
+        "Flux",
+        "Zrul"
+      ]
+    }
+  ]
+}

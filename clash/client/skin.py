@@ -154,7 +154,9 @@ def draw_dialog(painter: Painter, dialog: Dialog) -> None:
         draw_button(painter, button, Kind.PRIMARY if index == 0 else Kind.SECONDARY)
 
 
-def draw_settings(painter: Painter, panel: SettingsPanel, preferences: Preferences) -> None:
+def draw_settings(
+    painter: Painter, panel: SettingsPanel, preferences: Preferences, asks_early_attack: bool
+) -> None:
     painter.shade(0.62)
     rect = pygame.Rect(panel.rect)
     painter.panel(rect, opacity=1.0)
@@ -172,12 +174,16 @@ def draw_settings(painter: Painter, panel: SettingsPanel, preferences: Preferenc
         words = pygame.Rect(area.left + 72, area.top + 46, area.width - 92, area.height - 54)
         painter.paragraph(text, words, style.SMALL, style.SOFT_TEXT, smallest=14)
 
-    def box(mark: pygame.Rect, hovered: bool) -> None:
-        painter.nine_slice("input_9slice", mark, 8)
-        if preferences.auto_advance:
-            painter.fill(mark.inflate(-12, -12), style.CYAN)
+    def check_box(button: UIButton, title: str, text: str, on: bool) -> None:
+        def box(mark: pygame.Rect, hovered: bool) -> None:
+            painter.nine_slice("input_9slice", mark, 8)
+            if on:
+                painter.fill(mark.inflate(-12, -12), style.CYAN)
 
-    row(panel.auto_advance, texts.AUTO_ADVANCE_TITLE, texts.AUTO_ADVANCE_TEXT, box, preferences.auto_advance)
+        row(button, title, text, box, on)
+
+    check_box(panel.auto_advance, texts.AUTO_ADVANCE_TITLE, texts.AUTO_ADVANCE_TEXT, preferences.auto_advance)
+    check_box(panel.early_attack, texts.EARLY_ATTACK_TITLE, texts.EARLY_ATTACK_TEXT, asks_early_attack)
     heading = panel.asking[SafeguardAsking.ALWAYS].rect
     painter.text(texts.SAFEGUARDS_TITLE, (rect.left + 30, heading.top - 24), style.BODY, style.TEXT, Typeface.DISPLAY)
     for asking, button in panel.asking.items():

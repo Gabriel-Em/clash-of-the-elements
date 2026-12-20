@@ -342,5 +342,272 @@
     "effects": [
       {"trigger": "play", "action": "move", "count": "all", "side": "opponent", "zone": "battle", "destination": "hand", "card_type": "creature"}
     ]
+  },
+  {
+    "id": 27,
+    "slug": "fire_spark_skitterer",
+    "name": "Spark Skitterer",
+    "type": "creature",
+    "element": "Fire",
+    "cost": 1,
+    "power": 1500,
+    "race": "Lizard",
+    "text": "**Bloodthirst +500** *(+500 power while attacking.)*",
+    "bloodthirst": 500
+  },
+  {
+    "id": 28,
+    "slug": "fire_flare_trap",
+    "name": "Flare Trap",
+    "type": "spell",
+    "element": "Fire",
+    "cost": 3,
+    "text": "**Safeguard Active.** Destroy an enemy creature with power 3000 or less.",
+    "abilities": [
+      "safeguard_active"
+    ],
+    "effects": [
+      {"trigger": "play", "action": "destroy", "count": 1, "side": "opponent", "zone": "battle", "card_type": "creature", "max_power": 3000}
+    ]
+  },
+  {
+    "id": 29,
+    "slug": "fire_meltdown_barrage",
+    "name": "Meltdown Barrage",
+    "type": "spell",
+    "element": "Fire",
+    "cost": 5,
+    "text": "Destroy two enemy creatures with power 3000 or less.",
+    "effects": [
+      {"trigger": "play", "action": "destroy", "count": 2, "side": "opponent", "zone": "battle", "card_type": "creature", "max_power": 3000}
+    ]
+  },
+  {
+    "id": 30,
+    "slug": "fire_breach_ignition",
+    "name": "Breach Ignition",
+    "type": "spell",
+    "element": "Fire",
+    "cost": 6,
+    "text": "Destroy an enemy creature with power 4000 or less. Put one of your opponent's Safeguards into their graveyard.",
+    "effects": [
+      {"trigger": "play", "action": "destroy", "count": 1, "side": "opponent", "zone": "battle", "card_type": "creature", "max_power": 4000},
+      {"trigger": "play", "action": "move", "count": 1, "side": "opponent", "zone": "safeguards", "destination": "graveyard"}
+    ]
+  },
+  {
+    "id": 31,
+    "slug": "fire_overclock_drake",
+    "name": "Overclock Drake",
+    "type": "creature",
+    "element": "Fire",
+    "cost": 6,
+    "power": 5000,
+    "race": "Dragon",
+    "text": "**Rush. Crush** *(Safeguards broken by this creature go to their owner's graveyard instead of their hand.)*",
+    "abilities": [
+      "rush",
+      "crush"
+    ]
+  },
+  {
+    "id": 32,
+    "slug": "fire_magma_stalker",
+    "name": "Magma Stalker",
+    "type": "creature",
+    "element": "Fire",
+    "cost": 5,
+    "power": 4500,
+    "race": "Dragon",
+    "text": "**Hunter** *(This creature can attack ready enemy creatures with lower power.)*",
+    "abilities": [
+      "hunter"
+    ]
+  },
+  {
+    "id": 33,
+    "slug": "water_aegis_drifter",
+    "name": "Aegis Drifter",
+    "type": "creature",
+    "element": "Water",
+    "cost": 2,
+    "power": 1500,
+    "race": "Alien",
+    "text": "**Defender. Fortify +1500** *(+1500 power while blocking.)*",
+    "abilities": [
+      "defender"
+    ],
+    "fortify": 1500
+  },
+  {
+    "id": 34,
+    "slug": "water_deep_scan",
+    "name": "Deep Scan",
+    "type": "spell",
+    "element": "Water",
+    "cost": 3,
+    "text": "Draw 2 cards.",
+    "effects": [
+      {"trigger": "play", "action": "draw", "count": 2}
+    ]
+  },
+  {
+    "id": 35,
+    "slug": "water_spiral_surge",
+    "name": "Spiral Surge",
+    "type": "spell",
+    "element": "Water",
+    "cost": 4,
+    "text": "**Safeguard Active.** Return an enemy creature to its owner's hand.",
+    "abilities": [
+      "safeguard_active"
+    ],
+    "effects": [
+      {"trigger": "play", "action": "move", "count": 1, "side": "opponent", "zone": "battle", "card_type": "creature", "destination": "hand"}
+    ]
+  },
+  {
+    "id": 36,
+    "slug": "water_leviathan_nexus",
+    "name": "Leviathan Nexus",
+    "type": "creature",
+    "element": "Water",
+    "cost": 8,
+    "power": 6000,
+    "race": "Fish",
+    "text": "**Double Breaker. Unblockable.** When you summon this creature, draw 2 cards.",
+    "abilities": [
+      "double_breaker",
+      "unblockable"
+    ],
+    "effects": [
+      {"trigger": "play", "action": "draw", "count": 2}
+    ]
+  },
+  {
+    "id": 37,
+    "slug": "earth_bastion_cub",
+    "name": "Bastion Cub",
+    "type": "creature",
+    "element": "Earth",
+    "cost": 1,
+    "power": 1500,
+    "race": "Royal Beast",
+    "text": "**Defender. Cannot Attack. Fortify +500** *(+500 power while blocking.)*",
+    "abilities": [
+      "defender",
+      "cannot_attack"
+    ],
+    "fortify": 500
+  },
+  {
+    "id": 38,
+    "slug": "earth_aegis_plate_rhino",
+    "name": "Aegis-Plate Rhino",
+    "type": "creature",
+    "element": "Earth",
+    "cost": 3,
+    "power": 2500,
+    "race": "Royal Beast",
+    "text": "**Defender. Fortify +1500** *(+1500 power while blocking.)*",
+    "abilities": [
+      "defender"
+    ],
+    "fortify": 1500
+  },
+  {
+    "id": 39,
+    "slug": "earth_goliath_breaker",
+    "name": "Goliath Breaker",
+    "type": "creature",
+    "element": "Earth",
+    "cost": 6,
+    "power": 6000,
+    "race": "Giant",
+    "text": "**Double Breaker. Guardbreaker 3000** *(Creatures whose power while blocking would be 3000 or less can't block this creature.)*",
+    "abilities": [
+      "double_breaker"
+    ],
+    "guardbreaker": 3000
+  },
+  {
+    "id": 40,
+    "slug": "air_galewing_drake",
+    "name": "Galewing Drake",
+    "type": "creature",
+    "element": "Air",
+    "cost": 4,
+    "power": 3500,
+    "race": "Dragon",
+    "text": "**Hunter** *(This creature can attack ready enemy creatures with lower power.)*",
+    "abilities": [
+      "hunter"
+    ]
+  },
+  {
+    "id": 41,
+    "slug": "air_updraft_snatch",
+    "name": "Updraft Snatch",
+    "type": "spell",
+    "element": "Air",
+    "cost": 3,
+    "text": "Return a card from your opponent's mana zone to their hand. Draw a card.",
+    "effects": [
+      {"trigger": "play", "action": "move", "count": 1, "side": "opponent", "zone": "mana", "destination": "hand"},
+      {"trigger": "play", "action": "draw", "count": 1}
+    ]
+  },
+  {
+    "id": 42,
+    "slug": "air_trade_wind_toll",
+    "name": "Trade-Wind Toll",
+    "type": "spell",
+    "element": "Air",
+    "cost": 5,
+    "text": "Return two cards from your opponent's mana zone to their hand.",
+    "effects": [
+      {"trigger": "play", "action": "move", "count": 2, "side": "opponent", "zone": "mana", "destination": "hand"}
+    ]
+  },
+  {
+    "id": 43,
+    "slug": "ether_bone_weaver_matron",
+    "name": "Bone-Weaver Matron",
+    "type": "creature",
+    "element": "Ether",
+    "cost": 5,
+    "power": 3500,
+    "race": "Witch",
+    "text": "When you summon this creature, **Revive** a creature with cost 4 or less.",
+    "effects": [
+      {"trigger": "play", "action": "move", "count": 1, "side": "own", "zone": "graveyard", "destination": "battle", "card_type": "creature", "max_cost": 4}
+    ]
+  },
+  {
+    "id": 44,
+    "slug": "ether_grave_snare",
+    "name": "Grave Snare",
+    "type": "spell",
+    "element": "Ether",
+    "cost": 4,
+    "text": "**Safeguard Active.** Destroy an enemy creature with power 4000 or less.",
+    "abilities": [
+      "safeguard_active"
+    ],
+    "effects": [
+      {"trigger": "play", "action": "destroy", "count": 1, "side": "opponent", "zone": "battle", "card_type": "creature", "max_power": 4000}
+    ]
+  },
+  {
+    "id": 45,
+    "slug": "ether_soul_reclamation",
+    "name": "Soul Reclamation",
+    "type": "spell",
+    "element": "Ether",
+    "cost": 6,
+    "text": "**Revive** a creature from your graveyard.",
+    "effects": [
+      {"trigger": "play", "action": "move", "count": 1, "side": "own", "zone": "graveyard", "destination": "battle", "card_type": "creature"}
+    ]
   }
 ]

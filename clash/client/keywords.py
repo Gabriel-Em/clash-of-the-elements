@@ -57,7 +57,7 @@ def keywords_of(card: Card, abilities: Collection[Ability] | None = None) -> lis
             Keyword(
                 f"Guardbreaker {card.guardbreaker}",
                 "icon_guardbreaker",
-                f"Creatures with power {card.guardbreaker} or less can't block it.",
+                f"Creatures whose power while blocking would be {card.guardbreaker} or less can't block it.",
             )
         )
     if any(_revives(effect) for effect in card.effects):

@@ -7,7 +7,7 @@ import pytest
 from table import ME, OPPONENT, Table, card, engaged, sick
 
 from clash.cards import Ability, Zone
-from clash.rules import BattleFought, Bonus, DecisionKind, Forecast, Payment, Phase, view_for
+from clash.rules import AttackDeclared, BattleFought, Blocked, Bonus, DecisionKind, Forecast, Payment, Phase, view_for
 from clash.rules.match import Modifier
 
 GOLEM = card("Golem", power=2000)
@@ -180,7 +180,7 @@ def test_fortify_counts_while_blocking():
     assert power(table, OPPONENT, "Wall") == 1500
 
 
-def test_guardbreaker_keeps_creatures_with_that_power_or_less_from_blocking_before_fortify():
+def test_guardbreaker_keeps_creatures_from_blocking_that_have_that_power_or_less_while_they_block():
     table = Table(
         Phase.ATTACK,
         {"battle": [BREAKER]},
@@ -189,7 +189,8 @@ def test_guardbreaker_keeps_creatures_with_that_power_or_less_from_blocking_befo
 
     table.attack_safeguards("Breaker", 1)
 
-    assert table.option_names() == ["Big Wall"]
+    # Thick Wall has 4000 while it blocks, and Small Wall stays at its 3000
+    assert table.option_names() == ["Big Wall", "Thick Wall"]
 
 
 def test_hunter_attacks_ready_creatures_with_lower_power_only():
@@ -632,3 +633,68 @@ def test_view_tells_what_the_next_phase_would_allow():
 
     assert mana_phase.match.actions(ME).next_play == (mana_phase.mine("Jollish", "hand"),)
     assert [attack.attacker for attack in summon_phase.match.actions(ME).next_attacks] == [summon_phase.mine("Golem")]
+
+
+# the keywords of single cards
+
+
+def test_spark_skitterer_has_1500_power_and_500_more_while_attacking():
+    table = Table(Phase.ATTACK, {"battle": ["Spark Skitterer"]}, {"battle": [engaged(card("Equal", power=2000))]})
+
+    assert power(table, ME, "Spark Skitterer") == 1500
+    table.attack_creature("Spark Skitterer", "Equal")
+
+    assert table.names(ME, "graveyard") == ["Spark Skitterer"]
+    assert table.names(OPPONENT, "graveyard") == ["Equal"]
+
+
+# the power printed on each, and what it has while blocking
+FORTIFIED = [("Aegis Drifter", 1500, 3000), ("Aegis-Plate Rhino", 2500, 4000), ("Bastion Cub", 1500, 2000)]
+
+
+@pytest.mark.parametrize("name, printed, blocking", FORTIFIED)
+def test_defender_with_fortify_is_stronger_while_it_blocks(name, printed, blocking):
+    attacker = card("Attacker", power=blocking)
+    table = Table(Phase.ATTACK, {"battle": [attacker]}, {"battle": [name]})
+
+    assert power(table, OPPONENT, name) == printed
+    table.attack_safeguards("Attacker", 1)
+    table.choose(table.theirs(name))
+
+    assert table.names(ME, "graveyard") == ["Attacker"]
+    assert table.names(OPPONENT, "graveyard") == [name]
+
+
+@pytest.mark.parametrize("name, limit", [("Goliath Breaker", 3000)])
+def test_guardbreaker_card_can_only_be_blocked_by_more_power_than_its_limit(name, limit):
+    walls = [card("At", power=limit, abilities=["defender"]), card("Over", power=limit + 500, abilities=["defender"])]
+    table = Table(Phase.ATTACK, {"battle": [name]}, {"battle": [*walls, "Bastion Cub"]})
+
+    table.attack_safeguards(name, 1, 2)
+
+    assert table.option_names() == ["Over"]
+
+
+def test_bastion_cub_can_not_attack():
+    table = Table(Phase.ATTACK, {"battle": ["Bastion Cub"]})
+
+    assert not table.match.actions(ME).attacks
+
+
+def test_block_is_reported_with_the_power_of_the_blocker():
+    table = Table(Phase.ATTACK, {"battle": ["Eliondrox"]}, {"battle": ["Aegis Drifter"]})
+    table.attack_safeguards("Eliondrox", 1, 2)
+
+    events = table.choose(table.theirs("Aegis Drifter"))
+
+    [blocked] = [event for event in events if isinstance(event, Blocked)]
+    assert blocked.blocker_power == 3000
+
+
+def test_attack_is_reported_with_the_power_of_the_attacker():
+    table = Table(Phase.ATTACK, {"battle": ["Qroax"]}, {"battle": [engaged("Jollish")]})
+
+    events = table.attack_creature("Qroax", "Jollish")
+
+    [declared] = [event for event in events if isinstance(event, AttackDeclared)]
+    assert declared.attacker_power == 3000

@@ -12,7 +12,7 @@ It is a Python remake of [Clash of the Elements](https://github.com/Gabriel-Em/C
 
 # About this remake
 
-The 26 cards and the turn structure come from the original, ten of the cards with revised texts. The code is new: a `pygame` client and a server that talk over WebSockets. The main differences are:
+The turn structure and the first 26 cards come from the original, ten of the cards with revised texts. 19 new cards have joined them so far. The code is new: a `pygame` client and a server that talk over WebSockets. The main differences are:
 
 - **The server runs the rules.** In the original, each client worked out the results itself. Here the server checks every move and sends each player only what they are allowed to see.
 - **Cards do what they say.** Effects follow the card texts, so "creature" never includes spells. Effects that have a valid card must be used.
@@ -228,7 +228,7 @@ Running out of time never loses a match by itself, however often it happens.
 | Match | Drag an arrow from one of your creatures to what it attacks | Attacks an engaged creature, a safeguard, or, once they have no safeguards left, your opponent: their portrait slides in from the top as soon as you hold a creature that can attack them, and the arrow is let go on it. During the Mana or Summon phase this also skips the phases before the attack, after asking |
 | Match | Left click on one of your creatures, then on what it attacks | The same as dragging the arrow |
 | Match | Drag a Defender onto what is attacked, marked **Block** | Blocks, when your opponent attacks and you are asked: onto the attacked safeguard, either of two, the attacked creature, or your portrait for an attack on you, which slides in while your hand slides away. Left click on the Defender, then on the mark, does the same |
-| Match | Left click on a card for an effect | Chooses it: at once when the effect takes one card of the board, otherwise it can be taken back until Confirm. Cards of a graveyard are always chosen with Confirm, next to Close above the graveyards, which says how many are chosen. An arrow runs from the card whose effect it is to the mouse. Cards that can be chosen glow blue and chosen ones glow gold, while those that can't be chosen are dimmed |
+| Match | Left click on a card for an effect | Chooses it: at once when the effect takes one card of the board. When it takes several, an arrow stays on each card clicked while another follows the mouse, and the last click sends them all. Right click or Escape takes back the last arrow. Cards of a graveyard are chosen with Confirm, next to Close above the graveyards, which says how many are chosen. An arrow can also be dragged from the card whose effect it is. Cards that can be chosen glow faintly, chosen ones glow gold, those that can't be chosen are dimmed, and the cursor over them is forbidden |
 | Match | Drag the broken safeguard that is shown large beside the banner onto your hand, or, if it has Safeguard Active, onto the battle zone | Takes it to your hand, or plays it for free; clicking it and then the place does the same, and the buttons on the right do too |
 | Match | Right click or Escape while holding a card or an arrow | Puts it back. With two arrows, takes back the first |
 | Match | Escape | Closes the graveyards, or deselects your mana |
@@ -237,11 +237,11 @@ Running out of time never loses a match by itself, however often it happens.
 
 While you hold a card, the zones that it can go to light up, along with the mana that would pay for it. Without mana that you selected yourself, the game chooses it, and tries to leave the other cards of your hand payable. A card that can't go where it was let go returns to the hand, and the banner in the middle says why. Otherwise that banner only appears when there is something to say or to choose.
 
-An arrow follows the mouse wherever it goes, and what letting go would attack lights up under it. Pointing it at a creature shows both powers and which of them the battle would destroy, and pointing it at something that can't be attacked says why when you let go. A Double Breaker breaks two safeguards: its first arrow stays where it was let go, and a second one follows the mouse to the other. When you are attacked, the arrow of the attack stays on the board, the Defenders that can block glow, and **Block** marks what is attacked; holding a Defender over the mark makes the Defender, the attacker and what would be saved glow green, bends the arrow of the attack onto the Defender, says in the banner that letting go blocks, and shows what the battle would do. A Defender on either of two attacked safeguards blocks the whole attack. Let go there, the Defender flies back to its place and blocks from there.
+While you hold an arrow, only the attacker and what it can reach stay lit, faintly, everything else is dimmed, and the cursor over it is forbidden. The arrow follows the mouse wherever it goes, and what letting go would attack lights up under it. Pointing it at a creature shows both powers and which of them the battle would destroy, and pointing it at something that can't be attacked says why when you let go. A Double Breaker breaks two safeguards: its first arrow stays where it was let go, and a second one follows the mouse to the other. When you are attacked, the arrow of the attack stays on the board, the Defenders that can block glow, and **Block** marks what is attacked; holding a Defender over the mark makes the Defender, the attacker and what would be saved glow green, bends the arrow of the attack onto the Defender, says in the banner that letting go blocks, and shows what the battle would do. A Defender on either of two attacked safeguards blocks the whole attack. Let go there, the Defender flies back to its place and blocks from there.
 
-The button that passes is always at the same place on the right and says what it does: **Skip mana**, **To attack**, **End turn**. The gear at the bottom right opens the settings. With **Auto-advance** on, the Mana and Summon phases pass by themselves once there is nothing left to do in them. The Attack phase never does, so a turn only ends when you end it or its time runs out. What happens to your broken safeguards is one of three choices. **Ask me every time**, the default, asks about each one. **Ask only for Safeguard Active** sends a safeguard that couldn't be played to your hand at once and only asks about one that could; your opponent can then tell when you have one, which the game says before the choice is made. **Never ask me** sends every one to your hand, also one with Safeguard Active, and several broken at once go in the order of their numbers. Both settings are kept in `preferences.json` in the current folder.
+The button that passes is always at the same place on the right and says what it does: **Skip mana**, **To attack**, **End turn**. The gear at the bottom right opens the settings. With **Auto-advance** on, the Mana and Summon phases pass by themselves once there is nothing left to do in them. The Attack phase never does, so a turn only ends when you end it or its time runs out. What happens to your broken safeguards is one of three choices. **Ask me every time**, the default, asks about each one. **Ask only for Safeguard Active** sends a safeguard that couldn't be played to your hand at once and only asks about one that could; your opponent can then tell when you have one, which the game says before the choice is made. **Never ask me** sends every one to your hand, also one with Safeguard Active, and several broken at once go in the order of their numbers. Both settings are kept in `preferences.json` in the current folder. The panel also switches the question before an attack that skips a phase on again after **Don't ask again**.
 
-In the chat of a match your name is cyan and your opponent's gold. The mouse wheel scrolls it row by row, and a click on a message copies its text. In its text field a click puts the cursor between two letters, dragging selects, a double click selects a word, and Ctrl+C, Ctrl+X, Ctrl+V and Ctrl+A copy, cut, paste and select everything. Creatures in the battle zone show the power that they have now, in green when it is more than is printed and in red when it is less, and the icons of the abilities that they have now along their right edge; a Defender that can't block shows the shield crossed in red in the place of its own icon, and one that an effect gives Defender is shown in green. The inspector lists what lasts under the title Aura, in green when it helps and in red when it harms, and shows a cancelled Defender struck through. Two more marks can appear on them: a **moon** means that it can't attack this turn, and a **crystal with a skull** means that it goes to its owner's mana zone when it is destroyed.
+In the chat of a match your name is cyan and your opponent's gold. The mouse wheel scrolls it row by row, and a click on a message copies its text. In its text field a click puts the cursor between two letters, dragging selects, a double click selects a word, and Ctrl+C, Ctrl+X, Ctrl+V and Ctrl+A copy, cut, paste and select everything. A line of light divides the two sides of the board, on every arena. Creatures in the battle zone show the power that they have now, an attacker with Bloodthirst and a blocker with Fortify as soon as the arrow is over what it can reach or the Defender over the mark, in green when it is more than is printed and in red when it is less, and the icons of the abilities that they have now along their right edge; a Defender that can't block shows the shield crossed in red in the place of its own icon, and one that an effect gives Defender is shown in green. The inspector lists what lasts under the title Aura, in green when it helps and in red when it harms, and shows a cancelled Defender struck through. Two more marks can appear on them: a **moon** means that it can't attack this turn, and a **crystal with a skull** means that it goes to its owner's mana zone when it is destroyed.
 
 # Building and running
 
@@ -283,6 +283,8 @@ It connects to a server on this computer, unless there is a [settings file](#con
 With **Remember me** ticked, the next start only needs a click on Log in. The login is kept in `remembered_login.json` in the current folder, without the password: the file contains a token that works only for this server. Don't share it, because whoever has it can log in. To forget the login, untick the box and log in once.
 
 Some questions, such as whether to skip putting a card into mana or to play a spell that has nothing to target, have a **Don't ask again** box. What is hidden is kept in `hidden_notices.json` in the current folder; deleting the file shows every question again.
+
+Under WSL, start it with `tools/gpu.sh clash.client` to draw with the graphics card, see [Checking the graphics](#checking-the-graphics).
 
 With pip, activate the environment and leave out `uv run` in all these commands.
 
@@ -343,10 +345,15 @@ uv run python -m clash.client.render_check
 ```
 In the folder `program` of the Windows package, the same is `python.exe -m clash.client.render_check`.
 
-WSL draws with the processor unless it is told otherwise, which is too slow for large windows. To use the graphics card there, start the client and the check with `GALLIUM_DRIVER=d3d12` in front:
+WSL draws with the processor unless it is told otherwise, which is too slow for large windows. `tools/gpu.sh` uses the graphics card there. It takes what would follow `uv run python -m`, so any module of the project runs with it, and the windows that `tools.duel` starts use the card too:
 ```
-GALLIUM_DRIVER=d3d12 uv run python -m clash.client
+tools/gpu.sh clash.client
+tools/gpu.sh clash.client.render_check
+tools/gpu.sh tools.duel Deaths Blocking
+tools/gpu.sh tools.duel --position live_numbers
+tools/gpu.sh tools.gallery
 ```
+On other systems it changes nothing, and the client packaged for Windows uses the graphics card by itself.
 
 #### Running the tests
 ```
@@ -389,6 +396,7 @@ To skip logging in and meeting in a room, the duel starts such a server together
 ```
 uv run python -m tools.duel Deaths Blocking
 ```
+Under WSL, `tools/gpu.sh tools.duel Deaths Blocking` draws both windows with the graphics card, see [Checking the graphics](#checking-the-graphics).
 
 #### Starting in the middle of a match
 

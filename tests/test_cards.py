@@ -48,6 +48,25 @@ PRINTED = [
     (24, "June", "creature", "Water", 5, 3000, "Elemental"),
     (25, "Orkallion", "creature", "Water", 4, 3000, "Fish"),
     (26, "Tsunami", "spell", "Water", 6, None, None),
+    (27, "Spark Skitterer", "creature", "Fire", 1, 1500, "Lizard"),
+    (28, "Flare Trap", "spell", "Fire", 3, None, None),
+    (29, "Meltdown Barrage", "spell", "Fire", 5, None, None),
+    (30, "Breach Ignition", "spell", "Fire", 6, None, None),
+    (31, "Overclock Drake", "creature", "Fire", 6, 5000, "Dragon"),
+    (32, "Magma Stalker", "creature", "Fire", 5, 4500, "Dragon"),
+    (33, "Aegis Drifter", "creature", "Water", 2, 1500, "Alien"),
+    (34, "Deep Scan", "spell", "Water", 3, None, None),
+    (35, "Spiral Surge", "spell", "Water", 4, None, None),
+    (36, "Leviathan Nexus", "creature", "Water", 8, 6000, "Fish"),
+    (37, "Bastion Cub", "creature", "Earth", 1, 1500, "Royal Beast"),
+    (38, "Aegis-Plate Rhino", "creature", "Earth", 3, 2500, "Royal Beast"),
+    (39, "Goliath Breaker", "creature", "Earth", 6, 6000, "Giant"),
+    (40, "Galewing Drake", "creature", "Air", 4, 3500, "Dragon"),
+    (41, "Updraft Snatch", "spell", "Air", 3, None, None),
+    (42, "Trade-Wind Toll", "spell", "Air", 5, None, None),
+    (43, "Bone-Weaver Matron", "creature", "Ether", 5, 3500, "Witch"),
+    (44, "Grave Snare", "spell", "Ether", 4, None, None),
+    (45, "Soul Reclamation", "spell", "Ether", 6, None, None),
 ]
 
 
@@ -69,7 +88,7 @@ def test_card_has_text(card):
 def test_cards_name_their_entries_in_the_card_list():
     slugs = {card.name: card.slug for card in CARDS.values()}
 
-    assert len(set(slugs.values())) == 26
+    assert len(set(slugs.values())) == 45
     assert slugs["Zrul"] == "fire_zrul"
     assert slugs["Murriephan, The Puny"] == "earth_murriephan_the_puny"
     assert slugs["Siorvys, Forest Aegis"] == "earth_siorvys_forest_aegis"
@@ -88,18 +107,34 @@ def test_abilities():
         "Zrul": {Ability.RUSH},
         "Glynrid": {Ability.DEFENDER},
         "Orkallion": {Ability.UNBLOCKABLE},
+        "Flare Trap": {Ability.SAFEGUARD_ACTIVE},
+        "Overclock Drake": {Ability.RUSH, Ability.CRUSH},
+        "Magma Stalker": {Ability.HUNTER},
+        "Aegis Drifter": {Ability.DEFENDER},
+        "Spiral Surge": {Ability.SAFEGUARD_ACTIVE},
+        "Leviathan Nexus": {Ability.DOUBLE_BREAKER, Ability.UNBLOCKABLE},
+        "Bastion Cub": {Ability.DEFENDER, Ability.CANNOT_ATTACK},
+        "Aegis-Plate Rhino": {Ability.DEFENDER},
+        "Goliath Breaker": {Ability.DOUBLE_BREAKER},
+        "Galewing Drake": {Ability.HUNTER},
+        "Grave Snare": {Ability.SAFEGUARD_ACTIVE},
     }
 
     assert {card.name: set(card.abilities) for card in CARDS.values() if card.abilities} == expected
 
 
-def test_only_qroax_has_bloodthirst():
-    assert {card.name: card.bloodthirst for card in CARDS.values() if card.bloodthirst} == {"Qroax": 1000}
+def test_bloodthirst():
+    expected = {"Qroax": 1000, "Spark Skitterer": 500}
+
+    assert {card.name: card.bloodthirst for card in CARDS.values() if card.bloodthirst} == expected
 
 
-def test_only_siorvys_has_fortify_and_no_card_of_the_collection_has_guardbreaker_or_an_aura_yet():
-    assert {card.name: card.fortify for card in CARDS.values() if card.fortify} == {"Siorvys, Forest Aegis": 1500}
-    assert not [card.name for card in CARDS.values() if card.guardbreaker or card.auras]
+def test_fortify_and_guardbreaker_and_no_card_of_the_collection_has_an_aura_yet():
+    fortify = {"Siorvys, Forest Aegis": 1500, "Aegis Drifter": 1500, "Bastion Cub": 500, "Aegis-Plate Rhino": 1500}
+
+    assert {card.name: card.fortify for card in CARDS.values() if card.fortify} == fortify
+    assert {card.name: card.guardbreaker for card in CARDS.values() if card.guardbreaker} == {"Goliath Breaker": 3000}
+    assert not [card.name for card in CARDS.values() if card.auras]
 
 
 def destroy(trigger, side, count, max_power=None, others_only=False):
@@ -117,6 +152,7 @@ def move(side, zone, destination, count, creatures_only, trigger=Trigger.PLAY, *
 
 
 DRAW_ONE = Effect(Trigger.PLAY, Action.DRAW, count=1)
+DRAW_TWO = Effect(Trigger.PLAY, Action.DRAW, count=2)
 
 EFFECTS = {
     "Baraq": [
@@ -164,6 +200,20 @@ EFFECTS = {
     "Jollish": [DRAW_ONE],
     "June": [move(Side.BOTH, Zone.BATTLE, Zone.HAND, None, creatures_only=True, max_power=3000, others_only=True)],
     "Tsunami": [move(Side.OPPONENT, Zone.BATTLE, Zone.HAND, None, creatures_only=True)],
+    "Flare Trap": [destroy(Trigger.PLAY, Side.OPPONENT, 1, max_power=3000)],
+    "Meltdown Barrage": [destroy(Trigger.PLAY, Side.OPPONENT, 2, max_power=3000)],
+    "Breach Ignition": [
+        destroy(Trigger.PLAY, Side.OPPONENT, 1, max_power=4000),
+        move(Side.OPPONENT, Zone.SAFEGUARDS, Zone.GRAVEYARD, 1, creatures_only=False),
+    ],
+    "Deep Scan": [DRAW_TWO],
+    "Spiral Surge": [move(Side.OPPONENT, Zone.BATTLE, Zone.HAND, 1, creatures_only=True)],
+    "Leviathan Nexus": [DRAW_TWO],
+    "Updraft Snatch": [move(Side.OPPONENT, Zone.MANA, Zone.HAND, 1, creatures_only=False), DRAW_ONE],
+    "Trade-Wind Toll": [move(Side.OPPONENT, Zone.MANA, Zone.HAND, 2, creatures_only=False)],
+    "Bone-Weaver Matron": [move(Side.OWN, Zone.GRAVEYARD, Zone.BATTLE, 1, creatures_only=True, max_cost=4)],
+    "Grave Snare": [destroy(Trigger.PLAY, Side.OPPONENT, 1, max_power=4000)],
+    "Soul Reclamation": [move(Side.OWN, Zone.GRAVEYARD, Zone.BATTLE, 1, creatures_only=True)],
 }
 
 

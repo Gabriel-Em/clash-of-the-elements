@@ -362,6 +362,8 @@ class MatchState:
     opponent_seconds_left: int | None
     # one of ARENAS, the same for both players
     arena: str
+    # the ids of the cards that the player's own deck holds, for making their images in advance
+    deck: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True)

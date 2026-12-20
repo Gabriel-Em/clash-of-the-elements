@@ -1,0 +1,48 @@
+{
+  "description": "Deep Scan, Updraft Snatch and Trade-Wind Toll: drawing, and returning one and two cards of the opponent's mana",
+  "active_player": 0,
+  "turn": 9,
+  "phase": "summon",
+  "players": [
+    {
+      "hand": [
+        "Deep Scan",
+        "Updraft Snatch",
+        "Trade-Wind Toll"
+      ],
+      "mana": [
+        "Jollish",
+        "Jollish",
+        "Jollish",
+        "Jollish",
+        "Jollish",
+        "Jollish",
+        "Volta",
+        "Volta",
+        "Volta",
+        "Volta",
+        "Volta",
+        "Volta",
+        "Volta",
+        "Volta"
+      ],
+      "deck": [
+        "June",
+        "Tsunami",
+        "Zrul",
+        "Flux",
+        "Qroax",
+        "Hulor"
+      ]
+    },
+    {
+      "mana": [
+        "June",
+        "Zrul",
+        "Terrane",
+        "Volta",
+        "Ejzif"
+      ]
+    }
+  ]
+}

@@ -14,6 +14,7 @@ from clash.client.board import (
     DEFENDED,
     GRANTED,
     SELECTED,
+    TARGET,
     Board,
     dims,
     glowing_zones,
@@ -30,6 +31,7 @@ from clash.client.match_moves import Area
 from clash.client.match_panels import AURA_ICON, AVATARS, Aura, MatchChat, Plate, avatars_for, mana_by_element
 from clash.client.painter import Painter
 from clash.client.preferences import Preferences, SafeguardAsking
+from clash.client.screens import match as match_screen
 from clash.client.screens.match import MatchScreen, _describe_state
 from clash.client.style import Typeface
 from clash.protocol import messages as m
@@ -46,7 +48,9 @@ class MatchWindow(Window):
         self.table, self.player = table, player
         self.connect()
         self.receive(m.LoggedIn(PROFILE, (m.DeckInfo(1, "Deck", ANY_DECK),), None))
-        self.receive(m.MatchState("Bobby", view_for(table.match, player), (), None, "match_arena_1"))
+        # as the server does, the cards that the player owns
+        deck = tuple(sorted({instance.card.id for zone in table.match.zones[player].values() for instance in zone}))
+        self.receive(m.MatchState("Bobby", view_for(table.match, player), (), None, "match_arena_1", deck))
         assert isinstance(self.app.screen, MatchScreen)
 
     @property
@@ -552,7 +556,7 @@ def test_both_zones_glow_while_a_card_that_could_be_played_is_held_during_mana()
     assert glowing_zones(window.screen.controls) == {Zone.MANA}
 
 
-def test_only_what_the_arrow_is_over_lights_up_and_the_arrow_follows_the_mouse():
+def test_what_the_arrow_is_over_lights_up_above_the_rest_and_the_arrow_follows_the_mouse():
     table = Table(Phase.ATTACK, {"battle": ["Rockoz"]})
     window = MatchWindow(table)
     window.click_card(table.mine("Rockoz"))
@@ -561,13 +565,13 @@ def test_only_what_the_arrow_is_over_lights_up_and_the_arrow_follows_the_mouse()
     fourth, fifth = (next(p.rect for p in window.screen.board.cards if p.view.uid == uid) for uid in safeguards[3:])
     assert glowing_zones(controls) == set()
     assert highlights(controls)[table.mine("Rockoz")] == ATTACKER
-    assert not any(uid in highlights(controls) for uid in safeguards)
+    assert {highlights(controls)[uid] for uid in safeguards} == {TARGET}
 
     window.hover(fourth.center)
     assert [uid for uid in safeguards if highlights(controls).get(uid) == SELECTED] == [safeguards[3]]
     window.hover(((fourth.right + fifth.left) // 2, fourth.centery))
 
-    assert not any(uid in highlights(controls) for uid in safeguards)
+    assert {highlights(controls)[uid] for uid in safeguards} == {TARGET}
 
 
 def test_attacking_safeguards_by_clicks_only():
@@ -758,7 +762,9 @@ def test_the_portrait_of_the_opponent_glows_red_while_the_arrow_is_over_it(monke
     monkeypatch.setattr(painter, "disc", lambda center, radius, color, **options: lights.append((color, options)))
 
     window.screen._draw_portraits(painter)
-    assert lights == []
+    # faintly, as anything that the arrow can reach
+    assert [(color, options["light"]) for color, options in lights] == [(TARGET.color, TARGET.strength)]
+    lights.clear()
     window.hover(layout.OPPONENT_PORTRAIT.center)
     window.screen._draw_portraits(painter)
 
@@ -788,8 +794,8 @@ def test_cursor_shows_what_an_arrow_would_do():
     window.click_card(table.mine("Zrul", "battle"))
 
     assert cursor_at(window, window.card_position(table.theirs("Volta"))) == Cursor.ATTACK
-    assert cursor_at(window, window.card_position(table.theirs("Flux"))) == Cursor.TARGET
-    assert cursor_at(window, OWN_ZONES[Zone.MANA].center) == Cursor.TARGET
+    assert cursor_at(window, window.card_position(table.theirs("Flux"))) == Cursor.FORBIDDEN
+    assert cursor_at(window, (700, 300)) == Cursor.TARGET
 
 
 def test_attack_from_the_summon_phase_asks_first():
@@ -1098,7 +1104,7 @@ def test_defender_held_over_the_guard_shows_what_blocking_would_do():
     jugguro, zrul = table.theirs("Jugguro, The Protector"), table.mine("Zrul", "battle")
     [attacked] = table.safeguards(3, player=OPPONENT)
     window.click_card(jugguro)
-    assert cursor_at(window, window.card_position(zrul)) == Cursor.GRABBING
+    assert cursor_at(window, window.card_position(zrul)) == Cursor.GRABBING_FORBIDDEN
 
     assert cursor_at(window, guard(window).center) == Cursor.BLOCK
 
@@ -1607,9 +1613,10 @@ def test_cursor_shows_what_letting_go_would_do():
     window.click_card(table.mine("Jollish"))
 
     assert cursor_at(window, OWN_ZONES[Zone.BATTLE].center) == Cursor.GRABBING
-    assert cursor_at(window, OPPONENT_ZONES[Zone.BATTLE].center) == Cursor.FORBIDDEN
+    assert cursor_at(window, OPPONENT_ZONES[Zone.BATTLE].center) == Cursor.GRABBING_FORBIDDEN
     assert cursor_at(window, window.card_position(table.mine("June", "mana"))) == Cursor.POINT
-    assert cursor_at(window, (OWN_ZONES[Zone.MANA].right - 20, OWN_ZONES[Zone.MANA].centery)) == Cursor.FORBIDDEN
+    own_mana = OWN_ZONES[Zone.MANA]
+    assert cursor_at(window, (own_mana.right - 20, own_mana.centery)) == Cursor.GRABBING_FORBIDDEN
 
 
 def test_cursor_forbids_the_battle_zone_for_a_card_that_cant_be_paid():
@@ -1617,7 +1624,7 @@ def test_cursor_forbids_the_battle_zone_for_a_card_that_cant_be_paid():
     window = MatchWindow(table)
     window.click_card(table.mine("Baraq"))
 
-    assert cursor_at(window, OWN_ZONES[Zone.BATTLE].center) == Cursor.FORBIDDEN
+    assert cursor_at(window, OWN_ZONES[Zone.BATTLE].center) == Cursor.GRABBING_FORBIDDEN
     assert cursor_at(window, OWN_ZONES[Zone.MANA].center) == Cursor.GRABBING
 
 
@@ -2141,7 +2148,7 @@ def test_cursor_over_a_revealed_safeguard_is_the_hand_and_it_is_carried_to_where
     assert cursor_at(window, layout.REVEALED.center) == Cursor.GRAB
     window.click_at(layout.REVEALED.center)
     assert cursor_at(window, OWN_ZONES[Zone.HAND].center) == Cursor.GRABBING
-    assert cursor_at(window, OWN_ZONES[Zone.BATTLE].center) == Cursor.FORBIDDEN
+    assert cursor_at(window, OWN_ZONES[Zone.BATTLE].center) == Cursor.GRABBING_FORBIDDEN
 
 
 # what a creature is now
@@ -2953,14 +2960,17 @@ def test_two_players_never_have_the_same_avatar_and_both_see_the_same_ones():
 
 
 def test_cards_are_prepared_before_they_appear():
-    window = MatchWindow(Table())
+    table = Table()
+    window = MatchWindow(table)
     painter = window.app.painter
     window.frames(400)
     made = []
     display = window.app.display
     display.texture = lambda surface, additive=False: made.append(surface.get_size())
 
-    for card in CARDS.values():
+    owned = {instance.card for zone in table.match.zones[ME].values() for instance in zone}
+    assert len(owned) > 3
+    for card in owned:
         for face, width in (
             (Face.COMPACT, 140),
             (Face.COMPACT, 94),
@@ -2974,3 +2984,270 @@ def test_cards_are_prepared_before_they_appear():
             painter.card(card, face, (500, 500), (width, round(width * 1.4)))
 
     assert made == []
+
+
+def test_images_are_made_in_advance_of_the_cards_of_the_own_deck_and_no_others(monkeypatch):
+    prepared = []
+    monkeypatch.setattr(Painter, "prepare_card", lambda self, card, face, width: prepared.append(card.name))
+    window = Window()
+    window.connect()
+    window.receive(m.LoggedIn(PROFILE, (m.DeckInfo(1, "Deck", ANY_DECK),), None))
+    deck = tuple(BY_NAME[name].id for name in ("Rockoz", "Tsunami"))
+    view = view_for(Table(mine={"hand": ["Flux"]}).match, ME)
+
+    window.receive(m.MatchState("Bobby", view, (), None, "match_arena_1", deck))
+    window.frames(5)
+
+    assert list(dict.fromkeys(prepared)) == ["Flux", "Rockoz", "Tsunami"]
+
+
+def test_safeguard_of_the_opponent_is_chosen_for_an_effect_by_clicking_it():
+    table = Table(mine={"hand": ["Breach Ignition"]}, theirs={"safeguards": ["Jollish", "Zrul"]})
+    table.play("Breach Ignition")
+    window = MatchWindow(table)
+    assert window.shows("Breach Ignition: Choose a safeguard of your opponent to put into their graveyard.")
+
+    window.click_card(table.safeguards(2)[0])
+
+    assert window.sent == [m.Answer(tuple(table.safeguards(2)), table.match.decision.number)]
+
+
+# effects that choose several cards of the board: an arrow to each, sent with the last
+
+
+def barrage_window():
+    table = Table(mine={"hand": ["Meltdown Barrage"]}, theirs={"battle": ["Jollish", "Qroax", "Eliondrox"]})
+    table.play("Meltdown Barrage")
+    return table, MatchWindow(table)
+
+
+def arrows_drawn(window, monkeypatch):
+    """Where the arrows of the next frame start and end."""
+    drawn = []
+    monkeypatch.setattr(match_screen, "draw_arrow", lambda painter, start, end, length: drawn.append((start, end)))
+    window.app.draw()
+    return drawn
+
+
+def test_first_target_of_several_keeps_its_arrow_and_a_second_one_follows_the_mouse(monkeypatch):
+    table, window = barrage_window()
+    spell = rect_of(window, table.mine("Meltdown Barrage", "battle")).center
+    jollish = rect_of(window, table.theirs("Jollish")).center
+
+    window.click_card(table.theirs("Jollish"))
+    window.hover((700, 300))
+
+    assert window.sent == []
+    assert window.shows("1 / 2")
+    assert not window.shows("Confirm")
+    assert arrows_drawn(window, monkeypatch) == [(spell, jollish), (spell, (700, 300))]
+
+
+def test_effect_is_sent_with_the_click_on_its_last_target():
+    table, window = barrage_window()
+
+    window.click_card(table.theirs("Jollish"))
+    # the same one again is not a second target
+    window.click_card(table.theirs("Jollish"))
+    assert window.sent == []
+    window.click_card(table.theirs("Qroax"))
+
+    [answer] = window.sent
+    assert answer.chosen == (table.theirs("Jollish"), table.theirs("Qroax"))
+
+
+@pytest.mark.parametrize("taking_back", ["right click", "escape"])
+def test_pinned_arrow_of_an_effect_can_be_taken_back(taking_back):
+    table, window = barrage_window()
+    window.click_card(table.theirs("Jollish"))
+
+    if taking_back == "escape":
+        window.press(pygame.K_ESCAPE)
+    else:
+        window.click_at((700, 300), pygame.BUTTON_RIGHT)
+
+    assert window.screen.controls.selected == []
+    window.click_card(table.theirs("Qroax"), table.theirs("Eliondrox"))
+    assert window.sent == []  # Eliondrox is too strong
+
+
+def test_arrow_of_an_effect_can_be_dragged_from_the_card_to_its_target():
+    table, window = barrage_window()
+    spell = window.card_position(table.mine("Meltdown Barrage", "battle"))
+
+    window.drag(spell, window.card_position(table.theirs("Jollish")))
+    window.drag(spell, window.card_position(table.theirs("Qroax")))
+
+    [answer] = window.sent
+    assert set(answer.chosen) == {table.theirs("Jollish"), table.theirs("Qroax")}
+
+
+def test_two_cards_of_the_opponents_mana_are_chosen_with_arrows():
+    table = Table(mine={"hand": ["Trade-Wind Toll"]}, theirs={"mana": ["June", "Zrul", "Flux"]})
+    table.play("Trade-Wind Toll")
+    window = MatchWindow(table)
+    june, flux = table.theirs("June", "mana"), table.theirs("Flux", "mana")
+
+    window.click_card(june, flux)
+
+    [answer] = window.sent
+    assert answer.chosen == (june, flux)
+
+
+@pytest.mark.parametrize("name", ["Eliondrox", "Zrul"])
+def test_cursor_is_forbidden_over_a_card_that_an_effect_can_not_choose(name):
+    table = Table(
+        mine={"hand": ["Meltdown Barrage"], "battle": ["Zrul"]}, theirs={"battle": ["Jollish", "Eliondrox"]}
+    )
+    table.play("Meltdown Barrage")
+    window = MatchWindow(table)
+    card = table.theirs(name) if name == "Eliondrox" else table.mine(name, "battle")
+
+    assert cursor_at(window, window.card_position(card)) == Cursor.FORBIDDEN
+    assert cursor_at(window, window.card_position(table.theirs("Jollish"))) == Cursor.TARGET
+
+
+def test_cursor_is_forbidden_over_a_card_of_a_graveyard_that_can_not_be_chosen():
+    table = Table(mine={"hand": ["Ejzif"], "graveyard": ["Flux", "Eliondrox"]})
+    table.play("Ejzif")
+    window = MatchWindow(table)
+
+    assert cursor_at(window, window.card_position(table.mine("Eliondrox", "graveyard"))) == Cursor.FORBIDDEN
+
+
+# while an attack is aimed, only what it can reach stays lit
+
+
+def test_only_the_attacker_and_what_it_can_attack_stay_lit_while_the_arrow_is_held():
+    table = Table(
+        Phase.ATTACK,
+        {"battle": ["Zrul", "Flux"], "hand": ["Jollish"]},
+        {"battle": [engaged("Volta"), "Qroax"]},
+    )
+    window = MatchWindow(table)
+    controls = window.screen.controls
+    zrul, volta, qroax = table.mine("Zrul", "battle"), table.theirs("Volta"), table.theirs("Qroax")
+    safeguards = table.safeguards(1, 2, 3, 4, 5)
+    others = [qroax, table.mine("Flux", "battle"), table.mine("Jollish", "hand")]
+    others += [card.uid for card in table.match.zones[ME][Zone.MANA]]
+
+    window.click_card(zrul)
+    lit = highlights(controls)
+
+    assert lit[zrul] == ATTACKER
+    assert {lit[uid] for uid in (volta, *safeguards)} == {TARGET}
+    assert not any(dims(controls, uid, lit.get(uid)) for uid in (zrul, volta, *safeguards))
+    assert all(dims(controls, uid, lit.get(uid)) for uid in others)
+
+    window.hover(window.card_position(volta))
+    assert highlights(controls)[volta] == SELECTED
+    assert highlights(controls)[safeguards[0]] == TARGET
+
+    window.press(pygame.K_ESCAPE)
+    assert TARGET not in highlights(controls).values()
+    assert not any(dims(controls, uid, highlights(controls).get(uid)) for uid in others)
+
+
+def test_what_an_effect_can_choose_is_lit_faintly_and_the_card_under_the_mouse_strongly():
+    table, window = barrage_window()
+    jollish, qroax = table.theirs("Jollish"), table.theirs("Qroax")
+    window.hover(window.card_position(jollish))
+
+    lit = highlights(window.screen.controls, jollish)
+
+    assert (lit[jollish], lit[qroax]) == (SELECTED, TARGET)
+    assert TARGET.strength < SELECTED.strength and not TARGET.edge
+
+
+
+def test_cursor_is_forbidden_over_a_card_that_the_held_arrow_can_not_reach():
+    table = Table(
+        Phase.ATTACK,
+        {"battle": ["Zrul", "Flux"], "hand": ["Jollish"]},
+        {"battle": [engaged("Volta"), "Qroax"]},
+    )
+    window = MatchWindow(table)
+    zrul = window.card_position(table.mine("Zrul", "battle"))
+    window.click_card(table.mine("Zrul", "battle"))
+
+    for uid in (table.theirs("Qroax"), table.mine("Flux", "battle"), table.mine("Jollish", "hand")):
+        assert cursor_at(window, window.card_position(uid)) == Cursor.FORBIDDEN
+    assert cursor_at(window, window.card_position(table.theirs("Volta"))) == Cursor.ATTACK
+    # the attacker itself, and where there is no card
+    assert cursor_at(window, zrul) == Cursor.TARGET
+    assert cursor_at(window, (700, 300)) == Cursor.TARGET
+
+
+def test_cursor_stays_on_target_over_the_safeguard_that_already_has_an_arrow():
+    table = Table(Phase.ATTACK, {"battle": ["Rockoz"]})
+    window = MatchWindow(table)
+    first = window.card_position(table.safeguards(1)[0])
+    window.click_card(table.mine("Rockoz", "battle"), table.safeguards(1)[0])
+
+    assert cursor_at(window, first) == Cursor.TARGET
+
+
+# the cursor over a card that can't be used now is the forbidden one, whatever is being decided
+
+
+def test_cursor_is_forbidden_over_a_creature_that_can_not_block():
+    table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"battle": ["Aegis Drifter", "Flux"]})
+    table.attack_safeguards("Zrul", 1)
+    window = MatchWindow(table, OPPONENT)
+
+    assert cursor_at(window, window.card_position(table.theirs("Flux"))) == Cursor.FORBIDDEN
+    assert cursor_at(window, window.card_position(table.theirs("Aegis Drifter"))) == Cursor.GRAB
+    # the attacker is lit, as it is what the decision is about
+    assert cursor_at(window, window.card_position(table.mine("Zrul", "battle"))) == Cursor.INSPECT
+
+
+def test_cursor_is_forbidden_over_other_cards_while_a_defender_is_held():
+    table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"battle": ["Aegis Drifter", "Flux"]})
+    table.attack_safeguards("Zrul", 1)
+    window = MatchWindow(table, OPPONENT)
+    flux = window.card_position(table.theirs("Flux"))
+    window.click_card(table.theirs("Aegis Drifter"))
+
+    assert cursor_at(window, flux) == Cursor.GRABBING_FORBIDDEN
+    assert cursor_at(window, (700, 300)) == Cursor.GRABBING
+    assert cursor_at(window, guards(window)[0].center) == Cursor.BLOCK
+
+
+def test_cursor_is_forbidden_over_a_card_that_is_not_one_of_the_broken_safeguards_to_order():
+    table = Table(Phase.ATTACK, {"battle": ["Rockoz"]}, {"battle": ["Flux"], "safeguards": ["Flux", "June", "Baraq"]})
+    table.attack_safeguards("Rockoz", 1, 3)
+    window = MatchWindow(table, OPPONENT)
+
+    assert cursor_at(window, window.card_position(table.theirs("Flux", "battle"))) == Cursor.FORBIDDEN
+    assert cursor_at(window, window.card_position(table.safeguards(1)[0])) == Cursor.POINT
+
+
+def test_question_about_attacking_early_can_be_asked_again_from_the_settings():
+    table = Table(Phase.MANA, {"battle": ["Zrul"], "hand": ["Hulor"]}, {"battle": [engaged("Volta")]})
+    window = MatchWindow(table)
+    zrul, volta = window.card_position(table.mine("Zrul", "battle")), window.card_position(table.theirs("Volta"))
+    for notice in (Notice.ATTACK_FROM_MANA, Notice.ATTACK_FROM_SUMMON, Notice.SKIP_MANA):
+        window.app.notices.hide(notice)
+    open_settings(window)
+
+    window.click("Ask before attacking early")
+
+    assert Notice.ATTACK_FROM_MANA not in window.app.notices
+    assert Notice.ATTACK_FROM_SUMMON not in window.app.notices
+    # only those two
+    assert Notice.SKIP_MANA in window.app.notices
+    window.click("Close")
+    window.drag(zrul, volta)
+    assert window.app.dialog and window.sent == []
+
+
+def test_question_about_attacking_early_can_be_turned_off_in_the_settings():
+    table = Table(Phase.MANA, {"battle": ["Zrul"], "hand": ["Hulor"]}, {"battle": [engaged("Volta")]})
+    window = MatchWindow(table)
+    open_settings(window)
+
+    window.click("Ask before attacking early")
+    window.click("Close")
+    window.drag(window.card_position(table.mine("Zrul", "battle")), window.card_position(table.theirs("Volta")))
+
+    assert window.sent == [m.AttackCreature(table.mine("Zrul", "battle"), table.theirs("Volta"), advance=True)]

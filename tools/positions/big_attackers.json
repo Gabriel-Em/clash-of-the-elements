@@ -1,0 +1,53 @@
+{
+  "description": "Overclock Drake attacks the turn it is played and crushes a Safeguard Active card without it being offered; Leviathan Nexus, played for two cards or already in play, breaks two safeguards past a Defender",
+  "active_player": 0,
+  "turn": 9,
+  "phase": "summon",
+  "players": [
+    {
+      "hand": [
+        "Overclock Drake",
+        "Leviathan Nexus"
+      ],
+      "mana": [
+        "Zrul",
+        "Zrul",
+        "Zrul",
+        "Zrul",
+        "Zrul",
+        "Zrul",
+        "Zrul",
+        "Zrul",
+        "Jollish",
+        "Jollish",
+        "Jollish",
+        "Jollish",
+        "Jollish",
+        "Jollish",
+        "Jollish",
+        "Jollish"
+      ],
+      "battle": [
+        "Leviathan Nexus"
+      ],
+      "deck": [
+        "June",
+        "Tsunami",
+        "Zrul",
+        "Flux"
+      ]
+    },
+    {
+      "battle": [
+        "Jugguro, The Protector"
+      ],
+      "safeguards": [
+        "Flare Trap",
+        "Grave Snare",
+        "Jollish",
+        "Zrul",
+        "Flux"
+      ]
+    }
+  ]
+}

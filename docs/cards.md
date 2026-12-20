@@ -17,7 +17,7 @@
 | `fire_pyre_blade_duelist` | Pyre-Blade Duelist | Fire | Creature (Hell Guard) | 4 / 3500 | Whenever this creature wins a battle, ready it. |
 | `fire_elemental_burn` | Elemental Burn | Fire | Spell | 4 / — | Destroy an enemy creature with power 5000 or less. |
 | `fire_magma_stalker` | Magma Stalker | Fire | Creature (Dragon) | 5 / 4500 | **Hunter** *(This creature can attack ready enemy creatures with lower power.)* |
-| `fire_forge_breaker_titan` | Forge-Breaker Titan | Fire | Creature (Giant) | 5 / 5500 | **Reckless.** **Guardbreaker 3000** *(Creatures with power 3000 or less can't block this creature.)* |
+| `fire_forge_breaker_titan` | Forge-Breaker Titan | Fire | Creature (Giant) | 5 / 5500 | **Reckless.** **Guardbreaker 3000** *(Creatures whose power while blocking would be 3000 or less can't block this creature.)* |
 | `fire_meltdown_barrage` | Meltdown Barrage | Fire | Spell | 5 / — | Destroy two enemy creatures with power 3000 or less. |
 | `fire_gulgurd` | Gulgurd | Fire | Creature (Hell Guard) | 6 / 4000 | When you summon this creature, destroy all other creatures with power 3000 or less. |
 | `fire_overclock_drake` | Overclock Drake | Fire | Creature (Dragon) | 6 / 5000 | **Rush. Crush** *(Safeguards broken by this creature go to their owner's graveyard instead of their hand.)* |
@@ -63,17 +63,17 @@
 | `earth_aegis_plate_rhino` | Aegis-Plate Rhino | Earth | Creature (Royal Beast) | 3 / 2500 | **Defender. Fortify +1500** *(+1500 power while blocking.)* |
 | `earth_tectonic_node` | Tectonic Node | Earth | Creature (Giant) | 3 / 2500 | **Circuit** *(Active while you control another Circuit creature)*: When this creature is destroyed, add the top card of your deck to your Safeguards face down. |
 | `earth_overgrowth_call` | Overgrowth Call | Earth | Spell | 3 / — | Search your deck for a Creature, reveal it, put it into your hand, then shuffle. |
-| `earth_ironbark_crusher` | Ironbark Crusher | Earth | Creature (Giant) | 4 / 4000 | **Guardbreaker 2000** *(Creatures with power 2000 or less can't block this creature.)* Whenever this creature attacks, if you have 6 or more mana, it gets +2000 power until end of turn. |
+| `earth_ironbark_crusher` | Ironbark Crusher | Earth | Creature (Giant) | 4 / 4000 | **Guardbreaker 2000** *(Creatures whose power while blocking would be 2000 or less can't block this creature.)* Whenever this creature attacks, if you have 6 or more mana, it gets +2000 power until end of turn. |
 | `earth_monolith_relay` | Monolith Relay | Earth | Creature (Elemental) | 4 / 2000 | **Circuit** *(Active while you control another Circuit creature)*: Your Circuit creatures have **Defender** and +1000 power. |
 | `earth_canopy_bastion` | Canopy Bastion | Earth | Creature (Giant) | 4 / 3000 | When you summon this creature, add the top card of your deck to your Safeguards face down. |
 | `earth_terra_reclamation` | Terra Reclamation | Earth | Spell | 4 / — | Return 2 cards from your mana zone to your hand, then put the top 2 cards of your deck into your mana zone. |
 | `earth_jugguro_the_protector` | Jugguro, The Protector | Earth | Creature (Royal Beast) | 5 / 7000 | **Defender. Warden** *(This creature can only attack creatures.)* |
 | `earth_terrane` | Terrane | Earth | Creature (Elemental) | 5 / 3000 | When you summon this creature, give your creatures: "When this creature is destroyed, put it into your mana zone instead of your graveyard." |
 | `earth_decadence_of_life` | Decadence of Life | Earth | Spell | 5 / — | **Safeguard Active.** Put an enemy creature into its owner's mana zone. |
-| `earth_goliath_breaker` | Goliath Breaker | Earth | Creature (Giant) | 6 / 6000 | **Double Breaker. Guardbreaker 3000** *(Creatures with power 3000 or less can't block this creature.)* |
+| `earth_goliath_breaker` | Goliath Breaker | Earth | Creature (Giant) | 6 / 6000 | **Double Breaker. Guardbreaker 3000** *(Creatures whose power while blocking would be 3000 or less can't block this creature.)* |
 | `earth_tectonic_verdict` | Tectonic Verdict | Earth | Spell | 6 / — | Put an enemy creature into its owner's mana zone. Put the top card of your deck into your mana zone. Add the top card of your deck to your Safeguards face down. |
 | `earth_siorvys_forest_aegis` | Siorvys, Forest Aegis | Earth | Creature (Ancient Dragon) | 7 / 6000 | **Defender. Double Breaker. Fortify +1500** *(+1500 power while blocking.)* |
-| `earth_apex_vault_titan` | Apex Vault Titan | Earth | Creature (Giant) | 8 / 7500 | **Double Breaker. Guardbreaker 4000** *(Creatures with power 4000 or less can't block this creature.)* Your other Earth creatures have +1000 power. |
+| `earth_apex_vault_titan` | Apex Vault Titan | Earth | Creature (Giant) | 8 / 7500 | **Double Breaker. Guardbreaker 4000** *(Creatures whose power while blocking would be 4000 or less can't block this creature.)* Your other Earth creatures have +1000 power. |
 
 ## Air
 
@@ -96,7 +96,7 @@
 | `air_twin_gale_binder` | Twin-Gale Binder | Air | Creature (Wizard) | 5 / 2500 | **Safeguard Active.** When you summon this creature, engage two enemy creatures. |
 | `air_trade_wind_toll` | Trade-Wind Toll | Air | Spell | 5 / — | Return two cards from your opponent's mana zone to their hand. |
 | `air_cataclysm` | Cataclysm | Air | Spell | 6 / — | Return an enemy creature to its owner's hand. Return a card from your opponent's mana zone to their hand. Destroy an enemy creature with power 3000 or less. |
-| `air_iron_vane_weathercock` | Iron-Vane Weathercock | Air | Creature (Gargoyle) | 6 / 5000 | **Guardbreaker 3000** *(Creatures with power 3000 or less can't block this creature.)* Whenever this creature attacks, ready one of your creatures with lower power. |
+| `air_iron_vane_weathercock` | Iron-Vane Weathercock | Air | Creature (Gargoyle) | 6 / 5000 | **Guardbreaker 3000** *(Creatures whose power while blocking would be 3000 or less can't block this creature.)* Whenever this creature attacks, ready one of your creatures with lower power. |
 | `air_baraq` | Baraq | Air | Creature (Elemental) | 7 / 3500 | When you summon this creature, destroy an enemy creature with power 3000 or less. Whenever this creature attacks, destroy an enemy creature with power 3000 or less. |
 | `air_stormwake_albatross` | Stormwake Albatross | Air | Creature (Bird) | 8 / 6500 | **Double Breaker.** When you summon this creature, engage all enemy creatures. Your other Air creatures have +1000 power. |
 

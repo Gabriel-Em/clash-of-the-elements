@@ -9,7 +9,18 @@ from clash.cards import Card, Zone
 from clash.client import layout, skin, style
 from clash.client import match_texts as texts
 from clash.client.animation import Arrow, Glide, Return, Stage, Step, deal_steps, draw_arrow, is_untouched, steps_for
-from clash.client.board import DEFENDED, ZONE_OF, Board, GraveyardView, InPlace, collection, pulse
+from clash.client.board import (
+    DEFENDED,
+    TARGET,
+    ZONE_OF,
+    Board,
+    GraveyardView,
+    InPlace,
+    collection,
+    dims,
+    highlights,
+    pulse,
+)
 from clash.client.card_faces import Face
 from clash.client.countdown import NO_LIMIT, Countdown
 from clash.client.cursors import Cursor
@@ -18,7 +29,17 @@ from clash.client.keywords import keywords_now
 from clash.client.layout import PlacedCard, round_at
 from clash.client.match_controls import Button, MatchControls
 from clash.client.match_moves import Area, Question, Spot
-from clash.client.match_panels import Aura, Inspector, MatchChat, Plate, avatars_for, draw_rope, draw_tooltip, draw_turn
+from clash.client.match_panels import (
+    Aura,
+    Inspector,
+    MatchChat,
+    Plate,
+    avatars_for,
+    draw_middle_line,
+    draw_rope,
+    draw_tooltip,
+    draw_turn,
+)
 from clash.client.painter import Painter
 from clash.client.preferences import SafeguardAsking
 from clash.client.screens.base import Screen
@@ -31,6 +52,8 @@ from clash.rules import AttackTarget, CardState, CardView, MatchView, Phase
 FINAL_PAUSE = 0.8
 # the button that passed to the attack phase ends the turn next, which a double click must not do
 ARMING_TIME = 0.3
+# the questions before an attack that skips phases, which the settings ask about together
+EARLY_ATTACK_NOTICES = (Notice.ATTACK_FROM_MANA, Notice.ATTACK_FROM_SUMMON)
 # of the button that sends the cards chosen in a graveyard
 TRAY_CONFIRM_WIDTH = 190
 # a question appears under the mouse that has just let go of a card, where the second click of a double click lands
@@ -48,8 +71,6 @@ AIMED_LIGHT = ((44, 0.7), (26, 0.55))
 AIMED_LIGHT_UNDER = 2
 # of every frame, for making images of cards before they appear
 PREPARING_TIME = 0.003
-# more would push each other out of the cache
-PREPARED_CARDS = 32
 PHASE_BUTTON_ICONS = {
     texts.SKIP_MANA: "icon_next_phase",
     texts.TO_ATTACK: "icon_next_phase",
@@ -75,6 +96,7 @@ class MatchScreen(Screen):
         super().__init__(app)
         self._cards = collection()
         self._opponent = state.opponent
+        self._deck = state.deck
         # each arena has its line where the middle of the board is
         self._arena = state.arena
         self._countdown: Countdown | None = None
@@ -104,10 +126,14 @@ class MatchScreen(Screen):
         self._question: Dialog | None = None
         # where a card was let go, which it keeps until the match moves it
         self._dropped: PlacedCard | None = None
+        # the button went down on the card whose effect chooses, from which its arrow can be dragged to a target
+        self._pressed_source = False
         self.controls = MatchControls(self._cards, state.view, app.send, self._confirm)
         self._stage = Stage(state.view)
 
         self._preview = Inspector()
+        # the uid and the card id of the card that the panel is about
+        self._inspected: tuple[int | None, int] | None = None
         self._plates = Plate(layout.OPPONENT_PLATE), Plate(layout.OWN_PLATE)
         self._avatars = avatars_for(self._opponent, app.profile.nickname)
         self._add_buttons()
@@ -121,8 +147,10 @@ class MatchScreen(Screen):
             start, steps = deal_steps(state.view)
             self._stage = Stage(start)
             self._play(steps, state.view)
-        if not self._preview.card and state.view.own.hand:
-            self._preview.show(self._cards[state.view.own.hand[0].card])
+        if not self._inspected and state.view.own.hand:
+            first = state.view.own.hand[0]
+            self._inspected = first.uid, first.card
+            self._refresh_panel()
 
     def _add_buttons(self) -> None:
         self._shown_buttons = None
@@ -157,7 +185,9 @@ class MatchScreen(Screen):
         self._end_question()
         if self._dropped and self._dropped.zone is Zone.BATTLE:
             # the Defender flies back to where it blocks from, before the block is shown
-            steps = [Return(self._stage.final_view, self._dropped), *steps]
+            back = Return(self._stage.final_view, self._dropped)
+            back.powers = dict(self.controls.moves.committed)
+            steps = [back, *steps]
             self._dropped = None
         elif self._dropped:
             for step in steps:
@@ -224,7 +254,7 @@ class MatchScreen(Screen):
             self._close_graveyards()
 
         if self.controls.revealed_card:
-            self._preview.show(self._cards[self.controls.revealed_card])
+            self._inspected = self.controls.choice.source, self.controls.revealed_card
         self._show_buttons()
 
     def _show_buttons(self) -> None:
@@ -341,7 +371,13 @@ class MatchScreen(Screen):
         if self._settings:
             return
         self.controls.moves.cancel()
-        self._settings = SettingsPanel(self.ui, self._toggle_auto_advance, self._choose_asking, self._settings_closed)
+        self._settings = SettingsPanel(
+            self.ui,
+            self._toggle_auto_advance,
+            self._toggle_early_attack,
+            self._choose_asking,
+            self._settings_closed,
+        )
 
     def _settings_closed(self) -> None:
         self._settings = None
@@ -351,6 +387,23 @@ class MatchScreen(Screen):
         self.app.save_preference(
             texts.AUTO_ADVANCE_TITLE, lambda: preferences.set_auto_advance(not preferences.auto_advance)
         )
+
+    @property
+    def _asks_early_attack(self) -> bool:
+        return not any(notice in self.app.notices for notice in EARLY_ATTACK_NOTICES)
+
+    def _toggle_early_attack(self) -> None:
+        ask = not self._asks_early_attack
+        notices = self.app.notices
+
+        def change() -> None:
+            for notice in EARLY_ATTACK_NOTICES:
+                if ask:
+                    notices.show(notice)
+                else:
+                    notices.hide(notice)
+
+        self.app.save_preference(texts.EARLY_ATTACK_TITLE, change)
 
     def _choose_asking(self, asking: SafeguardAsking) -> None:
         preferences = self.app.preferences
@@ -430,9 +483,14 @@ class MatchScreen(Screen):
                 carried = self._carried(event.pos)
                 moves.release(self._spot_at(event.pos), event.pos)
                 self._keep_drop(carried)
+            elif self._pressed_source and (placed := self._card_at(event.pos)):
+                self.controls.click(placed.view.uid)
+            self._pressed_source = False
         elif event.type == pygame.MOUSEBUTTONDOWN and event.button == pygame.BUTTON_RIGHT:
             if moves.holding is not None:
                 moves.back()
+                return
+            if self.controls.take_back():
                 return
             placed = self._card_at(event.pos)
             self._enlarged = placed.view.card if placed else None
@@ -445,7 +503,7 @@ class MatchScreen(Screen):
                 moves.back()
             elif self._graveyards:
                 self._close_graveyards()
-            else:
+            elif not self.controls.take_back():
                 moves.clear_selection()
         elif event.type == pygame.WINDOWFOCUSLOST:
             # the button can come up where the game doesn't see it
@@ -467,6 +525,8 @@ class MatchScreen(Screen):
             self._hovered = None
             carried = self._carried(position)
         placed = self._card_at(position)
+        choice = self.controls.choice
+        self._pressed_source = bool(choice and placed and placed.view.uid == choice.source)
         if moves.press(placed.view.uid if placed else None, self._spot_at(position), position):
             if was_held:
                 self._keep_drop(carried)
@@ -508,10 +568,14 @@ class MatchScreen(Screen):
         if (held := moves.holding) is not None:
             if moves.reveal_areas:
                 refused = self._spot_at(position) is Area.BATTLE and Area.BATTLE not in moves.reveal_areas
-                return Cursor.FORBIDDEN if refused else Cursor.GRABBING
+                return Cursor.GRABBING_FORBIDDEN if refused else Cursor.GRABBING
             if moves.aims_at_cards():
                 if self._spot_at(position) in moves.open_targets:
                     return Cursor.BLOCK if moves.would_block else Cursor.ATTACK
+                # a card that the held one can't reach; where it starts and what it is pinned to aren't such cards
+                placed = self._card_at(position)
+                if placed and placed.view.uid not in (held, *moves.pinned):
+                    return Cursor.GRABBING_FORBIDDEN if moves.carrying else Cursor.FORBIDDEN
                 return Cursor.GRABBING if moves.carrying else Cursor.TARGET
             area, placed = _area_at(position), self._card_at(position)
             if area is None:
@@ -519,7 +583,7 @@ class MatchScreen(Screen):
             problem = moves.problem(held, area)
             if problem and placed and moves.takes_click(placed.view.uid):
                 return Cursor.POINT
-            return Cursor.FORBIDDEN if problem else Cursor.GRABBING
+            return Cursor.GRABBING_FORBIDDEN if problem else Cursor.GRABBING
         # in the order that a click looks for them
         placed = self._card_at(position)
         if not self._graveyards and placed and moves.can_pick_up(placed.view.uid):
@@ -527,9 +591,17 @@ class MatchScreen(Screen):
         # a raised card of the hand lies over the graveyard
         if not self._graveyards and not (placed and placed.zone is Zone.HAND) and self.board.is_graveyard(position):
             return Cursor.POINT
+        choice = self.controls.choice
         if placed and placed.view.uid in self.controls.clickable:
-            choice = self.controls.choice
             return Cursor.TARGET if choice and choice.aimed and not choice.in_tray else Cursor.POINT
+        if placed and choice and not self.controls.waiting:
+            uid = placed.view.uid
+            # the card whose effect it is, is where its arrow starts
+            if choice.aimed and not choice.in_tray and uid == choice.source:
+                return Cursor.TARGET
+            # what is dimmed can't be used for what is being decided
+            if dims(self.controls, uid, highlights(self.controls).get(uid)):
+                return Cursor.FORBIDDEN
         if placed and not self._graveyards and moves.takes_click(placed.view.uid):
             return Cursor.POINT
         if placed and placed.view.card:
@@ -567,6 +639,10 @@ class MatchScreen(Screen):
         self._ribbon_held = self._ribbon_look()
         self._show_buttons()
 
+        self._inspect_what_the_mouse_is_over()
+        self._refresh_panel()
+
+    def _inspect_what_the_mouse_is_over(self) -> None:
         position = self.mouse_position()
         if self.controls.moves.holding is not None:
             self._hovered = None
@@ -579,14 +655,37 @@ class MatchScreen(Screen):
             return
         self._last_mouse_position = position
         if placed and placed.view.card:
-            state = self.controls.state(placed.view.uid) if placed.zone is Zone.BATTLE else None
-            card = self._cards[placed.view.card]
-            keywords = state and keywords_now(card, state.abilities, state.cannot_block)
-            self._preview.show(
-                card, _describe_state(placed.view), state and state.power, self._describe_auras(state), keywords
-            )
+            self._inspected = placed.view.uid, placed.view.card
         elif placed and placed.view.uid == self._revealed_uid:
-            self._preview.show(self._cards[self.controls.revealed_card])
+            self._inspected = placed.view.uid, self.controls.revealed_card
+
+    def _refresh_panel(self) -> None:
+        """Shows the inspected card as it is now: with what the board's card has while it is on the board, and as
+        printed once it has left, or anywhere that it can't be told apart."""
+        if not self._inspected:
+            return
+        uid, card_id = self._inspected
+        card = self._cards[card_id]
+        view = self._stage.view
+        found = next(
+            (
+                (zone, held)
+                for side in (view.own, view.opponent)
+                for zone in (Zone.BATTLE, Zone.HAND, Zone.MANA, Zone.GRAVEYARD)
+                for held in getattr(side, zone)
+                if held.uid == uid and held.card == card_id
+            ),
+            None,
+        )
+        if not found:
+            self._preview.show(card)
+            return
+        zone, held = found
+        state = self.controls.state(uid) if zone is Zone.BATTLE else None
+        # what the card on the board is drawn with
+        power = {**self._stage.powers, **self._previews()}.get(uid) or (state and state.power)
+        keywords = state and keywords_now(card, state.abilities, state.cannot_block)
+        self._preview.show(card, _describe_state(held), power if state else None, self._describe_auras(state), keywords)
 
     @property
     def _revealed_uid(self) -> int | None:
@@ -623,11 +722,27 @@ class MatchScreen(Screen):
         rect.center = position
         return PlacedCard(placed.view, placed.zone, rect, size, face, layout.held_tilt(position))
 
+    def _previews(self) -> Mapping[int, int]:
+        """By uid, numbers that the board shows before the match has them: of what the player holds over a target, and
+        of what was let go there while it is asked about or the server decides."""
+        moves = self.controls.moves
+        if moves.holding is None and (self._question or self.controls.waiting):
+            return moves.committed
+        return moves.preview
+
+    def _power_of(self, placed: PlacedCard) -> int | None:
+        """What a creature that is held over the board has now. None for a card of the hand."""
+        if placed.zone is not Zone.BATTLE:
+            return None
+        state = self.controls.state(placed.view.uid)
+        return self._previews().get(placed.view.uid) or (state and state.power)
+
     def draw_natively(self, painter: Painter) -> None:
         mouse = self.mouse_position()
         # also over the widgets
         carried = self._carried(self.app.pointer())
         painter.background(self._arena, layout.RIBBON.centery / layout.SCREEN.height)
+        draw_middle_line(painter, pygame.time.get_ticks())
 
         def draw_board(board: Board, in_place: InPlace) -> None:
             lifted = carried or self._dropped
@@ -640,6 +755,7 @@ class MatchScreen(Screen):
                 {self._revealed_uid} if self._revealed_uid is not None else ()
             )
             over_cards = in_place.over_cards
+            powers = {**in_place.powers, **self._previews()}
 
             def portraits_and_what_is_over() -> None:
                 self._draw_portraits(painter)
@@ -651,12 +767,12 @@ class MatchScreen(Screen):
                 self.controls,
                 None if self._graveyards else self._hovered,
                 hidden,
-                replace(in_place, over_cards=portraits_and_what_is_over),
+                replace(in_place, over_cards=portraits_and_what_is_over, powers=powers),
                 round(_eased(self._portrait[True]) * layout.HAND_SLIDE),
                 round(_eased(self._portrait[False]) * layout.OPPONENT_HAND_SLIDE),
             )
             if lifted and not carried:
-                _draw_lifted(painter, lifted, self._cards)
+                _draw_lifted(painter, lifted, self._cards, power=self._power_of(lifted))
             self._draw_arrows(painter, board, mouse)
             self._draw_guard(painter, board)
             # under whatever moves or flashes
@@ -690,9 +806,8 @@ class MatchScreen(Screen):
         if carried:
             # a Defender over a guard glows as the guard does, as it covers most of it
             blocking = self.controls.moves.would_block
-            _draw_lifted(
-                painter, carried, self._cards, style.GOOD if blocking else style.CYAN, 1.0 if blocking else 0.7
-            )
+            glow, strength = (style.GOOD, 1.0) if blocking else (style.CYAN, 0.7)
+            _draw_lifted(painter, carried, self._cards, glow, strength, self._power_of(carried))
 
         if self._enlarged:
             painter.shade(0.5)
@@ -710,8 +825,8 @@ class MatchScreen(Screen):
             self._prepared_scale = painter.scale
             painter.prepare_panel(layout.TRAY)
             in_hand = [self._cards[view.card] for view in self.controls.view.own.hand]
-            first = dict.fromkeys(card.id for card in in_hand + list(self._cards.values()))
-            cards = [self._cards[card_id] for card_id in first][:PREPARED_CARDS]
+            # the hand first, then the rest of the deck, which all fits into the cache up to 4K
+            cards = [self._cards[card_id] for card_id in dict.fromkeys([*(card.id for card in in_hand), *self._deck])]
             self._to_prepare = deque((card, face, width) for card in cards for face, width in PREPARED_SIZES)
         started = time.perf_counter()
         while self._to_prepare:
@@ -759,6 +874,10 @@ class MatchScreen(Screen):
             start = placed[decision.source].rect.center
             for end in self._incoming_ends(board):
                 draw_arrow(painter, start, end, 1.0)
+        choice = self.controls.choice
+        if choice and choice.chained and not self._stage.is_busy and choice.source in placed:
+            for target in self.controls.selected:
+                draw_arrow(painter, placed[choice.source].rect.center, placed[target].rect.center, 1.0)
         if aimed := self._choice_arrow(board, mouse):
             draw_arrow(painter, *aimed, 1.0)
 
@@ -847,6 +966,10 @@ class MatchScreen(Screen):
             if self._portrait[own] <= 0:
                 continue
             rect = layout.portrait(own, _eased(self._portrait[own]))
+            reachable = not own and moves.aiming and Area.OPPONENT in moves.open_targets
+            if reachable and moves.over is not Area.OPPONENT:
+                under = rect.radius - AIMED_LIGHT_UNDER
+                painter.disc(rect.center, under, TARGET.color, light=TARGET.strength, reach=TARGET.reach)
             if not own and moves.over is Area.OPPONENT:
                 for reach, strength in AIMED_LIGHT:
                     under = rect.radius - AIMED_LIGHT_UNDER
@@ -926,7 +1049,7 @@ class MatchScreen(Screen):
         skin.draw_button(painter, self._surrender_button, skin.Kind.DANGER, "icon_surrender")
         skin.draw_icon_button(painter, self._settings_button, "icon_settings")
         if self._settings:
-            skin.draw_settings(painter, self._settings, self.app.preferences)
+            skin.draw_settings(painter, self._settings, self.app.preferences, self._asks_early_attack)
 
 
 def _eased(progress: float) -> float:
@@ -942,13 +1065,18 @@ def _area_at(position: tuple[int, int]) -> Area | None:
 
 
 def _draw_lifted(
-    painter: Painter, lifted: PlacedCard, cards: Mapping[int, Card], glow: str = style.CYAN, strength: float = 0.7
+    painter: Painter,
+    lifted: PlacedCard,
+    cards: Mapping[int, Card],
+    glow: str = style.CYAN,
+    strength: float = 0.7,
+    power: int | None = None,
 ) -> None:
     center = lifted.rect.center
     painter.halo(center, lifted.size, glow, 18, lifted.angle, strength)
     if strength >= 1.0:
         painter.halo(center, lifted.size, glow, 34, lifted.angle, strength)
-    painter.card(cards[lifted.view.card], lifted.face, center, lifted.size, lifted.angle)
+    painter.card(cards[lifted.view.card], lifted.face, center, lifted.size, lifted.angle, power=power)
 
 
 def _show_button(widget, button: Button | None, disabled: bool) -> None:

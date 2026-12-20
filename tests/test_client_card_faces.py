@@ -531,7 +531,8 @@ def test_keywords_with_amounts_and_revive_have_tooltips_with_their_amounts():
     shown = {keyword.name: keyword.definition for keyword in keywords.keywords_of(tough)}
 
     assert shown["Fortify +1500"] == "+1500 power while blocking."
-    assert shown["Guardbreaker 3000"] == "Creatures with power 3000 or less can't block it."
+    expected = "Creatures whose power while blocking would be 3000 or less can't block it."
+    assert shown["Guardbreaker 3000"] == expected
     assert shown["Bloodthirst +500"] == "+500 power while attacking."
     assert {"Hunter", "Reckless", "Circuit", "Revive"} <= set(shown)
 

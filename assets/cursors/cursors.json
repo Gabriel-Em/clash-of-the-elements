@@ -47,7 +47,12 @@
     "forbidden": {
       "hotspot": [32, 32],
       "shape": "A slashed circle, which clicks at its middle",
-      "shown when": "Over what can't take the dragged card, the arrow or the click"
+      "shown when": "Over what can't take the arrow or the click"
+    },
+    "grabbing_forbidden": {
+      "hotspot": [32, 32],
+      "shape": "Closed hand with the slashed circle over its lower right",
+      "shown when": "While a card is dragged over what can't take it"
     },
     "inspect": {
       "hotspot": [26, 26],

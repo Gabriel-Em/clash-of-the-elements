@@ -1,5 +1,6 @@
 """What lies around the board of a match: the players, the inspected card, the turn with its clock, and the chat."""
 
+import math
 import zlib
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -44,6 +45,11 @@ COUNTERS = (
     ("icon_discard", "Cards in the graveyard"),
     ("icon_deck", "Cards in the deck"),
 )
+# the light at the heart of the middle line
+LINE_CORE = "#bff0ff"
+# in milliseconds, how long the glint takes from one end of the middle line to the other, and how long it is
+GLINT_PERIOD = 9000
+GLINT_LENGTH = 220
 
 
 def mana_by_element(side: SideView, cards: Mapping[int, Card]) -> dict[Element, int]:
@@ -267,6 +273,20 @@ def draw_turn(painter: Painter, view: MatchView, clock: Countdown | None, clock_
         painter.image(f"icons/{PHASE_ICONS[phase]}.png", dot.inflate(-18, -18), color=shown)
         label = center[0], center[1] + 40
         painter.text(phase.capitalize(), label, style.SMALL, shown, Typeface.DISPLAY, "center")
+
+
+def draw_middle_line(painter: Painter, milliseconds: int) -> None:
+    """The line that divides the two sides of the board, whatever the arena: always of one color, with a faint glint
+    that drifts along it."""
+    area = layout.MIDDLE_LINE
+    # darkens what lies behind, so that the line shows on any arena
+    painter.streak(area.center, (area.width, 46), "black", 0.45, additive=False)
+    painter.streak(area.center, (area.width, 18), style.CYAN, 0.35)
+    painter.streak(area.center, (area.width, 4), LINE_CORE, 0.75)
+    way = (milliseconds % GLINT_PERIOD) / GLINT_PERIOD
+    at = area.left + area.width * way, area.centery
+    # fades out before it reaches an end, so that it never jumps back
+    painter.streak(at, (GLINT_LENGTH, 8), LINE_CORE, 0.5 * math.sin(math.pi * way) ** 2)
 
 
 def draw_rope(painter: Painter, clock: Countdown | None) -> None:

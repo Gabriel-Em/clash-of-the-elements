@@ -35,6 +35,11 @@ AUTO_ADVANCE_TEXT = (
     "The Mana and Summon phases pass by themselves once there is nothing left to do in them. The Attack phase never "
     "does, so a turn only ends when you end it or its time runs out."
 )
+EARLY_ATTACK_TITLE = "Ask before attacking early"
+EARLY_ATTACK_TEXT = (
+    "An attack during the Mana or Summon phase skips the rest of them, so the game asks first. “Don't ask again” on "
+    "that question turns this off."
+)
 SAFEGUARDS_TITLE = "When a safeguard of yours is broken"
 # the title and the explanation of each way of being asked, by name
 SAFEGUARD_ASKING = {

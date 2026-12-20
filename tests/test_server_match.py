@@ -356,3 +356,21 @@ async def test_a_match_from_a_position_is_played_over_the_network_without_a_cloc
             await alice.send(m.Surrender())
             assert (await bobby.expect(m.MatchEnded)).outcome is m.Outcome.VICTORY
         assert server.results() == {"alice": (0, 0), "bobby": (0, 0)}
+
+
+@run_async
+async def test_each_player_is_told_the_cards_of_their_own_deck(tmp_path):
+    async with server_with_users(tmp_path, "alice", "bobby") as server:
+        async with server.client("alice") as alice, server.client("bobby") as bobby:
+            own = {card_id for card_id in range(11, 21)}
+            deck = bobby.login_reply.decks[0].id
+            await bobby.ask(m.SaveDeck(deck, dict.fromkeys(own, 4)), m.DecksChanged)
+
+            first, second = await start_match(alice, bobby)
+            await bobby.connection.close()
+            async with server.client("bobby") as returned:
+                again = await returned.ask(m.Rejoin(), m.MatchState)
+
+    # alice plays the deck of the cards 1 to 10
+    assert first.deck == tuple(range(1, 11))
+    assert second.deck == again.deck == tuple(range(11, 21))

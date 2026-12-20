@@ -485,6 +485,8 @@ class GameServer:
 
     def _send_match_state(self, ongoing: OngoingMatch, number: int) -> None:
         opponent = ongoing.players[1 - number]
+        # cards stay with their owner, so these are those of the deck wherever they are by now
+        deck = {instance.card.id for zone in ongoing.match.zones[number].values() for instance in zone}
         ongoing.players[number].session.send(
             m.MatchState(
                 opponent.user.nickname,
@@ -492,6 +494,7 @@ class GameServer:
                 tuple(ongoing.room.chat),
                 None if opponent.session else _pause_seconds(ongoing, 1 - number),
                 ongoing.arena,
+                tuple(sorted(deck)),
             )
         )
 

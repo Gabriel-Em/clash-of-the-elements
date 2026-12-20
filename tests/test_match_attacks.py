@@ -623,3 +623,88 @@ def test_attacker_readied_after_its_attack_can_attack_again():
     assert not table.find(ME, "Duelist").engaged
     table.attack_creature("Duelist", "Qroax")
     assert table.names(OPPONENT, "graveyard") == ["Zrul", "Qroax"]
+
+
+# a creature that leaves during a battle and comes back is another one
+
+COMES_BACK = {
+    "trigger": "destroyed",
+    "action": "move",
+    "count": 1,
+    "side": "own",
+    "zone": "graveyard",
+    "destination": "battle",
+    "card_type": "creature",
+}
+KILLS = {"trigger": "destroyed", "action": "destroy", "count": 1, "side": "opponent", "zone": "battle"}
+
+
+# each of the two dies, comes back and then asks for a choice, which the attack waits for
+def test_attacker_that_dies_and_returns_during_its_attack_no_longer_has_bloodthirst():
+    lasting = card("Lasting", power=1000, bloodthirst=2000, effects=[COMES_BACK, KILLS])
+    giants = [engaged(card("Giant", power=9000)), card("Other Giant", power=9000)]
+    table = Table(Phase.ATTACK, {"battle": [lasting]}, {"battle": giants})
+
+    table.attack_creature("Lasting", "Giant")
+    table.choose(table.mine("Lasting", "graveyard"))
+
+    assert table.match.decision
+    assert table.match.power(table.find(ME, "Lasting", "battle")) == 1000
+
+
+def test_blocker_that_dies_and_returns_during_its_block_no_longer_has_fortify():
+    wall = card("Lasting Wall", power=1000, abilities=["defender"], fortify=2000, effects=[COMES_BACK, KILLS])
+    giants = [card("Giant", power=9000), card("Other Giant", power=9000)]
+    table = Table(Phase.ATTACK, {"battle": giants}, {"battle": [wall]})
+
+    table.attack_safeguards("Giant", 1)
+    table.choose(table.theirs("Lasting Wall"))
+    table.choose(table.theirs("Lasting Wall", "graveyard"))
+
+    assert table.match.decision
+    assert table.match.power(table.find(OPPONENT, "Lasting Wall", "battle")) == 1000
+
+
+def test_what_a_creature_earned_for_itself_is_lost_when_it_leaves_even_if_it_comes_back():
+    grows = {"trigger": "wins_battle", "action": "modify_power", "count": 1, "itself": True, "amount": 500}
+    winner = card("Winner", power=5000, abilities=["defender"], effects=[COMES_BACK, grows])
+    avenger = card("Avenger", power=1000, effects=[KILLS])
+    table = Table(Phase.ATTACK, {"battle": [avenger]}, {"battle": [winner]})
+
+    table.attack_safeguards("Avenger", 1)
+    # it blocks and wins; what the attacker leaves behind destroys it, and it comes back
+    table.choose(table.theirs("Winner"))
+    table.choose(table.theirs("Winner"))
+    table.choose(table.theirs("Winner", "graveyard"))
+
+    assert table.match.power(table.find(OPPONENT, "Winner", "battle")) == 5000
+
+
+@pytest.mark.parametrize("name, printed", [("Magma Stalker", 4500), ("Galewing Drake", 3500)])
+def test_hunter_card_reaches_ready_creatures_with_lower_power_only(name, printed):
+    weaker, equal = card("Weaker", power=printed - 500), card("Equal", power=printed)
+    table = Table(Phase.ATTACK, {"battle": [name]}, {"battle": [weaker, equal]})
+
+    [attack] = table.match.actions(ME).attacks
+
+    assert attack.creatures == (table.theirs("Weaker"),)
+
+
+def test_overclock_drake_attacks_at_once_and_crushes_what_it_breaks():
+    table = Table(mine={"hand": ["Overclock Drake"]}, theirs={"safeguards": ["Flare Trap", "Jollish"]})
+    table.play("Overclock Drake")
+    table.match.next_phase(ME)
+
+    table.attack_safeguards("Overclock Drake", 1)
+
+    assert table.match.decision is None
+    assert table.names(OPPONENT, "graveyard") == ["Flare Trap"]
+    assert not table.names(OPPONENT, "hand")
+
+
+def test_leviathan_nexus_breaks_two_safeguards_and_can_not_be_blocked():
+    table = Table(Phase.ATTACK, {"battle": ["Leviathan Nexus"]}, {"battle": ["Jugguro, The Protector"]})
+
+    table.attack_safeguards("Leviathan Nexus", 1, 2)
+
+    assert table.match.decision.kind is DecisionKind.ORDER_SAFEGUARDS

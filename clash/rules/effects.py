@@ -18,6 +18,7 @@ from clash.rules.events import (
     PowerChanged,
     ReadiedByEffect,
     Revealed,
+    can_follow,
 )
 
 if TYPE_CHECKING:
@@ -38,7 +39,8 @@ def uids_of(instances: Iterable[CardInstance]) -> tuple[int, ...]:
     return tuple(instance.uid for instance in instances)
 
 
-def resolve(match: Match, effect: Effect, source: CardInstance) -> Flow:
+def resolve(match: Match, effect: Effect, source: CardInstance, object_number: int) -> Flow:
+    """The object number is the one that the source had when the effect triggered."""
     if not _holds(match, effect, source):
         return
     if effect.action is Action.DRAW:
@@ -51,7 +53,8 @@ def resolve(match: Match, effect: Effect, source: CardInstance) -> Flow:
         return
 
     if effect.itself:
-        targets = [source] if source.zone is Zone.BATTLE else []
+        stayed = source.zone is Zone.BATTLE and source.object_number == object_number
+        targets = [source] if stayed else []
     else:
         targets = _valid_targets(match, effect, source)
     if targets and effect.zone in (Zone.DECK, Zone.HAND) and effect.count is not None and not effect.itself:
@@ -61,12 +64,15 @@ def resolve(match: Match, effect: Effect, source: CardInstance) -> Flow:
     elif targets and effect.count is not None and not effect.itself:
         amount = min(effect.count, len(targets))
         kind = DecisionKind.LOOK if effect.action is Action.LOOK else DecisionKind.CHOOSE_CARDS
-        targets = yield Decision(source.owner, kind, uids_of(targets), amount, amount, source.uid, effect)
+        targets = yield Decision(
+            source.owner, kind, uids_of(targets), amount, amount, source.uid, effect, source_hidden_from=_blind(source)
+        )
     if not targets:
         return
     if effect.count is not None and not effect.itself:
         assert effect.zone is not None, "an effect on other cards says where they are"
-        match._events.append(EffectTargeted(source.uid, effect.zone, uids_of(targets), tuple(t.owner for t in targets)))
+        owners = tuple(target.owner for target in targets)
+        match._events.append(EffectTargeted(source.uid, effect.zone, uids_of(targets), owners, _blind(source)))
 
     match effect.action:
         case Action.DESTROY:
@@ -103,6 +109,13 @@ def resolve(match: Match, effect: Effect, source: CardInstance) -> Flow:
             match._events.append(LookedAt(source.owner, uids_of(targets), tuple(target.card.id for target in targets)))
         case _:
             raise TypeError(f"nothing carries out {effect.action!r}")
+
+
+def _blind(source: CardInstance) -> int | None:
+    """The player who can't follow the card whose effect it is, such as after it has returned to a hand, and so must not
+    be sent its number."""
+    players = [player for player in (0, 1) if not can_follow(source.zone, source.owner, player)]
+    return players[0] if players else None
 
 
 def _holds(match: Match, effect: Effect, source: CardInstance) -> bool:
@@ -169,6 +182,7 @@ def _search(match: Match, effect: Effect, source: CardInstance) -> Flow:
         source.uid,
         effect,
         cards=tuple(card.card.id for card in matching),
+        source_hidden_from=_blind(source),
     )
     for card in found:
         match._events.append(Revealed(source.owner, card.card.id))

@@ -1,0 +1,24 @@
+{
+  "description": "Zrul, Orkallion and Rockoz attack safeguards that hold Flare Trap, Spiral Surge and Grave Snare, which the defending window plays for free",
+  "active_player": 0,
+  "turn": 9,
+  "phase": "attack",
+  "players": [
+    {
+      "battle": [
+        "Zrul",
+        "Orkallion",
+        "Rockoz"
+      ]
+    },
+    {
+      "safeguards": [
+        "Flare Trap",
+        "Spiral Surge",
+        "Grave Snare",
+        "Jollish",
+        "Hulor"
+      ]
+    }
+  ]
+}

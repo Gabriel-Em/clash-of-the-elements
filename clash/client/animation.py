@@ -88,6 +88,8 @@ class Step:
         self.duration = duration
         self.text = text
         self.done = done
+        # by uid, powers that the views don't have, such as that of a creature while it blocks
+        self.powers: Mapping[int, int] = {}
 
     def start(self, before: Board, after: Board) -> None:
         self._before, self._after = before, after
@@ -107,6 +109,7 @@ class _Pose:
     card: int | None
     face: Face
     safeguard: int | None = None
+    power: int | None = None
 
 
 class Glide(Step):
@@ -138,7 +141,10 @@ class Glide(Step):
         self._arriving: set[int] = set()
         for move in self._moves:
             own = move.owner == player
-            start = _pose(old[move.uid]) if move.uid in old else _spot(move.source, own, move.card, before.view)
+            if move.uid in old:
+                start = _pose(old[move.uid], _power_now(old[move.uid], before.view, self.powers))
+            else:
+                start = _spot(move.source, own, move.card, before.view)
             end = (
                 _pose(new[move.new_uid]) if move.new_uid in new else _spot(move.destination, own, move.card, after.view)
             )
@@ -154,10 +160,11 @@ class Glide(Step):
         # covered by the card that arrives, for example in a graveyard
         self._covered: list[tuple[_Pose, _Pose]] = []
         for uid in old.keys() - travelling:
-            start = _pose(old[uid])
+            power = _power_now(old[uid], before.view, self.powers)
+            start = _pose(old[uid], power)
             if uid not in new:
                 self._covered.append((start, start))
-            elif start != (end := _pose(new[uid])):
+            elif start != (end := _pose(new[uid], power)):
                 self._shifts[uid] = start, end
                 self._in_place[uid] = start, end
 
@@ -188,18 +195,27 @@ class Return(Step):
         super().start(before, after)
         uid = self._lifted.view.uid
         place = next(placed for placed in after.cards if placed.view.uid == uid)
-        self._poses = _pose(self._lifted), _pose(place)
+        power = _power_now(place, before.view, self.powers)
+        self._poses = _pose(self._lifted, power), _pose(place, power)
 
     def draw(self, painter: Painter, progress: float, draw_board: DrawBoard) -> None:
         draw_board(self._after, InPlace({self._lifted.view.uid: lambda: None}))
         _draw_between(painter, *self._poses, progress * progress * (3 - 2 * progress))
 
 
-def _pose(placed: PlacedCard) -> _Pose:
+def _pose(placed: PlacedCard, power: int | None = None) -> _Pose:
     view = placed.view
-    return _Pose(
-        pygame.Vector2(placed.rect.center), placed.size, placed.angle, view.card, placed.face, view.safeguard_number
-    )
+    center = pygame.Vector2(placed.rect.center)
+    return _Pose(center, placed.size, placed.angle, view.card, placed.face, view.safeguard_number, power)
+
+
+def _power_now(placed: PlacedCard, view: MatchView, powers: Mapping[int, int]) -> int | None:
+    """What a creature of the battle zone has now, which the card has to keep showing while it moves or turns. None for
+    any other card."""
+    if placed.zone is not Zone.BATTLE:
+        return None
+    uid = placed.view.uid
+    return powers.get(uid) or next((state.power for state in view.states if state.uid == uid), None)
 
 
 def _spot(zone: Zone, own: bool, card: int | None, view: MatchView) -> _Pose:
@@ -228,7 +244,8 @@ def _draw_between(painter: Painter, start: _Pose, end: _Pose, progress: float) -
     # one image for the whole way, or every size on it would be made and kept
     made_for = shown.size[0]
     if shown.card is not None:
-        painter.card(collection()[shown.card], shown.face, center, size, angle, made_for=made_for)
+        printed = collection()[shown.card]
+        painter.card(printed, shown.face, center, size, angle, made_for=made_for, power=shown.power)
     elif shown.safeguard:
         painter.safeguard(shown.safeguard, center, size, angle, made_for=made_for)
     else:
@@ -389,8 +406,19 @@ def _title_width(title: str, size: int) -> int:
 def steps_for(view: MatchView, events: Iterable[Event], cards: Mapping[int, Card]) -> list[Step]:
     """The steps for everything that happened after the view."""
     steps = []
+    # of the creatures that are fighting, with Bloodthirst or Fortify and whatever else holds during the attack
+    fighting: dict[int, int] = {}
     for _, group in groupby(events, key=together):
         group = list(group)
+        for event in group:
+            match event:
+                case AttackDeclared(attacker=attacker, attacker_power=power):
+                    fighting[attacker] = power
+                case Blocked(blocker=blocker, blocker_power=power):
+                    fighting[blocker] = power
+                case BattleFought():
+                    # what an effect of the attack has changed since
+                    fighting[event.attacker], fighting[event.defender] = event.attacker_power, event.defender_power
         if isinstance(group[0], CardsEngaged) and len(group[0].uids) > 1:
             payment = _payment_steps(view, group[0].uids, cards)
             steps += payment
@@ -401,8 +429,13 @@ def steps_for(view: MatchView, events: Iterable[Event], cards: Mapping[int, Card
         for event in group:
             texts.append(describe_event(event, after, cards))
             after = apply_event(after, event)
-        steps.append(_step_for(group, view, after, _join(texts)))
+        step = _step_for(group, view, after, _join(texts))
+        step.powers = dict(fighting)
+        steps.append(step)
         view = after
+        for event in group:
+            if isinstance(event, CardMoved):
+                fighting.pop(event.uid, None)
     return steps
 
 
@@ -437,7 +470,10 @@ def _step_for(group: Sequence[Event], before: MatchView, after: MatchView, text:
         case Blocked(attacker=attacker, blocker=blocker):
             return Arrow(after, text, blocker, (attacker,), own_turn)
         case EffectTargeted(source=source, uids=uids):
-            return Arrow(after, text, source, uids, own_turn) if uids else Step(after)
+            if source is None or not uids:
+                # with nowhere to start an arrow from, it is only said
+                return Step(after, ATTACK_TIME if uids else 0.0, text)
+            return Arrow(after, text, source, uids, own_turn)
         case BattleFought() as event:
             return Battle(after, event, f"{event.attacker_power} against {event.defender_power} power.")
         case ManaOnDestroyGranted(uids=uids):
@@ -523,6 +559,11 @@ class Stage:
         return bool(self._steps)
 
     @property
+    def powers(self) -> Mapping[int, int]:
+        """By uid, the numbers that the cards are drawn with while the running step is shown."""
+        return self._steps[0].powers if self._steps else {}
+
+    @property
     def current(self) -> Step | None:
         """The step that is shown now."""
         return self._steps[0] if self._steps else None
@@ -566,6 +607,10 @@ class Stage:
     def draw(self, painter: Painter, draw_board: DrawBoard) -> None:
         if self._steps:
             step = self._steps[0]
-            step.draw(painter, min(1.0, self._elapsed / step.duration) if step.duration else 1.0, draw_board)
+
+            def with_powers(board: Board, in_place: InPlace) -> None:
+                draw_board(board, replace(in_place, powers=step.powers))
+
+            step.draw(painter, min(1.0, self._elapsed / step.duration) if step.duration else 1.0, with_powers)
         else:
             draw_board(self.board, InPlace())

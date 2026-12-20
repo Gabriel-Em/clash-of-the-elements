@@ -265,13 +265,14 @@ class SettingsPanel(UIWindow):
     """What the player can set during a match. Nothing else can be used until it is closed. What it shows is read from
     the preferences whenever it is drawn."""
 
-    WIDTH, HEIGHT = 760, 650
+    WIDTH, HEIGHT = 760, 750
     CLOSE = pygame.Rect(0, 0, 160, 44)
 
     def __init__(
         self,
         ui: UIManager,
         change_auto_advance: Callable[[], None],
+        change_early_attack: Callable[[], None],
         choose_asking: Callable[[SafeguardAsking], None],
         closed: Callable[[], None],
     ):
@@ -284,10 +285,13 @@ class SettingsPanel(UIWindow):
         self.auto_advance = add_button(
             ui, (28, 70, width, 92), texts.AUTO_ADVANCE_TITLE, change_auto_advance, None, self
         )
+        self.early_attack = add_button(
+            ui, (28, 170, width, 92), texts.EARLY_ATTACK_TITLE, change_early_attack, None, self
+        )
         self.asking: dict[SafeguardAsking, UIButton] = {}
         for index, asking in enumerate(SafeguardAsking):
             title = texts.SAFEGUARD_ASKING[asking][0]
-            area = (28, 232 + index * 112, width, 102)
+            area = (28, 332 + index * 112, width, 102)
             self.asking[asking] = add_button(ui, area, title, lambda asking=asking: choose_asking(asking), None, self)
         close = (self.WIDTH - 28 - self.CLOSE.width, self.HEIGHT - 70, self.CLOSE.width, self.CLOSE.height)
         self.close_button = add_button(ui, close, "Close", self.close, "primary", self)

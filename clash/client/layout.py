@@ -49,6 +49,8 @@ RIBBON = pygame.Rect(392, 432, 1148, 80)
 RIBBON_TEXT = RIBBON.inflate(-88, -36)
 # on the line that the background draws through the middle
 ROPE = pygame.Rect(392, 470, 1148, 5)
+# across the board where the two sides meet, at the height of the ribbon's middle
+MIDDLE_LINE = pygame.Rect(250, RIBBON.centery - 1, 1340, 2)
 
 OPPONENT_PLATE = pygame.Rect(18, 20, 320, 124)
 OWN_PLATE = pygame.Rect(18, 936, 320, 124)

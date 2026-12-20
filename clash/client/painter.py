@@ -27,6 +27,9 @@ GLOW_BOOST = 2
 type Color = pygame.typing.ColorLike
 type Point = tuple[float, float]
 
+# how finely a streak is made from side to side, and how much of its length each of its ends takes to fade
+STREAK_COLUMNS = 128
+STREAK_FADE = 0.2
 # what the image of the avatar frame leaves clear around its ring, for each unit of the ring's width
 FRAME_MARGIN = 8 / 496
 
@@ -169,6 +172,15 @@ class Painter:
         if light:
             glow = self._texture(("glow", pixels, soft), lambda: _disc_image(pixels, soft, "glow"), True)
             self._draw(glow, area, opacity=light, color=color)
+
+    def streak(self, center: Point, size: Point, color: Color, opacity: float = 1.0, additive: bool = True) -> None:
+        """A band of light, brightest along its middle and fading out above, below and towards its ends. Without
+        `additive`, it covers what is below, as a shadow does."""
+        height = max(2, self.pixels(size[1]))
+        texture = self._texture(("streak", height), lambda: _streak(height), additive)
+        rect = pygame.Rect(0, 0, round(size[0]), round(size[1]))
+        rect.center = round(center[0]), round(center[1])
+        self._draw(texture, rect, 0.0, opacity, color)
 
     def halo(
         self,
@@ -404,6 +416,17 @@ def _halo(inner: tuple[int, int], soft: int, hollow: bool) -> pygame.Surface:
         # the blur spreads light inwards too, which the inside must not show
         pygame.draw.rect(halo, (255, 255, 255, 0), (soft, soft, *inner), border_radius=3)
     return halo
+
+
+def _streak(height: int) -> pygame.Surface:
+    """Drawn wider than it is made, which keeps it smooth, as it only changes slowly from side to side."""
+    streak = pygame.Surface((STREAK_COLUMNS, height), pygame.SRCALPHA)
+    for x in range(STREAK_COLUMNS):
+        along = min(1.0, min(x, STREAK_COLUMNS - 1 - x) / (STREAK_COLUMNS * STREAK_FADE))
+        for y in range(height):
+            across = math.exp(-(((y + 0.5 - height / 2) / (height / 5)) ** 2))
+            streak.set_at((x, y), (255, 255, 255, round(255 * along * across)))
+    return streak
 
 
 def _disc_image(radius: int, soft: int, kind: str) -> pygame.Surface:

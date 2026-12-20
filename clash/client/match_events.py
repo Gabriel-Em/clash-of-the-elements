@@ -156,7 +156,9 @@ def describe_event(event: Event, view: MatchView, cards: Mapping[int, Card]) -> 
         case Blocked(attacker=attacker, blocker=blocker):
             return f"{name(blocker)} blocks {name(attacker)}."
         case EffectTargeted(source=source, uids=uids) if uids:
-            return f"{name(source)} targets {_list_targets([visible[uid] for uid in uids], cards)}."
+            # of a card that can't be followed any more, the name isn't known
+            what = "An effect" if source is None else name(source)
+            return f"{what} targets {_list_targets([visible[uid] for uid in uids], cards)}."
         case Revealed(owner=owner, card=card):
             return f"{'You reveal' if owner == view.player else 'Your opponent reveals'} {cards[card].name}."
         case Shuffled(player=player):
@@ -225,7 +227,9 @@ def _describe_move(event: CardMoved, own: bool, cards: Mapping[int, Card]) -> st
         (Zone.HAND, Zone.BATTLE): lambda: f"{who} play{has} {card}.",
         (Zone.SAFEGUARDS, Zone.HAND): lambda: f"{who} take{has} the broken safeguard to {whose} hand.",
         (Zone.SAFEGUARDS, Zone.BATTLE): lambda: f"{who} play{has} {card} from a broken safeguard.",
-        (Zone.SAFEGUARDS, Zone.GRAVEYARD): lambda: f"{subject} is crushed.",
+        (Zone.SAFEGUARDS, Zone.GRAVEYARD): lambda: (
+            f"{subject} is crushed." if event.crushed else f"{subject} goes from {whose} safeguards to the graveyard."
+        ),
         (Zone.BATTLE, Zone.GRAVEYARD): lambda: f"{subject} goes to the graveyard.",
     }
     if describe := descriptions.get((event.source, event.destination)):

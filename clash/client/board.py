@@ -36,10 +36,15 @@ class Highlight:
     pulses: bool = False
     # a second light, closer to the card, that makes the first one stronger
     inner: int = 0
+    strength: float = 1.0
+    # a tight bright edge inside the soft light
+    edge: bool = True
 
 
 CLICKABLE = Highlight(style.CYAN, reach=24, pulses=True)
 SELECTED = Highlight(style.GOLD, reach=26)
+# what an arrow can be let go on: faint, so that the light of what it is over stands out
+TARGET = Highlight(style.CYAN, reach=14, strength=0.55, edge=False)
 ATTACKER = Highlight(style.DANGER, reach=22)
 ATTACKED = Highlight(style.WARNING, reach=22)
 GRANTED = Highlight(style.GOOD, reach=22)
@@ -60,6 +65,8 @@ class InPlace:
     beneath: Sequence[Callable[[], None]] = ()
     # over the cards, but under what the screen puts over the board, such as the ribbon
     over_cards: Callable[[], None] | None = None
+    # by uid, the power to show instead of the one of the board's state
+    powers: Mapping[int, int] = field(default_factory=dict)
 
 
 def pulse() -> float:
@@ -109,7 +116,7 @@ class Board:
         """Hidden cards are left out, because something else draws them. The cards of the own hand lie `hand_drop`
         lower, and the backs of the opponent's `hand_lift` higher."""
         # none of what is drawn apart from the cards can be chosen
-        shade = DIMMED if controls.choice else "white"
+        shade = DIMMED if focused(controls) else "white"
         backs = layout.opponent_hand(self.view.opponent.hand_count)
         for rect, angle in backs:
             painter.card(
@@ -202,7 +209,7 @@ def draw_cards(
     in_place: InPlace = InPlace(),
     hand_drop: int = 0,
 ) -> None:
-    lit = highlights(controls)
+    lit = highlights(controls, hovered)
     # the card under the mouse comes to the front, so that it can be seen among overlapping ones
     for placed in sorted(cards, key=lambda placed: placed.view.uid == hovered):
         if hand_drop and placed.zone is Zone.HAND:
@@ -210,7 +217,8 @@ def draw_cards(
         if draw := in_place.cards.get(placed.view.uid):
             draw()
         else:
-            _draw_card(painter, placed, controls, lit.get(placed.view.uid), placed.view.uid == hovered)
+            power = in_place.powers.get(placed.view.uid)
+            _draw_card(painter, placed, controls, lit.get(placed.view.uid), placed.view.uid == hovered, power)
 
 
 def glowing_zones(controls: MatchControls) -> set[Zone]:
@@ -255,10 +263,16 @@ def _draw_zone_lights(painter: Painter, controls: MatchControls) -> None:
         painter.halo(rect.center, rect.size, color, reach, strength=strength, hollow=True)
 
 
-def highlights(controls: MatchControls) -> Mapping[int, Highlight]:
-    """By uid."""
+def highlights(controls: MatchControls, hovered: int | None = None) -> Mapping[int, Highlight]:
+    """By uid. The mouse is over the hovered card."""
     if controls.busy:
         return {}
+    moves = controls.moves
+    if moves.aiming:
+        # only the attacker and what it can reach, the one under the arrow above the others
+        lit = {uid: TARGET for uid in moves.open_targets if isinstance(uid, int)}
+        under = (moves.over,) if moves.over in lit else ()
+        return lit | {uid: SELECTED for uid in (*moves.pinned, *under)} | {moves.holding: ATTACKER}
     highlights = {}
     if controls.choice:
         in_graveyard = {card.uid for side in (controls.view.own, controls.view.opponent) for card in side.graveyard}
@@ -266,8 +280,9 @@ def highlights(controls: MatchControls) -> Mapping[int, Highlight]:
         # and dims like them; the card of the board that asks is where the arrow of the choice starts
         if controls.choice.source not in in_graveyard:
             highlights[controls.choice.source] = ATTACKER
-    highlights |= {uid: CLICKABLE for uid in controls.clickable}
-    moves = controls.moves
+    # an arrow is aimed at what is on the board, which is lit faintly until it is pointed at
+    aimed = controls.choice and controls.choice.aimed and not controls.choice.in_tray
+    highlights |= {uid: TARGET if aimed else CLICKABLE for uid in controls.clickable}
     if moves.holding is None:
         # a held card's targets light up instead
         highlights |= {uid: CLICKABLE for uid in moves.usable}
@@ -280,8 +295,6 @@ def highlights(controls: MatchControls) -> Mapping[int, Highlight]:
         targets = moves.open_targets
         under = (moves.over,) if moves.over in targets and isinstance(moves.over, int) else ()
         highlights |= {uid: SELECTED for uid in (*moves.pinned, *under)}
-        if moves.aiming:
-            highlights[moves.holding] = ATTACKER
     decision = controls.view.decision
     if decision and decision.attack_target:
         highlights |= {uid: ATTACKED for uid in decision.attacked} | {decision.source: ATTACKER}
@@ -289,11 +302,19 @@ def highlights(controls: MatchControls) -> Mapping[int, Highlight]:
             # the two that would fight, and what letting go would save
             highlights |= {uid: GRANTED for uid in (moves.holding, decision.source)}
             highlights |= {uid: DEFENDED for uid in decision.attacked}
+    if highlights.get(hovered) is TARGET:
+        # an effect's arrow is over it, as it follows the mouse
+        highlights[hovered] = SELECTED
     return highlights | {uid: SELECTED for uid in (*controls.selected, *paying)}
 
 
 def _draw_card(
-    painter: Painter, placed: PlacedCard, controls: MatchControls, highlight: Highlight | None, hovered: bool
+    painter: Painter,
+    placed: PlacedCard,
+    controls: MatchControls,
+    highlight: Highlight | None,
+    hovered: bool,
+    power: int | None = None,
 ) -> None:
     is_raised = hovered and placed.zone is Zone.HAND
     if is_raised:
@@ -301,12 +322,12 @@ def _draw_card(
     card, center, size = placed.view, placed.rect.center, placed.size
 
     if highlight:
-        strength = 0.6 + 0.4 * pulse() if highlight.pulses else 1.0
+        strength = highlight.strength * (0.6 + 0.4 * pulse() if highlight.pulses else 1.0)
         painter.halo(center, size, highlight.color, highlight.reach, placed.angle, strength)
         if highlight.inner:
             painter.halo(center, size, highlight.color, highlight.inner, placed.angle, strength)
-        # a tight bright edge inside the soft light
-        painter.halo(center, size, highlight.color, 8, placed.angle, strength)
+        if highlight.edge:
+            painter.halo(center, size, highlight.color, 8, placed.angle, strength)
     elif hovered:
         painter.halo(center, size, style.TEXT, 10, placed.angle, 0.4)
 
@@ -316,7 +337,8 @@ def _draw_card(
     if shown is not None:
         printed = collection()[shown]
         state = controls.state(card.uid) if placed.zone is Zone.BATTLE else None
-        painter.card(printed, placed.face, center, size, placed.angle, color=color, power=state and state.power)
+        shown_power = power or (state and state.power)
+        painter.card(printed, placed.face, center, size, placed.angle, color=color, power=shown_power)
         if placed.zone is Zone.BATTLE:
             _draw_marks(painter, placed, printed, color, state)
     elif card.safeguard_number:
@@ -336,8 +358,13 @@ def _draw_card(
 
 
 def dims(controls: MatchControls, uid: int, highlight: Highlight | None) -> bool:
-    """While the player chooses, what can't be chosen steps back."""
-    return bool(controls.choice) and not highlight and uid not in controls.clickable
+    """While the player chooses, or aims an attack, what can't be chosen or reached steps back."""
+    return focused(controls) and not highlight and uid not in controls.clickable
+
+
+def focused(controls: MatchControls) -> bool:
+    """Whether only some of the cards can be acted on."""
+    return bool(controls.choice) or controls.moves.aiming
 
 
 @functools.cache

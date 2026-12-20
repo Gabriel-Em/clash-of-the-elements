@@ -1,0 +1,26 @@
+{
+  "description": "Magma Stalker (4500) and Galewing Drake (3500) with Hunter against ready creatures of less, equal and more power, and an engaged one",
+  "active_player": 0,
+  "turn": 9,
+  "phase": "attack",
+  "players": [
+    {
+      "battle": [
+        "Magma Stalker",
+        "Galewing Drake"
+      ]
+    },
+    {
+      "battle": [
+        "Qroax",
+        "Galewing Drake",
+        "Magma Stalker",
+        "Goliath Breaker",
+        {
+          "card": "Hulor",
+          "engaged": true
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "description": "The opponent has no safeguards: Qroax and Spark Skitterer attack their portrait, and Aegis Drifter blocks on it, with the numbers on the cards following",
+  "active_player": 0,
+  "turn": 9,
+  "phase": "attack",
+  "players": [
+    {"battle": ["Qroax", "Spark Skitterer"]},
+    {"battle": ["Aegis Drifter", "Flux"], "safeguards": []}
+  ]
+}
