@@ -12,7 +12,9 @@ from collections import Counter
 from collections.abc import Generator, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 
-from clash.cards import Ability, Action, Aura, Card, CardType, Condition, Effect, Element, Side, State, Trigger, Zone
+from clash.cards import Ability, Aura, Card, CardType, Effect, Element, Trigger, Zone
+from clash.rules import effects
+from clash.rules.effects import Modifier, uids_of
 from clash.rules.events import (
     PUBLIC_ZONES,
     STARTING_SAFEGUARDS,
@@ -20,28 +22,20 @@ from clash.rules.events import (
     AttackTarget,
     BattleFought,
     Blocked,
-    BlockingPrevented,
     CardMoved,
     CardsEngaged,
     CardsReadied,
     Decision,
     DecisionKind,
     DecisionNeeded,
-    EffectTargeted,
     EndReason,
-    EngagedByEffect,
     Event,
     Forecast,
     GameOver,
-    LookedAt,
-    ManaOnDestroyGranted,
     Phase,
     PhaseChanged,
-    PowerChanged,
-    ReadiedByEffect,
     Refusal,
     Result,
-    Revealed,
     Shuffled,
     TurnEffectsEnded,
     TurnStarted,
@@ -58,16 +52,6 @@ UID_BITS = 53
 
 class IllegalMove(Exception):
     """The message can be shown to the player."""
-
-
-@dataclass(frozen=True)
-class Modifier:
-    """What an effect changed about a creature until the end of the turn."""
-
-    # the uid of the card whose effect it is
-    source: int
-    power: int = 0
-    prevents_blocking: bool = False
 
 
 @dataclass(eq=False)
@@ -261,13 +245,13 @@ class Match:
         playable, unplayable = self._playable(player, mana)
         in_mana_phase = self.phase is Phase.MANA
         return Actions(
-            play_as_mana=_uids(zones[Zone.HAND]) if in_mana_phase else (),
-            play=() if in_mana_phase else _uids(playable),
-            ready_mana=_uids(mana),
+            play_as_mana=uids_of(zones[Zone.HAND]) if in_mana_phase else (),
+            play=() if in_mana_phase else uids_of(playable),
+            ready_mana=uids_of(mana),
             next_phase=True,
             reasons=unplayable + idle,
-            without_targets=_uids(card for card in playable if self._lacks_targets(card)),
-            next_play=_uids(playable) if in_mana_phase else (),
+            without_targets=uids_of(card for card in playable if effects.lacks_targets(self, card)),
+            next_play=uids_of(playable) if in_mana_phase else (),
             next_attacks=attacks,
             payments=self._payments(playable, mana),
         )
@@ -281,7 +265,7 @@ class Match:
         for card, cost in costs.items():
             left = len(mana) - cost
             needed = Counter(other.card.element for other in playable if other is not card and costs[other] <= left)
-            payments.append(Payment(card.uid, _uids(_pay(card.card.element, cost, mana, needed))))
+            payments.append(Payment(card.uid, uids_of(_pay(card.card.element, cost, mana, needed))))
         return tuple(payments)
 
     def _playable(self, player: int, mana: list[CardInstance]) -> tuple[list[CardInstance], tuple[Refusal, ...]]:
@@ -313,25 +297,6 @@ class Match:
                 reason = "Nothing to attack"
             refusals.append(Refusal(card.uid, reason))
         return tuple(refusals)
-
-    def _lacks_targets(self, card: CardInstance) -> bool:
-        """Whether every effect of the card, once played, would find nothing. A creature counts itself."""
-        effects = [effect for effect in card.card.effects if effect.trigger is Trigger.PLAY]
-        return bool(effects) and not any(self._finds_something(effect, card) for effect in effects)
-
-    def _finds_something(self, effect: Effect, card: CardInstance) -> bool:
-        if effect.itself:
-            return True
-        if effect.action is Action.DRAW:
-            return bool(self.zones[card.owner][Zone.DECK])
-        if effect.zone in (Zone.DECK, Zone.HAND):
-            # only whether there are cards: what they are is secret, and the player is told the answer
-            owners = self._affected_players(effect, card)
-            return any(other is not card for owner in owners for other in self.zones[owner][effect.zone])
-        if self._valid_targets(effect, card):
-            return True
-        itself = card.is_creature and effect.zone is Zone.BATTLE and effect.side is not Side.OPPONENT
-        return itself and self._is_target(effect, card, card, entered=True)
 
     def _reckless_attackers(self, player: int) -> list[CardInstance]:
         """Reckless creatures that can attack, which keep the turn from ending."""
@@ -367,7 +332,7 @@ class Match:
                 refusals.append(Refusal(card.uid, "Hunter only reaches ready creatures with lower power"))
             else:
                 refusals.append(Refusal(card.uid, "Only engaged creatures can be attacked"))
-        creatures = _uids(targets)
+        creatures = uids_of(targets)
         if Ability.WARDEN in abilities:
             safeguards, player = 0, False
             refusals += [Refusal(card.uid, "A Warden only attacks creatures") for card in defending[Zone.SAFEGUARDS]]
@@ -437,7 +402,7 @@ class Match:
             attack = self._possible_attack(attacker)
             choices = [(AttackTarget.CREATURE, [uid]) for uid in attack.creatures]
             if attack.safeguards:
-                safeguards = _uids(self.zones[1 - player][Zone.SAFEGUARDS])
+                safeguards = uids_of(self.zones[1 - player][Zone.SAFEGUARDS])
                 choices.append((AttackTarget.SAFEGUARDS, self._rng.sample(safeguards, attack.safeguards)))
             if attack.player:
                 choices.append((AttackTarget.PLAYER, []))
@@ -464,7 +429,7 @@ class Match:
         for instance in changed:
             instance.modifiers = []
         if changed:
-            self._events.append(TurnEffectsEnded(_uids(changed)))
+            self._events.append(TurnEffectsEnded(uids_of(changed)))
 
         if self._progress_this_turn or any(zones[Zone.DECK] for zones in self.zones):
             self._turns_without_progress = 0
@@ -482,12 +447,12 @@ class Match:
         self._check_turn(player)
         ready = self._ready_mana(player)
         in_time = self.phase is Phase.SUMMON or (advance and self.phase is Phase.MANA)
-        if not in_time or uid not in _uids(self._playable(player, ready)[0]):
+        if not in_time or uid not in uids_of(self._playable(player, ready)[0]):
             raise IllegalMove("You can't play this card now.")
 
         instance = self._find(player, Zone.HAND, uid)
         card, cost = instance.card, self.cost(instance)
-        if len(mana) != cost or len(set(mana)) != len(mana) or not set(mana) <= set(_uids(ready)):
+        if len(mana) != cost or len(set(mana)) != len(mana) or not set(mana) <= set(uids_of(ready)):
             raise IllegalMove(f"You must choose {cost} ready mana.")
         payment = [self._find(player, Zone.MANA, mana_uid) for mana_uid in mana]
         if all(paid.card.element != card.element for paid in payment):
@@ -511,7 +476,7 @@ class Match:
         attack = self._check_attack(player, attacker, advance)
         if not attack.safeguards:
             raise IllegalMove("This creature can't attack safeguards.")
-        available = _uids(self.zones[1 - player][Zone.SAFEGUARDS])
+        available = uids_of(self.zones[1 - player][Zone.SAFEGUARDS])
         if len(safeguards) != attack.safeguards or len(set(safeguards)) != len(safeguards):
             raise IllegalMove(f"You must choose {attack.safeguards} safeguard(s).")
         if not set(safeguards) <= set(available):
@@ -694,7 +659,7 @@ class Match:
         instances = list(instances)
         for instance in instances:
             instance.engaged = True
-        self._events.append(CardsEngaged(_uids(instances)))
+        self._events.append(CardsEngaged(uids_of(instances)))
 
     def _destroy(self, instances: Sequence[CardInstance]) -> None:
         """Cards destroyed together leave together. Their triggers wait until the current step is over."""
@@ -717,7 +682,7 @@ class Match:
             batch = sorted(self._pending, key=lambda pending: (pending.source.owner != self.active_player, pending.position))
             self._pending = []
             for pending in batch:
-                yield from self._resolve(pending.effect, pending.source)
+                yield from effects.resolve(self, pending.effect, pending.source)
                 yield from self._resolve_pending()
 
     def _draw(self, player: int) -> None:
@@ -750,14 +715,14 @@ class Match:
             instance.engaged = False
         for instance in zones[Zone.BATTLE]:
             instance.summoning_sick = False
-        self._events.append(CardsReadied(_uids(engaged)))
+        self._events.append(CardsReadied(uids_of(engaged)))
         self._draw(player)
 
     def _finish(self, winner: int | None, reason: EndReason) -> None:
         self.result = Result(winner, reason)
         self._events.append(GameOver(self.result))
 
-    # cards entering the battle zone, and effects
+    # cards entering the battle zone, and their triggers
 
     def _enter_battle(self, instance: CardInstance) -> Flow:
         """Paid for, played for free from a safeguard, or put there by an effect. A spell leaves once it has resolved."""
@@ -775,117 +740,7 @@ class Match:
             return
         for effect in source.card.effects:
             if effect.trigger is trigger:
-                yield from self._resolve(effect, source)
-
-    def _resolve(self, effect: Effect, source: CardInstance) -> Flow:
-        if not self._holds(effect, source):
-            return
-        if effect.action is Action.DRAW:
-            for _ in range(effect.count):
-                self._draw(source.owner)
-            return
-        if effect.action is Action.SEARCH:
-            yield from self._search(effect, source)
-            return
-
-        if effect.itself:
-            targets = [source] if source.zone is Zone.BATTLE else []
-        else:
-            targets = self._valid_targets(effect, source)
-        if targets and effect.zone in (Zone.DECK, Zone.HAND) and effect.count is not None and not effect.itself:
-            # nothing to choose from: the top of a deck, or at random from a hand
-            amount = min(effect.count, len(targets))
-            targets = self._rng.sample(targets, amount) if effect.at_random else targets[:amount]
-        elif targets and effect.count is not None and not effect.itself:
-            amount = min(effect.count, len(targets))
-            kind = DecisionKind.LOOK if effect.action is Action.LOOK else DecisionKind.CHOOSE_CARDS
-            targets = yield Decision(source.owner, kind, _uids(targets), amount, amount, source.uid, effect)
-        if not targets:
-            return
-        if effect.count is not None and not effect.itself:
-            self._events.append(EffectTargeted(source.uid, effect.zone, _uids(targets), tuple(t.owner for t in targets)))
-
-        match effect.action:
-            case Action.DESTROY:
-                self._destroy(targets)
-            case Action.MOVE:
-                for target in targets:
-                    if effect.destination is Zone.BATTLE:
-                        yield from self._enter_battle(target)
-                    else:
-                        self._move(target, effect.destination)
-            case Action.GRANT_MANA_ON_DESTROY:
-                for target in targets:
-                    target.mana_on_destroy = True
-                self._events.append(ManaOnDestroyGranted(_uids(targets)))
-            case Action.MODIFY_POWER:
-                for target in targets:
-                    target.modifiers.append(Modifier(source.uid, power=effect.amount))
-                self._events.append(PowerChanged(_uids(targets), effect.amount))
-            case Action.PREVENT_BLOCKING:
-                for target in targets:
-                    target.modifiers.append(Modifier(source.uid, prevents_blocking=True))
-                self._events.append(BlockingPrevented(_uids(targets)))
-            case Action.ENGAGE:
-                for target in targets:
-                    target.engaged = True
-                self._events.append(EngagedByEffect(_uids(targets)))
-            case Action.READY:
-                for target in targets:
-                    target.engaged = False
-                self._events.append(ReadiedByEffect(_uids(targets)))
-            case Action.LOOK:
-                self._known[source.owner].update(_uids(targets))
-                self._events.append(LookedAt(source.owner, _uids(targets), tuple(target.card.id for target in targets)))
-
-    def _holds(self, effect: Effect, source: CardInstance) -> bool:
-        player = source.owner
-        match effect.condition:
-            case Condition.MANA:
-                return len(self.zones[player][Zone.MANA]) >= effect.minimum_mana
-            case Condition.SPELL_PLAYED:
-                return player in self._spells_played
-            case Condition.ENEMY_ENGAGED:
-                return any(card.engaged for card in self.zones[1 - player][Zone.BATTLE] if card.is_creature)
-        return True
-
-    def _valid_targets(self, effect: Effect, source: CardInstance) -> list[CardInstance]:
-        owners = self._affected_players(effect, source)
-        return [card for owner in owners for card in self.zones[owner][effect.zone] if self._is_target(effect, source, card)]
-
-    def _affected_players(self, effect: Effect, source: CardInstance) -> list[int]:
-        return {
-            Side.OWN: [source.owner],
-            Side.OPPONENT: [1 - source.owner],
-            Side.BOTH: [source.owner, 1 - source.owner],
-        }[effect.side]
-
-    def _is_target(self, effect: Effect, source: CardInstance, card: CardInstance, entered: bool = False) -> bool:
-        """Entered: the card is looked at as if it were already in the battle zone, with its printed power."""
-        # only ready creatures can be engaged, and only engaged ones readied
-        state = {Action.ENGAGE: State.READY, Action.READY: State.ENGAGED}.get(effect.action, effect.state)
-        power = card.card.power if entered else card.is_creature and self.power(card)
-        return (
-            effect.card_type in (None, card.card.type)
-            and (effect.max_power is None or (card.is_creature and power <= effect.max_power))
-            and (effect.max_cost is None or card.card.cost <= effect.max_cost)
-            and (state is None or (card.engaged and not entered) == (state is State.ENGAGED))
-            and (not effect.lower_power or (card.is_creature and power < self.power(source)))
-            and not (effect.others_only and card is source)
-        )
-
-    def _search(self, effect: Effect, source: CardInstance) -> Flow:
-        """Asked even when nothing matches, as whether something does is the owner's secret."""
-        deck = self.zones[source.owner][Zone.DECK]
-        matching = [card for card in deck if effect.card_type in (None, card.card.type)]
-        found = yield Decision(
-            source.owner, DecisionKind.SEARCH, _uids(matching), 0, min(effect.count, len(matching)), source.uid, effect,
-            cards=tuple(card.card.id for card in matching),
-        )
-        for card in found:
-            self._events.append(Revealed(source.owner, card.card.id))
-            self._move(card, Zone.HAND)
-        self._shuffle(source.owner)
+                yield from effects.resolve(self, effect, source)
 
     def _shuffle(self, player: int) -> None:
         """New uids for the whole deck, so that what was seen of it can't be followed."""
@@ -907,7 +762,7 @@ class Match:
         return [self._find(1 - player, zone, uid) for uid in uids]
 
     def _attack(self, attacker: CardInstance, target: AttackTarget, targets: list[CardInstance]) -> Flow:
-        self._events.append(AttackDeclared(attacker.uid, target, _uids(targets)))
+        self._events.append(AttackDeclared(attacker.uid, target, uids_of(targets)))
         self._attacker = attacker
         self._engage([attacker])
         attacking = attacker.object_number
@@ -960,8 +815,8 @@ class Match:
             return None
         forecasts = tuple(self._forecast(attacker, self.power(attacker), card, card.card.fortify) for card in blockers)
         chosen = yield Decision(
-            defender, DecisionKind.BLOCK, _uids(blockers), 0, 1, attacker.uid,
-            attack_target=target, attacked=_uids(targets), forecasts=forecasts, reasons=tuple(refusals),
+            defender, DecisionKind.BLOCK, uids_of(blockers), 0, 1, attacker.uid,
+            attack_target=target, attacked=uids_of(targets), forecasts=forecasts, reasons=tuple(refusals),
         )
         return chosen[0] if chosen else None
 
@@ -1003,7 +858,7 @@ class Match:
         if len(safeguards) > 1:
             amount = len(safeguards)
             safeguards = yield Decision(
-                owner, DecisionKind.ORDER_SAFEGUARDS, _uids(safeguards), amount, amount, attacker.uid
+                owner, DecisionKind.ORDER_SAFEGUARDS, uids_of(safeguards), amount, amount, attacker.uid
             )
 
         for safeguard in safeguards:
@@ -1045,7 +900,3 @@ def _pay(
         left.remove(paid)
         have[paid.card.element] -= 1
     return [card for card in mana if card not in left]
-
-
-def _uids(instances: Iterable[CardInstance]) -> tuple[int, ...]:
-    return tuple(instance.uid for instance in instances)

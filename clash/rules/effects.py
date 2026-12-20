@@ -1,0 +1,175 @@
+"""What the effects of cards do to a match. Part of the engine: it works through the match's own basic changes."""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+from clash.cards import Action, Condition, Effect, Side, State, Trigger, Zone
+from clash.rules.events import (
+    BlockingPrevented,
+    Decision,
+    DecisionKind,
+    EffectTargeted,
+    EngagedByEffect,
+    LookedAt,
+    ManaOnDestroyGranted,
+    PowerChanged,
+    ReadiedByEffect,
+    Revealed,
+)
+
+if TYPE_CHECKING:
+    from clash.rules.match import CardInstance, Flow, Match
+
+
+@dataclass(frozen=True)
+class Modifier:
+    """What an effect changed about a creature until the end of the turn."""
+
+    # the uid of the card whose effect it is
+    source: int
+    power: int = 0
+    prevents_blocking: bool = False
+
+
+def uids_of(instances: Iterable[CardInstance]) -> tuple[int, ...]:
+    return tuple(instance.uid for instance in instances)
+
+
+def resolve(match: Match, effect: Effect, source: CardInstance) -> Flow:
+    if not _holds(match, effect, source):
+        return
+    if effect.action is Action.DRAW:
+        for _ in range(effect.count):
+            match._draw(source.owner)
+        return
+    if effect.action is Action.SEARCH:
+        yield from _search(match, effect, source)
+        return
+
+    if effect.itself:
+        targets = [source] if source.zone is Zone.BATTLE else []
+    else:
+        targets = _valid_targets(match, effect, source)
+    if targets and effect.zone in (Zone.DECK, Zone.HAND) and effect.count is not None and not effect.itself:
+        # nothing to choose from: the top of a deck, or at random from a hand
+        amount = min(effect.count, len(targets))
+        targets = match._rng.sample(targets, amount) if effect.at_random else targets[:amount]
+    elif targets and effect.count is not None and not effect.itself:
+        amount = min(effect.count, len(targets))
+        kind = DecisionKind.LOOK if effect.action is Action.LOOK else DecisionKind.CHOOSE_CARDS
+        targets = yield Decision(source.owner, kind, uids_of(targets), amount, amount, source.uid, effect)
+    if not targets:
+        return
+    if effect.count is not None and not effect.itself:
+        match._events.append(EffectTargeted(source.uid, effect.zone, uids_of(targets), tuple(t.owner for t in targets)))
+
+    match effect.action:
+        case Action.DESTROY:
+            match._destroy(targets)
+        case Action.MOVE:
+            for target in targets:
+                if effect.destination is Zone.BATTLE:
+                    yield from match._enter_battle(target)
+                else:
+                    match._move(target, effect.destination)
+        case Action.GRANT_MANA_ON_DESTROY:
+            for target in targets:
+                target.mana_on_destroy = True
+            match._events.append(ManaOnDestroyGranted(uids_of(targets)))
+        case Action.MODIFY_POWER:
+            for target in targets:
+                target.modifiers.append(Modifier(source.uid, power=effect.amount))
+            match._events.append(PowerChanged(uids_of(targets), effect.amount))
+        case Action.PREVENT_BLOCKING:
+            for target in targets:
+                target.modifiers.append(Modifier(source.uid, prevents_blocking=True))
+            match._events.append(BlockingPrevented(uids_of(targets)))
+        case Action.ENGAGE:
+            for target in targets:
+                target.engaged = True
+            match._events.append(EngagedByEffect(uids_of(targets)))
+        case Action.READY:
+            for target in targets:
+                target.engaged = False
+            match._events.append(ReadiedByEffect(uids_of(targets)))
+        case Action.LOOK:
+            match._known[source.owner].update(uids_of(targets))
+            match._events.append(LookedAt(source.owner, uids_of(targets), tuple(target.card.id for target in targets)))
+
+
+def _holds(match: Match, effect: Effect, source: CardInstance) -> bool:
+    player = source.owner
+    match effect.condition:
+        case Condition.MANA:
+            return len(match.zones[player][Zone.MANA]) >= effect.minimum_mana
+        case Condition.SPELL_PLAYED:
+            return player in match._spells_played
+        case Condition.ENEMY_ENGAGED:
+            return any(card.engaged for card in match.zones[1 - player][Zone.BATTLE] if card.is_creature)
+    return True
+
+
+def _valid_targets(match: Match, effect: Effect, source: CardInstance) -> list[CardInstance]:
+    owners = _affected_players(match, effect, source)
+    return [card for owner in owners for card in match.zones[owner][effect.zone] if _is_target(match, effect, source, card)]
+
+
+def _affected_players(match: Match, effect: Effect, source: CardInstance) -> list[int]:
+    return {
+        Side.OWN: [source.owner],
+        Side.OPPONENT: [1 - source.owner],
+        Side.BOTH: [source.owner, 1 - source.owner],
+    }[effect.side]
+
+
+def _is_target(match: Match, effect: Effect, source: CardInstance, card: CardInstance, entered: bool = False) -> bool:
+    """Entered: the card is looked at as if it were already in the battle zone, with its printed power."""
+    # only ready creatures can be engaged, and only engaged ones readied
+    state = {Action.ENGAGE: State.READY, Action.READY: State.ENGAGED}.get(effect.action, effect.state)
+    power = card.card.power if entered else card.is_creature and match.power(card)
+    return (
+        effect.card_type in (None, card.card.type)
+        and (effect.max_power is None or (card.is_creature and power <= effect.max_power))
+        and (effect.max_cost is None or card.card.cost <= effect.max_cost)
+        and (state is None or (card.engaged and not entered) == (state is State.ENGAGED))
+        and (not effect.lower_power or (card.is_creature and power < match.power(source)))
+        and not (effect.others_only and card is source)
+    )
+
+
+def _search(match: Match, effect: Effect, source: CardInstance) -> Flow:
+    """Asked even when nothing matches, as whether something does is the owner's secret."""
+    deck = match.zones[source.owner][Zone.DECK]
+    matching = [card for card in deck if effect.card_type in (None, card.card.type)]
+    found = yield Decision(
+        source.owner, DecisionKind.SEARCH, uids_of(matching), 0, min(effect.count, len(matching)), source.uid, effect,
+        cards=tuple(card.card.id for card in matching),
+    )
+    for card in found:
+        match._events.append(Revealed(source.owner, card.card.id))
+        match._move(card, Zone.HAND)
+    match._shuffle(source.owner)
+
+
+def lacks_targets(match: Match, card: CardInstance) -> bool:
+    """Whether every effect of the card, once played, would find nothing. A creature counts itself."""
+    effects = [effect for effect in card.card.effects if effect.trigger is Trigger.PLAY]
+    return bool(effects) and not any(_finds_something(match, effect, card) for effect in effects)
+
+
+def _finds_something(match: Match, effect: Effect, card: CardInstance) -> bool:
+    if effect.itself:
+        return True
+    if effect.action is Action.DRAW:
+        return bool(match.zones[card.owner][Zone.DECK])
+    if effect.zone in (Zone.DECK, Zone.HAND):
+        # only whether there are cards: what they are is secret, and the player is told the answer
+        owners = _affected_players(match, effect, card)
+        return any(other is not card for owner in owners for other in match.zones[owner][effect.zone])
+    if _valid_targets(match, effect, card):
+        return True
+    itself = card.is_creature and effect.zone is Zone.BATTLE and effect.side is not Side.OPPONENT
+    return itself and _is_target(match, effect, card, card, entered=True)
