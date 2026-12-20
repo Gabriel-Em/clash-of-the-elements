@@ -55,6 +55,7 @@ Every card has an **element**, a **cost**, and may have one or more [abilities](
 
 - A deck needs exactly **40 cards** to be played. Unfinished decks can be saved.
 - You can include up to **4 copies** of the same card.
+- An account can have up to **50 decks**.
 
 ## Starting a Match
 

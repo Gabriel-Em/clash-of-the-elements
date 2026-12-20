@@ -17,10 +17,12 @@ class RateLimits:
     # successful ones for each account, in any `login_seconds`; more are refused
     logins: int = 10
     login_seconds: float = 60
+    # passwords that are hashed or checked at the same time, each taking memory and a processor; others wait
+    password_checks: int = 4
 
     @classmethod
     def unlimited(cls) -> RateLimits:
-        return cls(requests=sys.maxsize, flood=sys.maxsize, chat=sys.maxsize, logins=sys.maxsize)
+        return cls(requests=sys.maxsize, flood=sys.maxsize, chat=sys.maxsize, logins=sys.maxsize, password_checks=sys.maxsize)
 
 
 class SlidingWindow:

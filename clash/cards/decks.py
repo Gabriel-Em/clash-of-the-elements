@@ -11,6 +11,8 @@ from clash.cards.model import Ability, Card
 DECK_SIZE = 40
 MAX_COPIES = 4
 MAX_NAME_LENGTH = 15
+# for each account
+MAX_DECKS = 50
 
 PREMADE_DECKS_FILE = Path(__file__).parent / "premade_decks.json"
 # decks that put effects next to what triggers, stops or changes them, for testing; they don't have to be good

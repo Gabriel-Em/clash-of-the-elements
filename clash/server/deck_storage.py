@@ -4,7 +4,7 @@ import sqlite3
 from collections.abc import Mapping
 
 from clash.cards import Card
-from clash.cards.decks import DECK_SIZE, InvalidDeck, is_playable, validate_deck, validate_deck_name
+from clash.cards.decks import DECK_SIZE, MAX_DECKS, InvalidDeck, is_playable, validate_deck, validate_deck_name
 from clash.protocol.messages import DeckInfo
 
 
@@ -39,6 +39,8 @@ def load_playable_deck(db: sqlite3.Connection, user_id: int, deck_id: int) -> di
 def create_deck(db: sqlite3.Connection, user_id: int, name: str) -> int:
     validate_deck_name(name)
     with db:
+        if db.execute("SELECT count(*) FROM decks WHERE user_id = ?", (user_id,)).fetchone()[0] >= MAX_DECKS:
+            raise InvalidDeck(f"You can't have more than {MAX_DECKS} decks. Delete one first.")
         return db.execute("INSERT INTO decks (user_id, name) VALUES (?, ?)", (user_id, name)).lastrowid
 
 

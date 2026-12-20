@@ -1,4 +1,7 @@
+import asyncio
 import contextlib
+import random
+import threading
 
 import pytest
 from server_client import run_async, server_with_users, start_match
@@ -7,8 +10,9 @@ from websockets.exceptions import ConnectionClosed
 
 from clash.protocol import messages as m
 from clash.server import create_test_accounts as test_accounts
-from clash.server import deck_storage
+from clash.server import accounts, deck_storage
 from clash.server.database import open_database
+from clash.server.game_server import GameServer, Session
 from clash.server.rate_limit import RateLimits
 
 
@@ -456,3 +460,66 @@ async def test_wrong_passwords_do_not_use_up_the_logins_of_an_account(tmp_path):
                 await stranger.refused(m.Login("alice", "wrong password"))
         async with server.client("alice"):
             pass
+
+
+class HeldPasswordCheck:
+    """Stands in for the slow work on a password: every check waits until all are let go."""
+
+    def __init__(self):
+        self.running = self.most = 0
+        self.lock = threading.Condition()
+        self.released = False
+
+    def __call__(self, *arguments):
+        with self.lock:
+            self.running += 1
+            self.most = max(self.most, self.running)
+            self.lock.notify_all()
+            assert self.lock.wait_for(lambda: self.released, 10)
+            self.running -= 1
+        return True
+
+    def wait_for_running(self, count, seconds):
+        with self.lock:
+            return self.lock.wait_for(lambda: self.running >= count, seconds)
+
+    def release(self):
+        with self.lock:
+            self.released = True
+            self.lock.notify_all()
+
+
+@pytest.mark.parametrize("kind", ["login", "register"])
+@run_async
+async def test_only_4_passwords_are_worked_on_at_a_time(tmp_path, monkeypatch, kind):
+    held = HeldPasswordCheck()
+    if kind == "login":
+        monkeypatch.setattr(accounts, "password_matches", held)
+    else:
+        monkeypatch.setattr(accounts, "hash_password", lambda password: str(held(password)))
+    with contextlib.closing(open_database(":memory:", CARDS)) as db:
+        for number in range(6):
+            accounts.create_user(db, f"user_{number}", f"nick_{number}", f"{number}@example.com", "hash")
+        game = GameServer(db, CARDS, random.Random(1), asyncio.get_running_loop())
+        inboxes = [[] for _ in range(6)]
+        requests = [
+            m.Login(f"user_{number}", "password")
+            if kind == "login"
+            else m.Register(f"new_user_{number}", f"new_nick_{number}", "password", f"new_{number}@example.com")
+            for number in range(6)
+        ]
+        tasks = [
+            asyncio.create_task(game.handle(Session(send=inbox.append, close=lambda: None), request))
+            for inbox, request in zip(inboxes, requests)
+        ]
+        try:
+            # without blocking the loop, which has to start the checks
+            assert await asyncio.to_thread(held.wait_for_running, 4, 5)
+            assert not await asyncio.to_thread(held.wait_for_running, 5, 0.3)
+        finally:
+            held.release()
+        await asyncio.gather(*tasks)
+
+        assert held.most == 4
+        answer = m.LoggedIn if kind == "login" else m.Registered
+        assert all(isinstance(inbox[0], answer) for inbox in inboxes)

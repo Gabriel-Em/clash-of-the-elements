@@ -133,6 +133,7 @@ class GameServer:
         self.scenario = scenario
         self.position = position
         self.rates = rates
+        self._password_checks = asyncio.Semaphore(rates.password_checks)
         self._closed = False
         self.sessions: dict[int, Session] = {}
         self.rooms: dict[int, Room] = {}
@@ -246,13 +247,18 @@ class GameServer:
 
     async def _register(self, session: Session, request: m.Register) -> None:
         accounts.validate_registration(request.username, request.nickname, request.password, request.email)
-        password_hash = await asyncio.to_thread(accounts.hash_password, request.password)
+        async with self._password_checks:
+            password_hash = await asyncio.to_thread(accounts.hash_password, request.password)
         accounts.create_user(self.db, request.username, request.nickname, request.email, password_hash)
         session.send(m.Registered())
 
     async def _login(self, session: Session, request: m.Login) -> None:
         found = accounts.find_user(self.db, request.username)
-        if not found or not await asyncio.to_thread(accounts.password_matches, request.password, found[1]):
+        matches = False
+        if found:
+            async with self._password_checks:
+                matches = await asyncio.to_thread(accounts.password_matches, request.password, found[1])
+        if not matches:
             raise RequestRefused("The username or password is wrong.")
         if not session.connected:
             return

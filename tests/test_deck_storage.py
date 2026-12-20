@@ -33,6 +33,18 @@ def test_invalid_name_is_rejected(db):
     assert deck_storage.load_decks(db, OWNER) == ()
 
 
+def test_account_can_have_50_decks(db):
+    decks = [deck_storage.create_deck(db, OWNER, f"Deck {number}") for number in range(50)]
+
+    with pytest.raises(InvalidDeck, match="50 decks"):
+        deck_storage.create_deck(db, OWNER, "One more")
+
+    assert len(deck_storage.load_decks(db, OWNER)) == 50
+    deck_storage.create_deck(db, OTHER, "Unaffected")
+    deck_storage.delete_deck(db, OWNER, decks[0])
+    deck_storage.create_deck(db, OWNER, "In its place")
+
+
 def test_saving_replaces_the_cards_of_one_deck(db):
     first, second = (deck_storage.create_deck(db, OWNER, name) for name in ("First", "Second"))
     deck_storage.save_deck(db, OWNER, second, {1: 1}, CARDS)
