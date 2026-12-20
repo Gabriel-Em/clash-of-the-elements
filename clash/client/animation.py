@@ -69,6 +69,8 @@ BANNER_TITLE = 46
 TRAIL_SIZE, TRAIL_HEAD = (170, 86), 0.256
 # for a card that the player let go of to go back where it lies; only shown to that player, so kept short
 RETURN_TIME = 0.3
+# for a broken safeguard to grow from where it lies to where the player looks at it
+REVEAL_TIME = 0.35
 
 # draws a board, with some of its cards drawn by something else in their place
 DrawBoard = Callable[[Board, InPlace], None]
@@ -184,8 +186,8 @@ class Glide(Step):
 
 
 class Return(Step):
-    """A card that the player let go of goes back to where it lies on the board, such as a Defender, which blocks from
-    there. It passes over everything on the way."""
+    """A card that the player let go of goes back to where it lies on the board: a card of the hand that wasn't
+    played, or a Defender, which blocks from there. It passes over everything on the way."""
 
     def __init__(self, after: MatchView, lifted: PlacedCard):
         super().__init__(after, RETURN_TIME)

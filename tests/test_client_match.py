@@ -1055,6 +1055,150 @@ def test_defender_let_go_on_the_guard_waits_there_and_then_flies_back_before_the
     assert window.screen._dropped is None
 
 
+def flight(window):
+    """The step that carries a card that the player let go of back to where it lies, with where it starts and ends."""
+    step = window.screen._stage.current
+    assert isinstance(step, Return), f"{step!r} is shown, not a card flying back"
+    start, end = step._poses
+    return tuple(start.center), tuple(end.center)
+
+
+def test_defender_let_go_away_from_the_guard_flies_back_to_its_place():
+    table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"battle": ["Jugguro, The Protector"]})
+    table.attack_safeguards("Zrul", 3)
+    window = MatchWindow(table, OPPONENT)
+    window.watches_animations = True
+    jugguro = table.theirs("Jugguro, The Protector")
+    place = rect_of(window, jugguro).center
+    let_go = OWN_ZONES[Zone.MANA].center
+
+    window.drag(window.card_position(jugguro), let_go)
+
+    assert window.sent == []
+    assert flight(window) == (let_go, place)
+    window.frames(30)
+    assert not window.screen._stage.is_busy
+
+
+def test_card_that_cannot_be_played_flies_back_to_the_hand_from_where_it_was_let_go():
+    table = Table(Phase.SUMMON, {"hand": ["Baraq"], "mana": ["June"]})
+    window = MatchWindow(table)
+    window.watches_animations = True
+    baraq = table.mine("Baraq")
+    place = rect_of(window, baraq).center
+
+    window.drop_card(baraq, Zone.BATTLE)
+
+    assert window.sent == []
+    assert flight(window) == (OWN_ZONES[Zone.BATTLE].center, place)
+
+
+def test_card_let_go_on_the_hand_flies_back_to_it():
+    table = Table(Phase.SUMMON, {"hand": ["Flux", "Baraq"], "mana": ["June"]})
+    window = MatchWindow(table)
+    window.watches_animations = True
+    flux = table.mine("Flux")
+    place = rect_of(window, flux).center
+    let_go = (place[0], OWN_ZONES[Zone.HAND].top - 120)
+
+    window.drag(window.card_position(flux), let_go)
+
+    assert window.sent == []
+    assert flight(window) == (let_go, place)
+
+
+@pytest.mark.parametrize("take_back", ["escape", "right click"])
+def test_card_that_is_taken_back_flies_back_to_the_hand(take_back):
+    table = Table(Phase.SUMMON, {"hand": ["Flux", "Baraq"], "mana": ["June"]})
+    window = MatchWindow(table)
+    window.watches_animations = True
+    flux = table.mine("Flux")
+    place = rect_of(window, flux).center
+    start, held = window.card_position(flux), (900, 600)
+    pygame.mouse.set_pos(start)
+    window.frames(1)
+    pygame.event.post(pygame.Event(pygame.MOUSEBUTTONDOWN, button=pygame.BUTTON_LEFT, pos=start))
+    window.frames(1)
+    pygame.mouse.set_pos(held)
+    pygame.event.post(pygame.Event(pygame.MOUSEMOTION, pos=held, rel=(1, 1), buttons=(1, 0, 0)))
+    window.frames(1)
+    assert window.screen.controls.moves.holding == flux
+
+    if take_back == "escape":
+        pygame.event.post(pygame.Event(pygame.KEYDOWN, key=pygame.K_ESCAPE, mod=0, unicode="", scancode=0))
+    else:
+        pygame.event.post(pygame.Event(pygame.MOUSEBUTTONDOWN, button=pygame.BUTTON_RIGHT, pos=held))
+    window.frames(1)
+
+    assert flight(window) == (held, place)
+
+
+def test_card_that_is_played_does_not_fly_back():
+    table = Table(Phase.SUMMON, {"hand": ["Qroax"], "mana": ["Zrul"] * 2, "battle": ["Jollish"]})
+    window = MatchWindow(table)
+    window.app.notices.hide(Notice.AUTOMATIC_PAYMENT)
+    window.watches_animations = True
+
+    window.drop_card(table.mine("Qroax"), Zone.BATTLE)
+
+    assert window.sent
+    assert not isinstance(window.screen._stage.current, Return)
+
+
+def test_card_that_the_server_refuses_flies_back_from_where_it_waited():
+    table = Table(Phase.SUMMON, {"hand": ["Qroax"], "mana": ["Zrul"] * 2, "battle": ["Jollish"]})
+    window = MatchWindow(table)
+    window.app.notices.hide(Notice.AUTOMATIC_PAYMENT)
+    window.watches_animations = True
+    qroax = table.mine("Qroax")
+    place = rect_of(window, qroax).center
+    window.drop_card(qroax, Zone.BATTLE)
+    assert window.screen._dropped.rect.center == OWN_ZONES[Zone.BATTLE].center
+
+    window.receive(m.Rejected(window.sent[-1].__class__.__name__, "Not now."))
+
+    assert flight(window) == (OWN_ZONES[Zone.BATTLE].center, place)
+    assert window.screen._dropped is None
+
+
+def test_guard_and_arrow_of_the_attack_stay_while_a_defender_let_go_elsewhere_flies_back(monkeypatch):
+    table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"battle": ["Jugguro, The Protector"]})
+    table.attack_safeguards("Zrul", 3)
+    window = MatchWindow(table, OPPONENT)
+    window.watches_animations = True
+    jugguro = table.theirs("Jugguro, The Protector")
+    before = guard(window)
+    arrow_before = list(arrows_drawn(window, monkeypatch))
+    assert arrow_before
+
+    window.drag(window.card_position(jugguro), OWN_ZONES[Zone.MANA].center)
+
+    assert isinstance(window.screen._stage.current, Return)
+    assert guards(window) == [before]
+    assert arrows_drawn(window, monkeypatch) == arrow_before
+
+
+def test_guard_and_arrow_of_the_attack_stay_while_a_defender_let_go_on_the_guard_flies_back_to_block(monkeypatch):
+    table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"battle": ["Jugguro, The Protector"]})
+    table.attack_safeguards("Zrul", 3)
+    window = MatchWindow(table, OPPONENT)
+    window.watches_animations = True
+    jugguro = table.theirs("Jugguro, The Protector")
+    before = guard(window)
+    arrow_before = list(arrows_drawn(window, monkeypatch))
+    window.drag(window.card_position(jugguro), before.center)
+    events = table.match.answer(OPPONENT, (jugguro,))
+    window.receive(m.MatchUpdate(tuple(event.seen_by(OPPONENT) for event in events), view_for(table.match, OPPONENT)))
+    assert isinstance(window.screen._stage.current, Return)
+
+    assert guards(window) == [before]
+    assert arrows_drawn(window, monkeypatch) == arrow_before
+
+    # once it is there, the block is shown and the guard has done its work
+    window.frames(30)
+    assert guards(window) == []
+
+
 def test_defender_held_over_the_guard_takes_the_arrow_of_the_attack_and_the_ribbon_says_what_letting_go_does():
     table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"battle": ["Jugguro, The Protector"]})
     table.attack_safeguards("Zrul", 3)
@@ -1136,6 +1280,101 @@ class Strokes:
 
     def text(self, text, *arguments, **options):
         self.drawn.append(("text", text))
+
+
+def buttons_drawn(window):
+    strokes = Strokes()
+    strokes.scale, strokes.pixels = 1.0, lambda length: round(length)
+    window.screen._draw_buttons(strokes)
+    return strokes.drawn
+
+
+class LightsDrawn(Painter):
+    """A painter that keeps the lights that are drawn with it."""
+
+    def __init__(self, display):
+        super().__init__(display)
+        self.lights = []
+
+    def halo(self, center, size, color, reach, angle=0.0, strength=1.0, hollow=False):
+        self.lights.append(("halo", tuple(center), tuple(size), color))
+
+    def disc(self, center, radius, color, *arguments, **options):
+        self.lights.append(("disc", tuple(center), radius, color)) if options.get("light") else None
+
+    def light(self, name, center, size, *arguments, **options):
+        self.lights.append(("light", name, tuple(center)))
+
+
+@pytest.mark.parametrize("player, own_turn", [(ME, True), (OPPONENT, False)])
+def test_plate_of_the_player_whose_turn_it_is_glows_as_a_whole_and_the_other_does_not(player, own_turn):
+    table = Table(Phase.SUMMON, {"hand": ["Flux"]})
+    window = MatchWindow(table, player)
+    painter = LightsDrawn(NoScreen())
+
+    window.screen._draw_plates(painter, window.screen.board.view)
+
+    glowing = OWN_PLATE if own_turn else OPPONENT_PLATE
+    quiet = OPPONENT_PLATE if own_turn else OWN_PLATE
+    around = [light for light in painter.lights if light[0] == "halo" and light[2] == tuple(glowing.size)]
+    assert around and all(light[1] == tuple(glowing.center) and light[3] == style.GOLD for light in around)
+    assert not [light for light in painter.lights if light[1:2] == (tuple(quiet.center),)]
+    # the portrait has no light of its own
+    assert not [light for light in painter.lights if light[0] in ("disc", "light")]
+
+
+def tooltips_shown(window, monkeypatch):
+    shown = []
+    monkeypatch.setattr(match_screen, "draw_tooltip", lambda painter, text, position: shown.append(text))
+    window.app.draw()
+    return shown
+
+
+def test_tooltip_of_a_plate_shows_unless_a_card_is_held_over_it(monkeypatch):
+    table = Table(Phase.SUMMON, {"hand": ["Qroax"], "mana": ["Zrul"] * 2, "battle": ["Jollish"]})
+    window = MatchWindow(table)
+    plate = next(plate for plate in window.screen._plates if plate.rect == OWN_PLATE)
+    over_mana = plate.elements[0][1].center
+    window.hover(over_mana)
+    assert tooltips_shown(window, monkeypatch) == [plate.tooltip_at(over_mana)]
+
+    window.hover((10, 10))
+    start = window.card_position(table.mine("Qroax"))
+    pygame.mouse.set_pos(start)
+    window.frames(1)
+    pygame.event.post(pygame.Event(pygame.MOUSEBUTTONDOWN, button=pygame.BUTTON_LEFT, pos=start))
+    window.frames(1)
+    pygame.mouse.set_pos(over_mana)
+    pygame.event.post(pygame.Event(pygame.MOUSEMOTION, pos=over_mana, rel=(1, 1), buttons=(1, 0, 0)))
+    window.frames(2)
+    assert window.screen.controls.moves.holding == table.mine("Qroax")
+
+    assert tooltips_shown(window, monkeypatch) == []
+
+
+def test_button_under_the_mouse_lights_up_unless_a_card_is_held_over_it():
+    table = Table(Phase.SUMMON, {"hand": ["Qroax"], "mana": ["Zrul"] * 2, "battle": ["Jollish"]})
+    window = MatchWindow(table)
+    pass_button = layout.PASS_BUTTON.center
+
+    window.hover(pass_button)
+    assert any(call[0] == "halo" and call[1] == pass_button for call in buttons_drawn(window))
+    assert any(call[0] == "panel" and "_hover" in call[1] for call in buttons_drawn(window))
+
+    window.hover((10, 10))
+    start = window.card_position(table.mine("Qroax"))
+    pygame.mouse.set_pos(start)
+    window.frames(1)
+    pygame.event.post(pygame.Event(pygame.MOUSEBUTTONDOWN, button=pygame.BUTTON_LEFT, pos=start))
+    window.frames(1)
+    pygame.mouse.set_pos(pass_button)
+    pygame.event.post(pygame.Event(pygame.MOUSEMOTION, pos=pass_button, rel=(1, 1), buttons=(1, 0, 0)))
+    window.frames(2)
+    assert window.screen.controls.moves.holding == table.mine("Qroax")
+
+    drawn = buttons_drawn(window)
+    assert not any(call[0] == "halo" and call[1] == pass_button for call in drawn)
+    assert not any(call[0] == "panel" and "_hover" in call[1] for call in drawn)
 
 
 @pytest.mark.parametrize("attacked", [("safeguards", 3), ("creature", "Flux")])
@@ -2081,6 +2320,8 @@ def test_ribbon_is_there_while_the_player_is_asked():
 def test_ribbon_gives_the_reason_of_a_refusal_for_five_seconds():
     table = Table(Phase.SUMMON, {"hand": ["Baraq"], "mana": ["June"]})
     window = MatchWindow(table)
+    # the refused card flies back, and the seconds of the test are not to be skipped with it
+    window.watches_animations = True
 
     window.drop_card(table.mine("Baraq"), Zone.BATTLE)
 
@@ -2114,6 +2355,30 @@ def test_revealed_safeguard_lies_large_beside_the_ribbon_and_not_in_its_place():
     screen = Written()
     window.screen._draw_ribbon(Painter(screen))
     assert all(rect.left >= layout.REVEALED.right for _, rect in screen.drawn if rect.height < 45)
+
+
+def test_revealed_safeguard_grows_from_its_place_to_the_place_beside_the_ribbon():
+    table, window = revealed_window()
+    uid = window.screen.controls.view.decision.source
+    slot = rect_of(window, uid)
+    assert slot.width < layout.REVEALED.width
+
+    window.screen._reveal_time = 0.0
+    first = window.screen._reveal_flight()
+    assert (first.rect.center, first.size) == (slot.center, slot.size)
+    assert first.view.card == BY_NAME["Decadence of Life"].id and first.face is Face.FULL
+
+    window.frames(8)
+    middle = window.screen._reveal_flight()
+    assert slot.center != middle.rect.center != layout.REVEALED.center
+    assert slot.width < middle.size[0] < layout.REVEALED.width
+    for axis in ("centerx", "centery"):
+        ends = sorted((getattr(slot, axis), getattr(layout.REVEALED, axis)))
+        assert ends[0] < getattr(middle.rect, axis) < ends[1]
+
+    window.frames(40)
+    last = window.screen._reveal_flight()
+    assert (last.rect, last.size) == (layout.REVEALED, layout.REVEALED.size)
 
 
 def test_revealed_safeguard_is_dragged_to_the_battle_zone_or_the_hand():
@@ -3096,9 +3361,7 @@ def test_two_cards_of_the_opponents_mana_are_chosen_with_arrows():
 
 @pytest.mark.parametrize("name", ["Eliondrox", "Zrul"])
 def test_cursor_is_forbidden_over_a_card_that_an_effect_can_not_choose(name):
-    table = Table(
-        mine={"hand": ["Meltdown Barrage"], "battle": ["Zrul"]}, theirs={"battle": ["Jollish", "Eliondrox"]}
-    )
+    table = Table(mine={"hand": ["Meltdown Barrage"], "battle": ["Zrul"]}, theirs={"battle": ["Jollish", "Eliondrox"]})
     table.play("Meltdown Barrage")
     window = MatchWindow(table)
     card = table.theirs(name) if name == "Eliondrox" else table.mine(name, "battle")
@@ -3157,7 +3420,6 @@ def test_what_an_effect_can_choose_is_lit_faintly_and_the_card_under_the_mouse_s
 
     assert (lit[jollish], lit[qroax]) == (SELECTED, TARGET)
     assert TARGET.strength < SELECTED.strength and not TARGET.edge
-
 
 
 def test_cursor_is_forbidden_over_a_card_that_the_held_arrow_can_not_reach():

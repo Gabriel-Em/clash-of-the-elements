@@ -437,6 +437,25 @@ def test_the_ribbon_stays_while_an_answer_that_the_game_gives_is_on_its_way():
     assert ribbon_texts(window) == []
 
 
+def test_revealed_safeguard_is_first_seen_where_it_lies_and_only_ever_grows_from_there():
+    table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"safeguards": ["Decadence of Life", "Hulor"]})
+    window = AnimatedWindow(table, OPPONENT)
+    window.happens(table.attack_safeguards("Zrul", 1))
+    shown = []
+
+    # long enough for the attack to be shown, which takes more than the safeguard needs to grow
+    for _ in range(80):
+        window.wait(0.05)
+        if flight := window.screen._reveal_flight():
+            shown.append(flight)
+
+    assert shown
+    assert shown[0].size[0] < layout.REVEALED.width
+    widths = [card.size[0] for card in shown]
+    assert widths == sorted(widths)
+    assert widths[-1] == layout.REVEALED.width
+
+
 def test_revealed_safeguard_let_go_in_the_hand_flies_there_from_where_it_was_let_go():
     table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"safeguards": ["Flux", "June"]})
     window = AnimatedWindow(table, OPPONENT)

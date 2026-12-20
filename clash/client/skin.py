@@ -32,10 +32,14 @@ class Kind(StrEnum):
 GLOWS = {Kind.PRIMARY: style.GOLD, Kind.SECONDARY: style.CYAN, Kind.DANGER: style.DANGER}
 
 
-def draw_button(painter: Painter, button: UIButton, kind: Kind, icon: str | None = None, pulse: float = 0.0) -> None:
-    """The pulse, from 0 to 1, is for the button that is the next thing to do."""
+def draw_button(
+    painter: Painter, button: UIButton, kind: Kind, icon: str | None = None, pulse: float = 0.0, calm: bool = False
+) -> None:
+    """The pulse, from 0 to 1, is for the button that is the next thing to do. A calm button doesn't answer a mouse
+    that merely passes over it."""
     if not button.visible:
         return
+    hovered = button.hovered and not calm
     rect = pygame.Rect(button.rect)
     state = ""
     label_color = style.TEXT
@@ -44,10 +48,10 @@ def draw_button(painter: Painter, button: UIButton, kind: Kind, icon: str | None
     elif button.held:
         state = "_pressed"
         rect.move_ip(0, 3)
-    elif button.hovered:
+    elif hovered:
         state = "_hover"
-    if button.is_enabled and (pulse or button.hovered) and not button.held:
-        strength = 0.75 if button.hovered else 0.3 + 0.5 * pulse
+    if button.is_enabled and (pulse or hovered) and not button.held:
+        strength = 0.75 if hovered else 0.3 + 0.5 * pulse
         painter.halo(rect.center, rect.size, GLOWS[kind], 22, strength=strength)
     opacity = 1.0 if button.is_enabled else 0.45
     border = min(26, rect.height // 2)
@@ -81,12 +85,13 @@ def _label_drop(pixels: int) -> float:
     return (middle("H") + middle("x")) / 2 - font.size("H")[1] / 2
 
 
-def draw_icon_button(painter: Painter, button: UIButton, icon: str) -> None:
+def draw_icon_button(painter: Painter, button: UIButton, icon: str, calm: bool = False) -> None:
     if not button.visible:
         return
-    state = "_pressed" if button.held else "_hover" if button.hovered else ""
+    hovered = button.hovered and not calm
+    state = "_pressed" if button.held else "_hover" if hovered else ""
     rect = pygame.Rect(button.rect)
-    if button.hovered:
+    if hovered:
         painter.halo(rect.center, rect.size, style.CYAN, 12, strength=0.5)
     painter.image(f"ui/icon_button{state}.png", rect)
     painter.image(f"icons/{icon}.png", rect.inflate(-rect.width // 2, -rect.height // 2))

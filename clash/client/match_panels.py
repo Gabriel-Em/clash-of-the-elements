@@ -45,6 +45,9 @@ COUNTERS = (
     ("icon_discard", "Cards in the graveyard"),
     ("icon_deck", "Cards in the deck"),
 )
+# how far the light of the player whose turn it is reaches beyond the edge of their panel, wide and tight
+TURN_LIGHT, TURN_EDGE_LIGHT = 20, 7
+
 # the light at the heart of the middle line
 LINE_CORE = "#bff0ff"
 # in milliseconds, how long the glint takes from one end of the middle line to the other, and how long it is
@@ -107,7 +110,10 @@ class Plate:
         painter.panel(self.rect)
         portrait = layout.avatar(self.rect)
         if acts:
-            painter.light("glow", portrait.center, (230, 230), opacity=0.4 + 0.5 * pulse, color=style.GOLD)
+            # a wide light and a tight one along the edge, as around a card, that leave the panel itself as it is
+            strength = 0.45 + 0.25 * pulse
+            for reach in (TURN_LIGHT, TURN_EDGE_LIGHT):
+                painter.halo(self.rect.center, self.rect.size, style.GOLD, reach, strength=strength, hollow=True)
         painter.portrait(avatar, portrait.inflate(-14, -14))
         painter.avatar_frame(portrait)
         name_at = self.rect.left + 124, self.rect.top + 28
