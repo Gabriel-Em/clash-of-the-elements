@@ -1,10 +1,13 @@
+import contextlib
 import sqlite3
 from dataclasses import replace
+from datetime import date
 
 import pytest
 
 from clash.cards import load_cards
-from clash.server import database
+from clash.server import accounts, database
+from clash.server.backup import back_up
 from clash.server.database import DatabaseTooNew, open_database
 
 CARDS = load_cards()
@@ -333,3 +336,83 @@ def test_database_of_a_newer_game_is_refused_and_left_alone(tmp_path):
         open_database(path, CARDS)
 
     assert path.read_bytes() == content
+
+
+# backups
+
+
+def users_in(path):
+    with contextlib.closing(sqlite3.connect(path)) as connection:
+        return [name for (name,) in connection.execute("SELECT username FROM users ORDER BY id")]
+
+
+def register(path, name):
+    with contextlib.closing(open_database(path, CARDS)) as connection:
+        accounts.create_user(connection, name, name, f"{name}@example.com", "hash")
+
+
+def test_backup_is_a_database_with_what_there_was(tmp_path):
+    path, folder = tmp_path / "clash.sqlite3", tmp_path / "backups"
+    register(path, "first_user")
+
+    back_up(path, folder, date(2026, 3, 5))
+
+    assert [copy.name for copy in folder.iterdir()] == ["clash-2026-03-05.sqlite3"]
+    assert users_in(folder / "clash-2026-03-05.sqlite3") == ["first_user"]
+
+
+def test_backup_of_a_database_that_is_in_use_is_complete(tmp_path):
+    path, folder = tmp_path / "clash.sqlite3", tmp_path / "backups"
+    with contextlib.closing(open_database(path, CARDS)) as connection:
+        accounts.create_user(connection, "playing", "playing", "p@example.com", "hash")
+
+        back_up(path, folder, date(2026, 3, 5))
+
+    assert users_in(folder / "clash-2026-03-05.sqlite3") == ["playing"]
+
+
+def test_first_backup_of_a_day_is_not_replaced(tmp_path):
+    path, folder = tmp_path / "clash.sqlite3", tmp_path / "backups"
+    register(path, "first_user")
+    back_up(path, folder, date(2026, 3, 5))
+    register(path, "later_user")
+
+    back_up(path, folder, date(2026, 3, 5))
+    back_up(path, folder, date(2026, 3, 6))
+
+    assert users_in(folder / "clash-2026-03-05.sqlite3") == ["first_user"]
+    assert users_in(folder / "clash-2026-03-06.sqlite3") == ["first_user", "later_user"]
+
+
+def test_only_the_newest_14_backups_of_this_database_are_kept(tmp_path):
+    path, folder = tmp_path / "clash.sqlite3", tmp_path / "backups"
+    register(path, "first_user")
+    folder.mkdir()
+    others = {"other-2020-01-01.sqlite3", "clash-before-the-update.sqlite3", "clash-2020-01-01.sqlite3.old"}
+    for name in others:
+        (folder / name).write_text("not ours to delete")
+
+    for day in range(1, 17):
+        back_up(path, folder, date(2026, 3, day))
+
+    kept = {f"clash-2026-03-{day:02}.sqlite3" for day in range(3, 17)}
+    assert {copy.name for copy in folder.iterdir()} == kept | others
+
+
+def test_backup_that_fails_leaves_nothing_that_counts_as_one(tmp_path):
+    path, folder = tmp_path / "clash.sqlite3", tmp_path / "backups"
+    path.write_text("this is not a database, but it is long enough to be read as one" * 100)
+
+    with pytest.raises(sqlite3.DatabaseError):
+        back_up(path, folder, date(2026, 3, 5))
+
+    assert list(folder.iterdir()) == []
+
+
+def test_database_that_is_not_there_is_not_created_by_backing_it_up(tmp_path):
+    path = tmp_path / "missing.sqlite3"
+
+    with pytest.raises(sqlite3.OperationalError):
+        back_up(path, tmp_path / "backups", date(2026, 3, 5))
+
+    assert not path.exists()

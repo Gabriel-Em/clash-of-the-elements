@@ -303,6 +303,7 @@ So that nobody can flood the others, the server takes at most 5 chat messages in
    ```
    uv run python -m clash.server --host 0.0.0.0 --certificate server.crt --key server.key --database online.sqlite3
    ```
+   The server keeps a copy of the database of each of the last 14 days on which it ran, in the folder `backups` next to the database, or in the one given with `--backups`. The first copy of a day is made before the server opens the database, so it shows it as it was before an update. To go back to a copy, stop the server and put the copy in the place of the database. A copy on the same disk doesn't help if the disk fails, so copy the folder somewhere else now and then.
 3. Allow incoming TCP connections to port 8765 in the firewall of the computer.
 4. In the router, forward TCP port 8765 to the computer. Players connect to the public address of the router. This doesn't work if the internet provider shares one public address between several customers.
 

@@ -1,5 +1,7 @@
 """The command that starts the server."""
 
+import contextlib
+import sqlite3
 import sys
 
 import pytest
@@ -41,3 +43,18 @@ def test_a_position_and_a_scenario_cannot_be_asked_for_together(monkeypatch, tmp
     assert run(monkeypatch, "--position", str(path), "--scenario", "Deaths", "Blocking") == 2
 
     assert "not allowed with" in capsys.readouterr().err
+
+
+def test_database_is_backed_up_before_the_server_opens_it(monkeypatch, tmp_path):
+    database = tmp_path / "online.sqlite3"
+    with contextlib.closing(sqlite3.connect(database)) as connection:
+        connection.execute("CREATE TABLE before_the_update (id INTEGER)")
+    # a database from a newer game, which the server refuses to open
+    with contextlib.closing(sqlite3.connect(database)) as connection:
+        connection.execute("PRAGMA user_version = 999")
+
+    assert run(monkeypatch, "--database", str(database), "--port", "0") == 2
+
+    (copy,) = (tmp_path / "backups").iterdir()
+    with contextlib.closing(sqlite3.connect(copy)) as connection:
+        assert connection.execute("SELECT name FROM sqlite_master").fetchall() == [("before_the_update",)]
