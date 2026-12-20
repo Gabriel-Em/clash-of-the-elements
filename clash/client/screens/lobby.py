@@ -97,14 +97,16 @@ class LobbyScreen(Screen):
             button.disable()
         self.join_buttons[room.id] = button
 
+    def update(self, seconds: float) -> None:
+        # once a frame, however many states have arrived, as a flood of them would otherwise stall the window
+        self._show_lobby()
+
     def handle_event(self, event: pygame.Event) -> None:
         super().handle_event(event)
         self.chat.handle_event(event)
 
     def handle_update(self, update: m.Update) -> None:
         match update:
-            case m.LobbyState():
-                self._show_lobby()
             case m.LobbyChat(line=line):
                 self.chat.add(line)
             case m.ProfileChanged():

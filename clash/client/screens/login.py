@@ -122,9 +122,9 @@ class LoginScreen(Screen):
         match update:
             case Connected():
                 self._set_status()
-            case m.Rejected(request=request, reason=reason):
+            case m.Rejected(request=request, reason=reason, temporary=temporary):
                 self._waiting = False
-                if request == m.LoginRemembered.__name__ and self._remembered:
+                if request == m.LoginRemembered.__name__ and self._remembered and not temporary:
                     self.app.remember_login(self._remembered.username, None)
                     self._drop_remembered()
                     self.focus(self.password)

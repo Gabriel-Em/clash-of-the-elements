@@ -894,3 +894,66 @@ async def test_unreadable_messages_count_as_requests():
             server.game.reject_unreadable(alice.session, "unreadable")
 
         assert "too fast" in await server.refused(alice, m.CreateDeck("Deck"))
+
+
+async def log_in_again(server, player, **options):
+    """On a new connection, which takes over from the one before it. Returns the answer."""
+    inbox = []
+    session = Session(send=inbox.append, close=lambda: None)
+    await server.game.handle(session, m.LoginRemembered(player.token, take_over=True, **options))
+    return session, inbox[0]
+
+
+@run_async
+async def test_account_can_log_in_10_times_a_minute():
+    async with new_server(rates=RateLimits()) as server:
+        alice, bobby = server.players
+        await server.connect(bobby)
+        for _ in range(10):
+            current, reply = await log_in_again(server, alice)
+            assert isinstance(reply, m.LoggedIn)
+        bobby.inbox.clear()
+
+        refused, reply = await log_in_again(server, alice)
+
+        assert (reply.request, reply.temporary) == ("LoginRemembered", True)
+        assert "Wait" in reply.reason
+        # whoever is logged in stays, and nobody else hears of it
+        assert current.connected and not refused.user
+        assert not bobby.inbox
+        assert isinstance((await log_in_again(server, bobby))[1], m.LoggedIn)
+
+        server.time.advance(59.999)
+        assert isinstance((await log_in_again(server, alice))[1], m.Rejected)
+        server.time.advance(0.001)
+        assert isinstance((await log_in_again(server, alice))[1], m.LoggedIn)
+
+
+@run_async
+async def test_login_that_is_refused_for_now_keeps_its_token():
+    async with new_server(rates=RateLimits()) as server:
+        alice, _ = server.players
+        for _ in range(10):
+            await log_in_again(server, alice)
+
+        await log_in_again(server, alice, remember=False)
+
+        server.time.advance(60)
+        assert isinstance((await log_in_again(server, alice))[1], m.LoggedIn)
+
+
+@run_async
+async def test_only_refusals_that_pass_with_time_are_temporary():
+    async with new_server(rates=RateLimits()) as server:
+        alice, _ = await in_lobby(server)
+        await server.refused(alice, m.SendChat(""))
+        assert not alice.last(m.Rejected).temporary
+        for number in range(5):
+            await server.ask(alice, m.SendChat(str(number)))
+
+        await server.refused(alice, m.SendChat("5"))
+        assert alice.last(m.Rejected).temporary
+
+        for _ in range(20):
+            server.game.reject_unreadable(alice.session, "unreadable")
+        assert alice.last(m.Rejected).temporary

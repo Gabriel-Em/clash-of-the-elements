@@ -14,10 +14,13 @@ class RateLimits:
     # for each account, in any `chat_seconds`; more are refused
     chat: int = 5
     chat_seconds: float = 5
+    # successful ones for each account, in any `login_seconds`; more are refused
+    logins: int = 10
+    login_seconds: float = 60
 
     @classmethod
     def unlimited(cls) -> RateLimits:
-        return cls(requests=sys.maxsize, flood=sys.maxsize, chat=sys.maxsize)
+        return cls(requests=sys.maxsize, flood=sys.maxsize, chat=sys.maxsize, logins=sys.maxsize)
 
 
 class SlidingWindow:

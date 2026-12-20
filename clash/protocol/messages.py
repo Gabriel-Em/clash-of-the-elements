@@ -265,6 +265,8 @@ class Rejected:
     # class name of the request, or "" if it could not be read
     request: str
     reason: str
+    # the same request can succeed later, so nothing that it was made with is to be given up
+    temporary: bool = False
 
 
 @dataclass(frozen=True)

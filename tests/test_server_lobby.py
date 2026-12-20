@@ -446,3 +446,13 @@ async def test_both_test_accounts_can_be_logged_in_at_once(tmp_path):
         async with server.client("player_one") as one, server.client("player_two") as two:
             assert (one.login_reply.profile.nickname, two.login_reply.profile.nickname) == ("PlayerOne", "PlayerTwo")
             await one.ask(m.CreateRoom(), m.RoomState)
+
+
+@run_async
+async def test_wrong_passwords_do_not_use_up_the_logins_of_an_account(tmp_path):
+    async with server_with_users(tmp_path, "alice", rates=RateLimits(logins=1)) as server:
+        async with server.client() as stranger:
+            for _ in range(3):
+                await stranger.refused(m.Login("alice", "wrong password"))
+        async with server.client("alice"):
+            pass

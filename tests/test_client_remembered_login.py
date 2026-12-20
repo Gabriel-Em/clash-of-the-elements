@@ -166,6 +166,19 @@ def test_login_that_the_server_does_not_know_any_more(store):
     assert window.sent[-1] == m.Login("alice", "password", remember=True)
 
 
+def test_login_that_is_refused_for_now_stays_remembered(store):
+    store.save(ALICE)
+    window = start(store)
+    window.click("Log in")
+
+    window.receive(m.Rejected("LoginRemembered", "Wait a moment.", temporary=True))
+
+    assert window.shows("Wait a moment.")
+    assert store.load() == ALICE
+    window.click("Log in")
+    assert window.sent[-1] == m.LoginRemembered("token")
+
+
 def test_player_is_told_when_the_login_can_not_be_saved(tmp_path):
     window = start(LoginStore(tmp_path / "missing" / "remembered_login.json", SERVER))
 

@@ -239,6 +239,22 @@ def test_lobby_shows_profile_users_and_rooms(lobby):
         assert lobby.shows(text)
 
 
+def test_lobby_is_redrawn_once_for_all_that_arrives_between_two_frames(lobby):
+    room = m.RoomInfo(4, "Bobby", None, False)
+    before = lobby_state(room)
+    in_between = lobby_state(room, m.RoomInfo(5, "Carol", None, False))
+    lobby.receive(before)
+    button = lobby.app.screen.join_buttons[4]
+
+    lobby.receive(in_between, before)
+
+    assert lobby.app.screen.join_buttons[4] is button
+
+    lobby.receive(before, in_between)
+
+    assert lobby.shows("Carol")
+
+
 def test_creating_and_joining_rooms(lobby):
     lobby.click("Create room")
     lobby.receive(lobby_state(m.RoomInfo(4, "Bobby", None, False)))

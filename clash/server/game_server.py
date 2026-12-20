@@ -40,6 +40,10 @@ class RequestRefused(Exception):
     """The message can be shown to the player."""
 
 
+class RefusedForNow(RequestRefused):
+    """The same request can succeed later."""
+
+
 @dataclass(eq=False)
 class Session:
     """One connection. `send` queues a message, `close` ends the connection after the queued messages."""
@@ -138,6 +142,7 @@ class GameServer:
         self._last_room_id = 0
         # by user id, so that connecting again doesn't start afresh
         self._chatted: defaultdict[int, SlidingWindow] = defaultdict(SlidingWindow)
+        self._logged_in: defaultdict[int, SlidingWindow] = defaultdict(SlidingWindow)
 
     def close(self) -> None:
         """Nothing happens by itself any more."""
@@ -174,7 +179,8 @@ class GameServer:
             else:
                 self._handle_logged_in(session, request)
         except (RequestRefused, InvalidRegistration, InvalidDeck, IllegalMove) as refusal:
-            session.send(m.Rejected(type(request).__name__, str(refusal)))
+            temporary = isinstance(refusal, RefusedForNow)
+            session.send(m.Rejected(type(request).__name__, str(refusal), temporary))
         except CommandFailed:
             _log_failure(session.match)
             session.send(m.Rejected(type(request).__name__, UNDONE))
@@ -187,12 +193,12 @@ class GameServer:
         now = self.loop.time()
         if not session.received.admit(now, self.rates.flood, 1):
             logger.warning("Closing a connection that floods: %s", session.user)
-            session.send(m.Rejected(request_name, TOO_FAST))
+            session.send(m.Rejected(request_name, TOO_FAST, temporary=True))
             self.disconnected(session)
             session.close()
             return False
         if not session.admitted.admit(now, self.rates.requests, 1):
-            session.send(m.Rejected(request_name, TOO_FAST))
+            session.send(m.Rejected(request_name, TOO_FAST, temporary=True))
             return False
         return True
 
@@ -268,10 +274,13 @@ class GameServer:
     def _claim_account(self, session: Session, user: User, take_over: bool) -> bool:
         """Returns whether the session now belongs to the user, which needs `take_over` if another one does."""
         other = self.sessions.get(user.id)
+        if other and not take_over:
+            session.send(m.AlreadyLoggedIn())
+            return False
+        # each login is told to everyone in the lobby and, during a match, to the opponent
+        if not self._logged_in[user.id].admit(self.loop.time(), self.rates.logins, self.rates.login_seconds):
+            raise RefusedForNow("This account has logged in too often. Wait a minute.")
         if other:
-            if not take_over:
-                session.send(m.AlreadyLoggedIn())
-                return False
             other.send(m.SessionTakenOver())
             self.disconnected(other)
             other.close()
@@ -338,7 +347,7 @@ class GameServer:
             raise RequestRefused(f"The message can't be longer than {MAX_CHAT_LENGTH} characters.")
         count, seconds = self.rates.chat, self.rates.chat_seconds
         if not self._chatted[session.user.id].admit(self.loop.time(), count, seconds):
-            raise RequestRefused(f"You can send {count} messages every {seconds:g} seconds. Wait a moment.")
+            raise RefusedForNow(f"You can send {count} messages every {seconds:g} seconds. Wait a moment.")
         line = m.ChatLine(session.user.nickname, text)
 
         room = session.match.room if session.match else session.room
