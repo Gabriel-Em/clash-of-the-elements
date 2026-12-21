@@ -94,6 +94,16 @@ PRINTED = [
     (68, "Grave Dredge", "spell", "Ether", 2, None, None),
     (69, "Ash-Cowl Stalker", "creature", "Ether", 3, 2500, "Spirit"),
     (70, "Reliquary Gargoyle", "creature", "Ether", 6, 5000, "Gargoyle"),
+    (71, "Sonar Seeker", "creature", "Water", 2, 1500, "Fish"),
+    (72, "Tidegrid Archivist", "creature", "Water", 3, 1500, "Wizard"),
+    (73, "Archive Uplink", "spell", "Water", 5, None, None),
+    (74, "Pelagic Arbiter", "creature", "Water", 7, 5500, "Elemental"),
+    (75, "Overgrowth Call", "spell", "Earth", 3, None, None),
+    (76, "Canopy Bastion", "creature", "Earth", 4, 3000, "Giant"),
+    (77, "Tectonic Verdict", "spell", "Earth", 6, None, None),
+    (78, "Hollow Whisper", "spell", "Ether", 3, None, None),
+    (79, "Blight-Fang Stalker", "creature", "Ether", 4, 2500, "Beast"),
+    (80, "Dread-Wing Drake", "creature", "Ether", 5, 4500, "Dragon"),
 ]
 
 
@@ -115,7 +125,7 @@ def test_card_has_text(card):
 def test_cards_name_their_entries_in_the_card_list():
     slugs = {card.name: card.slug for card in CARDS.values()}
 
-    assert len(set(slugs.values())) == 70
+    assert len(set(slugs.values())) == 80
     assert slugs["Zrul"] == "fire_zrul"
     assert slugs["Murriephan, The Puny"] == "earth_murriephan_the_puny"
     assert slugs["Siorvys, Forest Aegis"] == "earth_siorvys_forest_aegis"
@@ -158,6 +168,10 @@ def test_abilities():
         "Diving-Bell Ray": {Ability.DEFENDER},
         "Ash-Cowl Stalker": {Ability.RECKLESS},
         "Reliquary Gargoyle": {Ability.DEFENDER},
+        "Sonar Seeker": {Ability.SAFEGUARD_ACTIVE},
+        "Pelagic Arbiter": {Ability.DOUBLE_BREAKER},
+        "Hollow Whisper": {Ability.SAFEGUARD_ACTIVE},
+        "Blight-Fang Stalker": {Ability.HUNTER},
     }
 
     assert {card.name: set(card.abilities) for card in CARDS.values() if card.abilities} == expected
@@ -204,6 +218,20 @@ def from_deck(destination, count, trigger=Trigger.PLAY):
     return Effect(trigger, Action.MOVE, count=count, side=Side.OWN, zone=Zone.DECK, destination=destination)
 
 
+def search(count, card_type=None, one_of_each=False):
+    return Effect(
+        Trigger.PLAY, Action.SEARCH, count=count, side=Side.OWN, zone=Zone.DECK, card_type=card_type,
+        one_of_each=one_of_each,
+    )
+
+
+def discard(trigger=Trigger.PLAY):
+    return Effect(
+        trigger, Action.MOVE, count=1, side=Side.OPPONENT, zone=Zone.HAND, destination=Zone.GRAVEYARD, at_random=True
+    )
+
+
+LOOK_TWO = Effect(Trigger.PLAY, Action.LOOK, count=2, side=Side.BOTH, zone=Zone.SAFEGUARDS)
 DRAW_ONE = Effect(Trigger.PLAY, Action.DRAW, count=1)
 DRAW_TWO = Effect(Trigger.PLAY, Action.DRAW, count=2)
 
@@ -342,6 +370,20 @@ EFFECTS = {
         )
     ],
     "Reliquary Gargoyle": [destroy(Trigger.DESTROYED, Side.OPPONENT, 1)],
+    "Sonar Seeker": [LOOK_TWO],
+    "Tidegrid Archivist": [search(1, CardType.SPELL)],
+    "Archive Uplink": [search(2, one_of_each=True)],
+    "Pelagic Arbiter": [LOOK_TWO, move(Side.OPPONENT, Zone.BATTLE, Zone.HAND, 1, creatures_only=True)],
+    "Overgrowth Call": [search(1, CardType.CREATURE)],
+    "Canopy Bastion": [from_deck(Zone.SAFEGUARDS, 1)],
+    "Tectonic Verdict": [
+        move(Side.OPPONENT, Zone.BATTLE, Zone.MANA, 1, creatures_only=True),
+        from_deck(Zone.MANA, 1),
+        from_deck(Zone.SAFEGUARDS, 1),
+    ],
+    "Hollow Whisper": [discard(), from_deck(Zone.GRAVEYARD, 2)],
+    "Blight-Fang Stalker": [discard(Trigger.WINS_BATTLE)],
+    "Dread-Wing Drake": [discard(Trigger.ATTACK)],
 }
 
 

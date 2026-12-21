@@ -12,7 +12,7 @@ from clash.client import match_texts as texts
 from clash.client.match_moves import Confirm, MatchMoves
 from clash.client.preferences import SafeguardAsking
 from clash.protocol import messages as m
-from clash.rules import AttackTarget, CardState, DecisionKind, MatchView, Phase
+from clash.rules import AttackTarget, CardState, CardView, DecisionKind, MatchView, Phase
 
 
 @dataclass(frozen=True)
@@ -36,6 +36,10 @@ class Choice:
     aimed: bool = False
     # the cards lie in a graveyard, which the player looks through before choosing, so a click only selects
     in_tray: bool = False
+    # the tray holds the player's deck
+    search: bool = False
+    # one card of each has to be chosen
+    groups: tuple[tuple[int, ...], ...] = ()
 
     @property
     def at_once(self) -> bool:
@@ -92,6 +96,15 @@ class MatchControls:
             for zone in (side.hand, side.mana, side.battle, side.safeguards, side.graveyard)
             for card in zone
         }
+        # the cards of a deck that is searched, those that can be taken first
+        self.searched: list[CardView] = []
+        decision = view.decision
+        if decision and decision.player == view.player and decision.kind is DecisionKind.SEARCH:
+            # the others can't be chosen, so any number that no card has will do for them
+            uids = (*decision.options, *range(-1, -len(decision.others) - 1, -1))
+            cards = (*decision.cards, *decision.others)
+            self.searched = [CardView(uid, card, False, False, False, None) for uid, card in zip(uids, cards)]
+            self._visible |= {card.uid: card for card in self.searched}
         self.choice = self._choice_for_decision()
         if self.revealed_card:
             # the only card there is to choose, so it needs no click
@@ -235,6 +248,10 @@ class MatchControls:
             return
         if uid in self.selected:
             self.selected.remove(uid)
+        elif self.choice and self.choice.groups:
+            # takes the place of the one of its kind
+            group = next(group for group in self.choice.groups if uid in group)
+            self.selected = [other for other in self.selected if other not in group] + [uid]
         elif not self.choice or self.choice.maximum == 1:
             self.selected = [uid]
         elif len(self.selected) < self.choice.maximum:
@@ -279,6 +296,8 @@ class MatchControls:
     def _choice_buttons(self, choice: Choice) -> list[Button]:
         chosen = tuple(self.selected)
         buttons = []
+        if choice.search and not choice.maximum:
+            buttons.append(Button(texts.FIND_NOTHING, lambda: self.send(choice.request(())), primary=True))
         if choice.maximum and not choice.at_once and not choice.chained:
             enabled = max(1, choice.minimum) <= len(chosen) <= choice.maximum
             buttons.append(Button(choice.confirm, lambda: self.send(choice.request(chosen)), enabled, primary=True))
@@ -293,11 +312,15 @@ class MatchControls:
         if not decision or decision.player != self.view.player:
             return None
 
-        ordered = aimed = in_tray = False
+        ordered = aimed = in_tray = search = False
         decline = None
         maximum = decision.maximum
         match decision.kind:
-            case DecisionKind.CHOOSE_CARDS:
+            case DecisionKind.SEARCH:
+                source = self.card(decision.source)
+                prompt = f"{source.name}: {texts.describe_search(decision.effect, decision.maximum)}"
+                confirm, in_tray, search = "Confirm", True, True
+            case DecisionKind.CHOOSE_CARDS | DecisionKind.LOOK:
                 source = self.card(decision.source)
                 prompt = f"{source.name}: {texts.describe_effect(decision.effect, decision.maximum)}"
                 confirm, aimed = "Confirm", True
@@ -329,6 +352,8 @@ class MatchControls:
             ordered=ordered,
             aimed=aimed,
             in_tray=in_tray,
+            search=search,
+            groups=decision.groups,
         )
 
     def _describe_waiting(self) -> str:

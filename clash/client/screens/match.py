@@ -26,6 +26,7 @@ from clash.client.board import (
     TARGET,
     ZONE_OF,
     Board,
+    DeckView,
     GraveyardView,
     InPlace,
     collection,
@@ -66,6 +67,7 @@ from clash.rules import (
     CardMoved,
     CardState,
     CardView,
+    DecisionKind,
     GameOver,
     MatchView,
     Phase,
@@ -133,7 +135,7 @@ class MatchScreen(Screen):
         self._time: Countdown | None = None
         self._time_of: int | None = None
         # shown in front of the board while it is open
-        self._graveyards: GraveyardView | None = None
+        self._graveyards: GraveyardView | DeckView | None = None
         # opened to choose a card, not by the player
         self._opened_for_choice = False
         # shown as long as the right mouse button is held down
@@ -294,7 +296,8 @@ class MatchScreen(Screen):
         options = self.controls.choice.options if self.controls.choice else ()
         graveyard = {card.uid for card in self.controls.view.own.graveyard}
         # cards in a graveyard lie on top of each other, so they can only be chosen in the open view
-        is_needed = bool(graveyard & set(options))
+        choice = self.controls.choice
+        is_needed = bool(graveyard & set(options)) or bool(choice and choice.search)
         if is_needed or (self._graveyards and not self._opened_for_choice):
             self._open_graveyards(for_choice=is_needed and not self._graveyards)
         else:
@@ -478,9 +481,12 @@ class MatchScreen(Screen):
         self._graveyards = self._graveyard_view()
         self._close_button.show()
 
-    def _graveyard_view(self) -> GraveyardView:
-        """The cards that can be chosen come first while cards of a graveyard are chosen."""
+    def _graveyard_view(self) -> GraveyardView | DeckView:
+        """The deck while it is searched. The cards that can be chosen come first while cards of a graveyard are
+        chosen."""
         choice = self.controls.choice
+        if choice and choice.search:
+            return DeckView(self.controls.searched)
         return GraveyardView(self._stage.view, choice.options if choice and choice.in_tray else ())
 
     def _close_graveyards(self) -> None:
@@ -584,10 +590,16 @@ class MatchScreen(Screen):
                 self._keep_drop(carried)
             return
         # a raised card of the hand lies over the graveyard
-        if not (placed and placed.zone is Zone.HAND) and self.board.is_graveyard(position):
+        if not (placed and placed.zone is Zone.HAND) and self._opens_a_tray(position):
             self._open_graveyards()
         elif placed:
             self._choose(placed)
+
+    def _opens_a_tray(self, position: tuple[int, int]) -> bool:
+        """Whether a click there shows cards: a graveyard, or the deck again while it is being searched."""
+        choice = self.controls.choice
+        searching = bool(choice and choice.search)
+        return self.board.is_graveyard(position) or (searching and layout.OWN_ZONES[Zone.DECK].collidepoint(position))
 
     def _choose(self, placed: PlacedCard) -> None:
         """A click on a card of the board. A destroyed one is only chosen where it went, in the graveyards, and says so
@@ -661,13 +673,16 @@ class MatchScreen(Screen):
         if not self._graveyards and placed and moves.can_pick_up(placed.view.uid):
             return Cursor.GRAB
         # a raised card of the hand lies over the graveyard
-        if not self._graveyards and not (placed and placed.zone is Zone.HAND) and self.board.is_graveyard(position):
+        if not self._graveyards and not (placed and placed.zone is Zone.HAND) and self._opens_a_tray(position):
             return Cursor.POINT
         choice = self.controls.choice
         is_dead = placed is not None and placed.fallen_power is not None
         if is_dead and self.controls.why_dead_card_is_refused(placed.view.uid):
             return Cursor.FORBIDDEN
         if placed and placed.view.uid in self.controls.clickable:
+            decision = self.controls.view.decision
+            if decision and decision.kind is DecisionKind.LOOK:
+                return Cursor.LOOK
             return Cursor.TARGET if choice and choice.aimed and not choice.in_tray else Cursor.POINT
         if placed and choice and not self.controls.waiting:
             uid = placed.view.uid

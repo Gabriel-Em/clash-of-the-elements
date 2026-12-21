@@ -16,10 +16,12 @@ from clash.rules import (
     CardMoved,
     CardsEngaged,
     CardsReadied,
+    DecisionKind,
     DecisionNeeded,
     EngagedByEffect,
     GameOver,
     IllegalMove,
+    LookedAt,
     ManaOnDestroyGranted,
     Match,
     PhaseChanged,
@@ -34,7 +36,7 @@ SHOWN_ZONES = [Zone.HAND, Zone.MANA, Zone.BATTLE, Zone.SAFEGUARDS, Zone.GRAVEYAR
 OTHER_NUMBERS = frozenset(
     "player turn owner active_player winner card revealed_card safeguard_number deck_count hand_count minimum maximum"
     " attacker_power defender_power count max_power max_cost minimum_mana amount power cost bloodthirst"
-    " index fallen_power".split()
+    " index fallen_power others".split()
 )
 
 
@@ -103,6 +105,8 @@ class Spectator:
                         if uid in self.zones[owner, zone]:
                             self.zones[owner, zone].remove(uid)
                             self.zones[owner, zone].append(uid)
+                case LookedAt(uids=uids, cards=cards):
+                    self.cards.update(zip(uids, cards))
                 case CardsEngaged(uids=uids):
                     self.engaged.update(uids)
                 case CardsReadied(uids=uids) | ReadiedByEffect(uids=uids):
@@ -145,7 +149,8 @@ def check_rules(match, owned_cards):
         instances = [(zone, card) for zone, cards in match.zones[player].items() for card in cards]
         assert Counter((id(card), card.card.id) for _, card in instances) == owned_cards[player]
         assert len({card.uid for _, card in instances}) == len(instances)
-        assert len(match.zones[player][Zone.SAFEGUARDS]) <= 5
+        numbers = [card.safeguard_number for card in match.zones[player][Zone.SAFEGUARDS]]
+        assert len(set(numbers)) == len(numbers)
         for zone, card in instances:
             assert (card.zone, card.owner) == (zone, player)
             assert not card.engaged or zone in (Zone.MANA, Zone.BATTLE)
@@ -179,6 +184,8 @@ def random_command(match, rng, attack_rate):
     """Returns a legal command."""
     if match.decision:
         decision = match.decision
+        if decision.groups:
+            return match.answer, (decision.player, [rng.choice(group) for group in decision.groups])
         amount = rng.randint(decision.minimum, decision.maximum)
         return match.answer, (decision.player, rng.sample(decision.options, amount))
 
@@ -256,7 +263,7 @@ def play_random_match(seed, started=lambda match: None, watch=lambda match, even
 
 
 # a match that both decks run out in, and nobody can win after: draws are too rare for a hundred seeds to hold one
-DRAWN_SEED = 209
+DRAWN_SEED = 599
 
 
 @pytest.mark.slow
@@ -279,7 +286,11 @@ def test_no_hidden_card_has_a_number_that_the_player_was_ever_sent():
             for player in (ME, OPPONENT):
                 for value in (*(event.seen_by(player) for event in events), view_for(match, player)):
                     sent[player].update(card_numbers(value))
-                unknown = [(1 - player, Zone.HAND), (player, Zone.DECK), (1 - player, Zone.DECK)]
+                unknown = [(1 - player, Zone.HAND), (1 - player, Zone.DECK)]
+                # whoever searches their deck is sent its cards' numbers, which the shuffle then replaces
+                decision = match.decision
+                if not (decision and decision.kind is DecisionKind.SEARCH and decision.player == player):
+                    unknown.append((player, Zone.DECK))
                 for owner, zone in unknown:
                     known = sent[player] & {card.uid for card in match.zones[owner][zone]}
                     assert not known, f"seed {seed}: player {player} can follow cards in the {zone} of player {owner}"

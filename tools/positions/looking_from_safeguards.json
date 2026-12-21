@@ -1,0 +1,61 @@
+{
+  "description": "The defender plays Sonar Seeker and Hollow Whisper from broken safeguards during the attacker's turn",
+  "active_player": 0,
+  "turn": 6,
+  "phase": "attack",
+  "players": [
+    {
+      "battle": [
+        "Zrul",
+        "Qroax"
+      ],
+      "mana": [
+        "Zrul",
+        "Zrul",
+        "Zrul",
+        "June",
+        "June",
+        "June",
+        "Terrane",
+        "Terrane",
+        "Terrane",
+        "Ejzif",
+        "Ejzif",
+        "Ejzif",
+        "Volta",
+        "Volta",
+        "Volta"
+      ],
+      "hand": [
+        "Flux",
+        "Jollish"
+      ]
+    },
+    {
+      "mana": [
+        "Zrul",
+        "Zrul",
+        "Zrul",
+        "June",
+        "June",
+        "June",
+        "Terrane",
+        "Terrane",
+        "Terrane",
+        "Ejzif",
+        "Ejzif",
+        "Ejzif",
+        "Volta",
+        "Volta",
+        "Volta"
+      ],
+      "safeguards": [
+        "Sonar Seeker",
+        "Hollow Whisper",
+        "Hulor",
+        "Jollish",
+        "Flux"
+      ]
+    }
+  ]
+}

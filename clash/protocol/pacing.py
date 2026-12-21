@@ -46,17 +46,20 @@ DEAL_TIME = 0.14
 # for cards from the top of a deck to get to the middle of the board, and then to be read there before they go on
 SHOW_FLY_TIME = 0.4
 SHOW_HOLD_TIME = 1.0
+# to read the safeguards that are looked at, which may be two
+LOOK_HOLD_TIME = 2.0
 
 
 def is_shown(move: CardMoved) -> bool:
-    """Whether the card is shown to both players on its way, as it comes unseen from a deck to where it lies face up."""
-    return move.source is Zone.DECK and move.destination in PUBLIC_ZONES
+    """Whether the card is shown to both players in the middle of the board on its way: when the match says so, and when
+    it comes unseen from a deck to where it lies face up."""
+    return move.shown or (move.source is Zone.DECK and move.destination in PUBLIC_ZONES)
 
 
 def together(event: Event) -> object:
     """Cards that make the same way one after the other, such as all the creatures that Tsunami returns, move at
     once."""
-    return (event.source, event.destination) if isinstance(event, CardMoved) else id(event)
+    return (event.source, event.destination, event.shown) if isinstance(event, CardMoved) else id(event)
 
 
 def animation_seconds(events: Iterable[Event]) -> float:
@@ -99,6 +102,9 @@ def _seconds(event: Event) -> float:
             return BATTLE_TIME
         case ManaOnDestroyGranted():
             return SHINE_TIME
+        case LookedAt():
+            # there, to be read, back again, and turned over
+            return SHOW_FLY_TIME + LOOK_HOLD_TIME + SHOW_FLY_TIME + ROTATE_TIME
         case TurnStarted():
             return BANNER_TIME
         case (
@@ -108,7 +114,6 @@ def _seconds(event: Event) -> float:
             | TurnEffectsEnded()
             | Revealed()
             | Shuffled()
-            | LookedAt()
             | DecisionNeeded()
             | GameOver()
         ):

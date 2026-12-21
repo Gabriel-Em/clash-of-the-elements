@@ -943,15 +943,84 @@ SEEKER = card(
 )
 
 
-def test_search_offers_the_matching_cards_of_the_deck_and_may_find_nothing():
+def test_a_search_has_to_take_one_of_the_matching_cards_of_the_deck():
     table = board(SEEKER, deck=["Zrul", "Tsunami", "Hulor", "Black Plague"])
     table.play("Seeker")
 
     decision = table.match.decision
-    assert (decision.kind, decision.minimum, decision.maximum) == (DecisionKind.SEARCH, 0, 1)
+    assert (decision.kind, decision.minimum, decision.maximum) == (DecisionKind.SEARCH, 1, 1)
     assert table.option_names() == ["Black Plague", "Tsunami"]
+    with pytest.raises(IllegalMove):
+        table.choose()
+
+
+def test_search_shows_its_owner_the_whole_deck_in_an_order_that_tells_nothing_of_the_deck_s():
+    orders = []
+    for deck in (["Zrul", "Tsunami", "Jollish", "Black Plague"], ["Black Plague", "Jollish", "Tsunami", "Zrul"]):
+        table = board(SEEKER, deck=deck)
+        table.play("Seeker")
+        decision = table.match.decision
+        orders.append((decision.cards, decision.others))
+
+    ids = [BY_NAME[name].id for name in ("Black Plague", "Tsunami", "Jollish", "Zrul")]
+    assert orders[0] == orders[1] == ((ids[0], ids[1]), (ids[2], ids[3]))
+    hidden = table.match.decision.seen_by(OPPONENT)
+    assert (hidden.cards, hidden.others, hidden.options) == ((), (), ())
+
+
+def test_search_with_nothing_to_find_only_shows_the_deck():
+    table = board(SEEKER, deck=["Zrul", "Hulor"])
+    table.play("Seeker")
+
+    assert (table.match.decision.minimum, table.match.decision.maximum) == (0, 0)
     table.choose()
-    assert sorted(table.names(ME, "deck")) == ["Black Plague", "Hulor", "Tsunami", "Zrul"]
+    assert sorted(table.names(ME, "deck")) == ["Hulor", "Zrul"]
+
+
+def test_archive_uplink_takes_a_creature_and_a_spell_at_once_and_shuffles_once():
+    table = board("Archive Uplink", deck=["Zrul", "Tsunami", "Hulor", "Black Plague"])
+    table.play("Archive Uplink")
+    zrul, hulor, tsunami, plague = (table.mine(name, "deck") for name in ("Zrul", "Hulor", "Tsunami", "Black Plague"))
+    assert (table.match.decision.minimum, table.match.decision.maximum) == (2, 2)
+    for wrong in ([zrul, hulor], [tsunami, plague], [zrul]):
+        with pytest.raises(IllegalMove):
+            table.choose(*wrong)
+
+    events = table.choose(zrul, tsunami)
+
+    assert table.names(ME, "hand") == ["Zrul", "Tsunami"]
+    assert [type(event).__name__ for event in events].count("Shuffled") == 1
+
+
+@pytest.mark.parametrize(("deck", "taken"), [(["Zrul", "Hulor"], 1), (["Tsunami"], 1), ([], 0)])
+def test_archive_uplink_takes_what_there_is_when_one_kind_is_missing(deck, taken):
+    table = board("Archive Uplink", deck=deck)
+    table.play("Archive Uplink")
+
+    assert (table.match.decision.minimum, table.match.decision.maximum) == (taken, taken)
+
+
+@pytest.mark.parametrize(("name", "found"), [("Overgrowth Call", "Zrul"), ("Tidegrid Archivist", "Tsunami")])
+def test_search_cards_find_their_kind_and_both_players_see_what_was_found(name, found):
+    table = board(name, deck=["Zrul", "Tsunami"])
+    table.play(name)
+    assert table.option_names() == [found]
+
+    events = table.choose(table.mine(found, "deck"))
+
+    [move] = moves(events, "deck", "hand")
+    assert move.shown
+    assert move.seen_by(OPPONENT).card == BY_NAME[found].id
+
+
+def test_a_search_that_runs_out_of_time_takes_a_card_of_each_kind():
+    table = board("Archive Uplink", deck=["Zrul", "Hulor", "Tsunami", "Black Plague"])
+    table.play("Archive Uplink")
+
+    table.match.time_out(ME)
+
+    hand = [BY_NAME[name].type for name in table.names(ME, "hand")]
+    assert sorted(hand) == ["creature", "spell"]
 
 
 def test_found_card_is_revealed_and_the_deck_shuffled_with_new_numbers():
@@ -1046,7 +1115,7 @@ def test_safeguards_of_either_player_can_be_looked_at():
     assert len(decision.options) == 3
 
 
-def test_only_the_looker_learns_a_safeguard_and_keeps_knowing_it_while_both_see_which_one():
+def test_a_safeguard_that_is_looked_at_is_known_to_both_players_from_then_on():
     from clash.rules import LookedAt
 
     table = Table(mine={"hand": [SONAR]}, theirs={"safeguards": ["Zrul", "Flux", "Hulor"]})
@@ -1057,16 +1126,111 @@ def test_only_the_looker_learns_a_safeguard_and_keeps_knowing_it_while_both_see_
 
     [looked] = [event for event in events if isinstance(event, LookedAt)]
     assert (looked.player, looked.uids, looked.cards) == (ME, (zrul, flux), (BY_NAME["Zrul"].id, BY_NAME["Flux"].id))
-    assert (looked.seen_by(OPPONENT).uids, looked.seen_by(OPPONENT).cards) == ((zrul, flux), ())
+    assert looked.seen_by(OPPONENT) == looked
     table.match.next_phase(ME)
     table.match.end_turn(ME)
-    known = {view.uid: view.card for view in view_for(table.match, ME).opponent.safeguards}
-    assert known == {
-        zrul: BY_NAME["Zrul"].id,
-        flux: BY_NAME["Flux"].id,
-        table.find(OPPONENT, "Hulor", "safeguards").uid: None,
-    }
-    assert all(view.card is None for view in view_for(table.match, OPPONENT).own.safeguards)
+    expected = {zrul: BY_NAME["Zrul"].id, flux: BY_NAME["Flux"].id}
+    expected[table.find(OPPONENT, "Hulor", "safeguards").uid] = None
+    for viewer, side in ((ME, "opponent"), (OPPONENT, "own")):
+        safeguards = getattr(view_for(table.match, viewer), side).safeguards
+        assert {view.uid: view.card for view in safeguards} == expected
+
+
+@pytest.mark.parametrize("unseen", [2, 1, 0])
+def test_a_safeguard_that_has_been_looked_at_can_not_be_looked_at_again(unseen):
+    theirs = ["Zrul", "Flux", "Hulor"]
+    table = Table(mine={"hand": [SONAR, SONAR], "safeguards": []}, theirs={"safeguards": theirs})
+    seen = [card.uid for card in table.match.zones[OPPONENT][Zone.SAFEGUARDS]][: 3 - unseen]
+    for known in table.match._known:
+        known.update(seen)
+
+    table.play("Sonar")
+
+    if unseen:
+        decision = table.match.decision
+        assert (decision.minimum, len(decision.options)) == (unseen, unseen)
+        assert not set(decision.options) & set(seen)
+    else:
+        assert table.match.decision is None
+
+
+# cards that discard, add safeguards and look
+
+
+@pytest.mark.parametrize("name", ["Hollow Whisper", "Dread-Wing Drake"])
+def test_a_discard_at_random_is_shown_to_both_players(name):
+    table = Table(
+        Phase.SUMMON if name == "Hollow Whisper" else Phase.ATTACK,
+        {"hand": ["Hollow Whisper"], "battle": ["Dread-Wing Drake"]},
+        {"hand": ["Zrul", "Zrul"]},
+    )
+
+    events = table.play(name) if name == "Hollow Whisper" else table.attack_safeguards(name, 1)
+
+    [move] = moves(events, "hand", "graveyard")[:1]
+    assert move.owner == OPPONENT and move.shown
+    assert move.seen_by(ME).card == BY_NAME["Zrul"].id
+    assert not [event for event in events if isinstance(event, EffectTargeted) and event.zone is Zone.HAND]
+    assert table.names(OPPONENT, "hand") == ["Zrul"]
+
+
+def test_hollow_whisper_also_fills_the_graveyard_and_works_against_an_empty_hand():
+    table = board("Hollow Whisper", deck=["Flux", "Qroax", "Hulor"])
+
+    table.play("Hollow Whisper")
+
+    assert table.names(ME, "graveyard") == ["Flux", "Qroax", "Hollow Whisper"]
+
+
+def test_blight_fang_stalker_makes_the_opponent_discard_when_it_wins():
+    prey = engaged(card("Prey", power=1000))
+    table = Table(Phase.ATTACK, {"battle": ["Blight-Fang Stalker"]}, {"battle": [prey], "hand": ["Zrul"]})
+
+    table.attack_creature("Blight-Fang Stalker", "Prey")
+
+    assert table.names(OPPONENT, "hand") == []
+
+
+@pytest.mark.parametrize("deck", [["Flux", "Hulor"], []])
+def test_canopy_bastion_adds_the_top_card_to_the_safeguards_unseen(deck):
+    table = board("Canopy Bastion", deck=deck)
+
+    events = table.play("Canopy Bastion")
+
+    safeguards = table.match.zones[ME][Zone.SAFEGUARDS]
+    assert len(safeguards) == 5 + bool(deck)
+    if deck:
+        assert (safeguards[-1].card.name, safeguards[-1].safeguard_number) == ("Flux", 6)
+        [added] = moves(events, "deck", "safeguards")
+        assert not added.shown
+        assert added.seen_by(ME).card is None and added.seen_by(OPPONENT).card is None
+
+
+def test_tectonic_verdict_takes_a_creature_into_mana_and_gives_mana_and_a_safeguard():
+    table = Table(
+        mine={"hand": ["Tectonic Verdict"], "deck": ["Flux", "Qroax", "Hulor"]}, theirs={"battle": ["Rockoz"]}
+    )
+    table.play("Tectonic Verdict")
+
+    table.choose(table.theirs("Rockoz"))
+
+    assert table.names(OPPONENT, "mana") == ["Rockoz"]
+    assert table.names(ME, "mana")[-1] == "Flux"
+    assert table.names(ME, "safeguards")[-1] == "Qroax"
+
+
+@pytest.mark.parametrize("name", ["Sonar Seeker", "Pelagic Arbiter"])
+def test_cards_that_look_ask_for_two_safeguards_of_either_player(name):
+    table = Table(mine={"hand": [name]}, theirs={"battle": ["Hulor"]})
+    table.play(name)
+
+    decision = table.match.decision
+    assert (decision.kind, decision.minimum, len(decision.options)) == (DecisionKind.LOOK, 2, 10)
+    table.choose(*decision.options[:2])
+
+    if name == "Pelagic Arbiter":
+        table.choose(table.theirs("Hulor"))
+        assert table.names(OPPONENT, "hand") == ["Hulor"]
 
 
 # following the new effects on the client
@@ -1973,3 +2137,59 @@ def test_an_attacker_that_readies_itself_first_escapes_clothesline_phantom():
     assert table.match.decision is None
     assert table.names(ME, "battle") == ["Pyre-Blade Duelist"]
     assert not table.find(ME, "Pyre-Blade Duelist").engaged
+
+
+# safeguards that are broken and wait to be taken or played are no longer there to be chosen
+
+
+def breaks_two(first):
+    """Rockoz breaks two safeguards, and its opponent looks at `first` and then at Zrul."""
+    theirs = [first, "Zrul", "Flux", "Qroax"]
+    table = Table(Phase.ATTACK, {"battle": ["Rockoz"]}, {"safeguards": theirs})
+    broken = table.safeguards(1, 2)
+    table.match.attack_safeguards(ME, table.mine("Rockoz"), broken)
+    table.choose(*broken)
+    return table, broken
+
+
+def test_a_broken_safeguard_that_waits_its_turn_can_not_be_looked_at():
+    table, (sonar, zrul) = breaks_two("Sonar Seeker")
+
+    table.choose(sonar)
+
+    decision = table.match.decision
+    assert decision.kind is DecisionKind.LOOK
+    mine = [card.uid for card in table.match.zones[ME][Zone.SAFEGUARDS]]
+    assert sorted(decision.options) == sorted([*mine, *table.safeguards(3, 4)])
+    with pytest.raises(IllegalMove):
+        table.choose(zrul, mine[0])
+
+    table.choose(*mine[:2])
+    # its turn comes as usual
+    assert (table.match.decision.kind, table.match.decision.source) == (DecisionKind.REVEAL_SAFEGUARD, zrul)
+    table.choose()
+    assert "Zrul" in table.names(OPPONENT, "hand")
+
+
+def test_a_broken_safeguard_that_waits_its_turn_can_not_be_taken_by_an_effect():
+    trap = card(
+        "Trap",
+        power=None,
+        cost=2,
+        abilities=["safeguard_active"],
+        effects=[
+            {
+                "trigger": "play",
+                "action": "move",
+                "count": 1,
+                "side": "own",
+                "zone": "safeguards",
+                "destination": "graveyard",
+            }
+        ],
+    )
+    table, (first, _) = breaks_two(trap)
+
+    table.choose(first)
+
+    assert sorted(table.match.decision.options) == sorted(table.safeguards(3, 4))

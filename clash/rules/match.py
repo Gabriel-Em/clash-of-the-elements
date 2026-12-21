@@ -190,13 +190,15 @@ class Match:
         self._pending: deque[_Pending] = deque()
         # what the step that is being resolved has triggered, which has no order yet
         self._triggered: list[_Pending] = []
+        # safeguards that an attack has broken and that haven't been taken or played yet
+        self._broken: list[CardInstance] = []
         # by player
         self._fallen: tuple[list[Fallen], ...] = tuple([] for _ in decks)
         # the destroyed card whose last effect is resolving
         self._departing: _Pending | None = None
         # who played a spell this turn
         self._spells_played: set[int] = set()
-        # by player, the uids of the face-down safeguards that they have looked at
+        # by player, the uids of the face-down safeguards that they know
         self._known: tuple[set[int], ...] = tuple(set() for _ in decks)
         self._decisions_made = 0
         # a battle, or a safeguard leaving
@@ -339,7 +341,7 @@ class Match:
         ]
 
     def knows(self, player: int, uid: int) -> bool:
-        """Whether the player has looked at this face-down safeguard."""
+        """Whether the player knows what this face-down safeguard is."""
         return uid in self._known[player]
 
     def _possible_attack(self, attacker: CardInstance) -> Attack | None:
@@ -449,14 +451,16 @@ class Match:
 
     def _default_choice(self, decision: Decision) -> list[int]:
         match decision.kind:
-            case DecisionKind.BLOCK | DecisionKind.REVEAL_SAFEGUARD | DecisionKind.SEARCH:
+            case DecisionKind.BLOCK | DecisionKind.REVEAL_SAFEGUARD:
                 return []
             case DecisionKind.ORDER_SAFEGUARDS:
                 safeguards = self.zones[decision.player][Zone.SAFEGUARDS]
                 numbers = {card.uid: card.safeguard_number for card in safeguards}
                 # every safeguard has a number
                 return sorted(decision.options, key=lambda uid: cast(int, numbers[uid]))
-            case DecisionKind.CHOOSE_CARDS | DecisionKind.LOOK:
+            case DecisionKind.SEARCH if decision.groups:
+                return [self._rng.choice(group) for group in decision.groups]
+            case DecisionKind.CHOOSE_CARDS | DecisionKind.LOOK | DecisionKind.SEARCH:
                 return self._rng.sample(decision.options, decision.minimum)
             case _:
                 raise TypeError(f"no default for {decision.kind!r}")
@@ -535,6 +539,8 @@ class Match:
             raise IllegalMove("That is not the right number of cards.")
         if not set(chosen) <= set(decision.options):
             raise IllegalMove("You can't choose this card.")
+        if any(len(set(chosen) & set(group)) != 1 for group in decision.groups):
+            raise IllegalMove("You have to choose one of each.")
 
         by_uid = {card.uid: card for zones in self.zones for zone in zones.values() for card in zone}
         self._continue([by_uid[uid] for uid in chosen])
@@ -548,6 +554,7 @@ class Match:
         self._attacker = self._blocker = None
         self._pending.clear()
         self._triggered = []
+        self._broken = []
         for fallen in self._fallen:
             fallen.clear()
         self._departing = None
@@ -642,6 +649,10 @@ class Match:
         battle = self.zones[source.owner][Zone.BATTLE]
         return any(other is not source and Ability.CIRCUIT in other.card.abilities for other in battle)
 
+    def is_broken(self, instance: CardInstance) -> bool:
+        """Whether it is a safeguard that waits to be taken or played, which no effect can choose any more."""
+        return instance in self._broken
+
     def fallen(self, player: int) -> tuple[Fallen, ...]:
         """The player's destroyed cards that are still to be seen in the battle zone, from left to right."""
         return tuple(self._fallen[player])
@@ -711,7 +722,12 @@ class Match:
     # basic changes
 
     def _move(
-        self, instance: CardInstance, destination: Zone, crushed: bool = False, fallen_power: int | None = None
+        self,
+        instance: CardInstance,
+        destination: Zone,
+        crushed: bool = False,
+        fallen_power: int | None = None,
+        shown: bool = False,
     ) -> None:
         """With `fallen_power`, the card stays to be seen in the battle zone, with that power."""
         source, old_uid = instance.zone, instance.uid
@@ -754,6 +770,7 @@ class Match:
                 number,
                 crushed,
                 fallen_power,
+                shown,
             )
         )
 
@@ -1006,6 +1023,7 @@ class Match:
             return
 
         owner = 1 - attacker.owner
+        self._broken = list(safeguards)
         if len(safeguards) > 1:
             amount = len(safeguards)
             safeguards = yield Decision(
@@ -1013,6 +1031,7 @@ class Match:
             )
 
         for safeguard in safeguards:
+            self._broken.remove(safeguard)
             if safeguard.zone is not Zone.SAFEGUARDS:
                 continue
             # asked for every card, so that the attacker can't tell which ones have Safeguard Active

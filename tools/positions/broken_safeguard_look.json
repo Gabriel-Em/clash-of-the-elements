@@ -1,0 +1,15 @@
+{
+  "description": "Rockoz breaks two safeguards, one of them Sonar Seeker: played first, it can't look at the other broken one",
+  "active_player": 0,
+  "turn": 6,
+  "phase": "attack",
+  "players": [
+    {
+      "battle": ["Rockoz"],
+      "safeguards": ["Flux", "Qroax", "Jollish"]
+    },
+    {
+      "safeguards": ["Sonar Seeker", "Zrul", "Tsunami", "Eliondrox", "June"]
+    }
+  ]
+}

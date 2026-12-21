@@ -147,6 +147,20 @@ def has_to_attack(name: str) -> str:
     return f"{name} has to attack first."
 
 
+FIND_NOTHING = "Find nothing"
+
+
+def describe_search(effect: Effect, count: int) -> str:
+    """What to take from the deck, of which there may be nothing."""
+    if not count:
+        return "There is nothing in your deck that you can take."
+    if effect.one_of_each:
+        wanted = "a creature and a spell" if count > 1 else "a card"
+    else:
+        wanted = f"a {effect.card_type}" if effect.card_type else "a card"
+    return f"Choose {wanted} to put into your hand."
+
+
 def destroyed_card(name: str) -> str:
     return f"{name} is destroyed and can't be chosen."
 

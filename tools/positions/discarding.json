@@ -1,0 +1,67 @@
+{
+  "description": "Hollow Whisper from the hand, Dread-Wing Drake attacking and Blight-Fang Stalker winning, each making the opponent discard",
+  "active_player": 0,
+  "turn": 6,
+  "phase": "summon",
+  "players": [
+    {
+      "hand": [
+        "Hollow Whisper"
+      ],
+      "mana": [
+        "Zrul",
+        "Zrul",
+        "Zrul",
+        "June",
+        "June",
+        "June",
+        "Terrane",
+        "Terrane",
+        "Terrane",
+        "Ejzif",
+        "Ejzif",
+        "Ejzif",
+        "Volta",
+        "Volta",
+        "Volta"
+      ],
+      "battle": [
+        "Dread-Wing Drake",
+        "Blight-Fang Stalker"
+      ]
+    },
+    {
+      "battle": [
+        {
+          "card": "Jollish",
+          "engaged": true
+        },
+        "Qroax"
+      ],
+      "mana": [
+        "Zrul",
+        "Zrul",
+        "Zrul",
+        "June",
+        "June",
+        "June",
+        "Terrane",
+        "Terrane",
+        "Terrane",
+        "Ejzif",
+        "Ejzif",
+        "Ejzif",
+        "Volta",
+        "Volta",
+        "Volta"
+      ],
+      "hand": [
+        "Zrul",
+        "Flux",
+        "Tsunami",
+        "Rockoz",
+        "Hulor"
+      ]
+    }
+  ]
+}

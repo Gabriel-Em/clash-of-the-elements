@@ -1,0 +1,79 @@
+{
+  "description": "Overgrowth Call, Tidegrid Archivist and two Archive Uplinks in hand, with a deck of both kinds and safeguards that can be worked out from what is missing in it",
+  "active_player": 0,
+  "turn": 6,
+  "phase": "summon",
+  "players": [
+    {
+      "hand": [
+        "Overgrowth Call",
+        "Tidegrid Archivist",
+        "Archive Uplink",
+        "Archive Uplink"
+      ],
+      "mana": [
+        "Zrul",
+        "Zrul",
+        "Zrul",
+        "June",
+        "June",
+        "June",
+        "Terrane",
+        "Terrane",
+        "Terrane",
+        "Ejzif",
+        "Ejzif",
+        "Ejzif",
+        "Volta",
+        "Volta",
+        "Volta",
+        "Zrul",
+        "Zrul",
+        "Zrul",
+        "June",
+        "June",
+        "June"
+      ],
+      "deck": [
+        "Zrul",
+        "Tsunami",
+        "Jollish",
+        "Black Plague",
+        "Hulor",
+        "Deep Scan",
+        "Flux",
+        "Rockoz",
+        "Qroax"
+      ],
+      "safeguards": [
+        "Eliondrox",
+        "Cataclysm",
+        "Gulgurd",
+        "June",
+        "Baraq"
+      ]
+    },
+    {
+      "battle": [
+        "Hulor"
+      ],
+      "mana": [
+        "Zrul",
+        "Zrul",
+        "Zrul",
+        "June",
+        "June",
+        "June",
+        "Terrane",
+        "Terrane",
+        "Terrane",
+        "Ejzif",
+        "Ejzif",
+        "Ejzif",
+        "Volta",
+        "Volta",
+        "Volta"
+      ]
+    }
+  ]
+}

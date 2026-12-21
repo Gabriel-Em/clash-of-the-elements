@@ -268,7 +268,12 @@ def _describe_move(event: CardMoved, own: bool, cards: Mapping[int, Card]) -> st
             f"{subject} is crushed." if event.crushed else f"{subject} goes from {whose} safeguards to the graveyard."
         ),
         (Zone.BATTLE, Zone.GRAVEYARD): lambda: f"{subject} goes to the graveyard.",
+        (Zone.HAND, Zone.GRAVEYARD): lambda: f"{who} discard{has} {card}.",
+        (Zone.DECK, Zone.GRAVEYARD): lambda: f"{subject} goes to {whose} graveyard.",
     }
+    if event.shown and event.destination is Zone.HAND:
+        # it has just been said that it is revealed
+        return None
     if event.lingers:
         return f"{subject} is destroyed."
     if describe := descriptions.get((event.source, event.destination)):

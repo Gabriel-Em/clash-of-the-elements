@@ -1581,3 +1581,159 @@ def test_the_mouse_over_a_face_down_card_during_a_choice_is_taken_in_stride():
     window.hover(center_of(window, safeguard))
 
     assert window.screen.cursor() is Cursor.FORBIDDEN
+
+
+# cards that are shown on their way, and safeguards that have been looked at
+
+
+@pytest.mark.parametrize("viewer", [ME, OPPONENT])
+def test_cards_found_by_a_search_are_shown_in_the_middle_and_go_to_the_hand(monkeypatch, viewer):
+    table = Table(mine={"hand": ["Archive Uplink"], "deck": ["Zrul", "Tsunami", "Hulor"]})
+    window = AnimatedWindow(table, viewer)
+    window.wait(10)
+    window.happens(table.play("Archive Uplink"))
+    window.wait(10)
+
+    window.happens(table.choose(table.mine("Zrul", "deck"), table.mine("Tsunami", "deck")))
+    frames = drawn_while_it_plays(window, monkeypatch)
+
+    assert [frame for frame in frames if len(in_the_middle(frame, ["Zrul", "Tsunami"])) == 2]
+    side = window.stage.view.own if viewer == ME else window.stage.view.opponent
+    assert side.hand_count == 2
+    assert [card.card for card in side.hand] == ([BY_NAME["Zrul"].id, BY_NAME["Tsunami"].id] if viewer == ME else [])
+
+
+@pytest.mark.parametrize("viewer", [ME, OPPONENT])
+def test_card_discarded_at_random_is_shown_in_the_middle_on_its_way(monkeypatch, viewer):
+    table = Table(mine={"hand": ["Hollow Whisper"], "deck": []}, theirs={"hand": ["Qroax"]})
+    window = AnimatedWindow(table, viewer)
+    window.wait(10)
+
+    window.happens(table.play("Hollow Whisper"))
+    frames = drawn_while_it_plays(window, monkeypatch)
+
+    assert [frame for frame in frames if in_the_middle(frame, ["Qroax"])]
+
+
+def looked(viewer):
+    """My Sonar Seeker looks at one of their safeguards and one of mine."""
+    table = Table(mine={"hand": ["Sonar Seeker"], "safeguards": ["Flux"]}, theirs={"safeguards": ["Qroax", "Hulor"]})
+    window = AnimatedWindow(table, viewer)
+    window.wait(10)
+    window.happens(table.play("Sonar Seeker"))
+    window.wait(10)
+    [mine], [theirs] = table.safeguards(1, player=ME), table.safeguards(1)
+    return table, window, mine, theirs
+
+
+@pytest.mark.parametrize("viewer", [ME, OPPONENT])
+def test_safeguards_that_are_looked_at_are_shown_in_the_middle_and_stay_face_down(monkeypatch, viewer):
+    table, window, mine, theirs = looked(viewer)
+
+    window.happens(table.choose(mine, theirs))
+    frames = drawn_while_it_plays(window, monkeypatch, 5.0)
+
+    assert [frame for frame in frames if len(in_the_middle(frame, ["Flux", "Qroax"])) == 2]
+    # afterwards they lie on their backs
+    assert not {"Flux", "Qroax"} & {name for name, _, _ in frames[-1]}
+
+
+@pytest.mark.parametrize("viewer", [ME, OPPONENT])
+def test_safeguard_that_was_looked_at_is_marked_and_read_by_hovering_it(monkeypatch, viewer):
+    table, window, mine, theirs = looked(viewer)
+    window.happens(table.choose(mine, theirs))
+    window.wait(10)
+    eyes = []
+    original = Painter.image
+
+    def record(painter, path, rect, *arguments, **options):
+        if path == "icons/icon_looked_at.png":
+            eyes.append(pygame.Rect(rect).centerx)
+        return original(painter, path, rect, *arguments, **options)
+
+    monkeypatch.setattr(Painter, "image", record)
+    window.app.draw()
+    monkeypatch.undo()
+
+    window.hover((0, 0))
+    assert sorted(eyes) == pytest.approx(sorted([center_of(window, mine)[0], center_of(window, theirs)[0]]), abs=1)
+    window.hover(center_of(window, theirs))
+    assert window.screen._inspected == (theirs, BY_NAME["Qroax"].id)
+
+
+def test_safeguards_to_look_at_are_chosen_on_the_board_with_the_eye_cursor():
+    table, window, mine, theirs = looked(ME)
+
+    window.hover(center_of(window, theirs))
+    assert window.screen.cursor() is Cursor.LOOK
+    window.click_card(theirs, mine)
+
+    assert window.sent == [m.Answer((theirs, mine), table.match.decision.number)]
+
+
+# searching
+
+
+def searching(name, deck):
+    table = Table(mine={"hand": [name], "deck": deck})
+    window = AnimatedWindow(table, ME)
+    window.wait(10)
+    window.happens(table.play(name))
+    window.wait(10)
+    return table, window
+
+
+def tray_names(window):
+    return [BY_NAME_OF[placed.view.card] for placed in window.screen._graveyards.cards]
+
+
+BY_NAME_OF = {card.id: card.name for card in CARDS.values()}
+
+
+def click_in_tray(window, name):
+    placed = next(p for p in window.screen._graveyards.cards if BY_NAME_OF[p.view.card] == name)
+    window.click_at((placed.rect.left + 10, placed.rect.centery))
+
+
+def test_search_opens_the_whole_deck_with_what_can_be_taken_first():
+    table, window = searching("Tidegrid Archivist", ["Zrul", "Tsunami", "Jollish", "Black Plague"])
+
+    assert tray_names(window) == ["Black Plague", "Tsunami", "Jollish", "Zrul"]
+    click_in_tray(window, "Jollish")
+    assert not window.screen.controls.selected
+    click_in_tray(window, "Tsunami")
+    window.click("Confirm")
+
+    assert window.sent == [m.Answer((table.mine("Tsunami", "deck"),), table.match.decision.number)]
+
+
+def test_one_creature_and_one_spell_are_picked_and_another_of_a_kind_takes_the_place_of_the_first():
+    table, window = searching("Archive Uplink", ["Zrul", "Tsunami", "Jollish", "Black Plague"])
+
+    click_in_tray(window, "Zrul")
+    window.click("Confirm")
+    assert not window.sent
+    click_in_tray(window, "Tsunami")
+    click_in_tray(window, "Jollish")
+    window.click("Confirm")
+
+    chosen = {table.mine("Tsunami", "deck"), table.mine("Jollish", "deck")}
+    assert set(window.sent[-1].chosen) == chosen
+
+
+def test_search_with_nothing_to_take_is_ended_with_a_button():
+    table, window = searching("Tidegrid Archivist", ["Zrul"])
+
+    window.click("Find nothing")
+
+    assert window.sent == [m.Answer((), table.match.decision.number)]
+
+
+def test_closed_search_is_opened_again_from_the_deck():
+    table, window = searching("Tidegrid Archivist", ["Zrul", "Tsunami"])
+    window.click("Close")
+    assert window.screen._graveyards is None
+
+    window.click_at(OWN_ZONES[Zone.DECK].center)
+
+    assert tray_names(window) == ["Tsunami", "Zrul"]

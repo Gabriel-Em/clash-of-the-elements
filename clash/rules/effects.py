@@ -6,7 +6,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, cast
 
-from clash.cards import Action, Condition, Effect, Side, State, Trigger, Zone
+from clash.cards import Action, CardType, Condition, Effect, Side, State, Trigger, Zone
 from clash.rules.events import (
     BlockingPrevented,
     Decision,
@@ -69,7 +69,8 @@ def resolve(match: Match, effect: Effect, source: CardInstance, object_number: i
         )
     if not targets:
         return
-    if effect.count is not None and not effect.itself:
+    # what is taken by chance is shown on its way instead of being pointed at
+    if effect.count is not None and not effect.itself and not effect.at_random:
         assert effect.zone is not None, "an effect on other cards says where they are"
         owners = tuple(target.owner for target in targets)
         match._events.append(EffectTargeted(source.uid, effect.zone, uids_of(targets), owners, _blind(source)))
@@ -83,7 +84,7 @@ def resolve(match: Match, effect: Effect, source: CardInstance, object_number: i
                 if effect.destination is Zone.BATTLE:
                     yield from match._enter_battle(target)
                 else:
-                    match._move(target, effect.destination)
+                    match._move(target, effect.destination, shown=effect.at_random)
         case Action.GRANT_MANA_ON_DESTROY:
             for target in targets:
                 target.mana_on_destroy = True
@@ -106,7 +107,8 @@ def resolve(match: Match, effect: Effect, source: CardInstance, object_number: i
                 target.engaged = False
             match._events.append(ReadiedByEffect(uids_of(targets)))
         case Action.LOOK:
-            match._known[source.owner].update(uids_of(targets))
+            for known in match._known:
+                known.update(uids_of(targets))
             match._events.append(LookedAt(source.owner, uids_of(targets), tuple(target.card.id for target in targets)))
         case _:
             raise TypeError(f"nothing carries out {effect.action!r}")
@@ -160,6 +162,10 @@ def _is_target(match: Match, effect: Effect, source: CardInstance, card: CardIns
     power = 0
     if card.is_creature:
         power = cast(int, card.card.power) if entered else match.power(card)
+    if match.is_broken(card):
+        return False
+    if effect.action is Action.LOOK and match.knows(source.owner, card.uid):
+        return False
     return (
         effect.card_type in (None, card.card.type)
         and (effect.max_power is None or (card.is_creature and power <= effect.max_power))
@@ -173,22 +179,31 @@ def _is_target(match: Match, effect: Effect, source: CardInstance, card: CardIns
 def _search(match: Match, effect: Effect, source: CardInstance) -> Flow:
     """Asked even when nothing matches, as whether something does is the owner's secret."""
     assert effect.count is not None, "a search says how many cards"
-    deck = match.zones[source.owner][Zone.DECK]
+    # by what the cards are, as the order of the deck must not be seen
+    deck = sorted(match.zones[source.owner][Zone.DECK], key=lambda card: (card.card.cost, card.card.name, card.uid))
     matching = [card for card in deck if effect.card_type in (None, card.card.type)]
+    groups: tuple[tuple[int, ...], ...] = ()
+    if effect.one_of_each:
+        by_type = (uids_of(card for card in matching if card.card.type is kind) for kind in CardType)
+        groups = tuple(group for group in by_type if group)
+    amount = len(groups) if effect.one_of_each else min(effect.count, len(matching))
     found = yield Decision(
         source.owner,
         DecisionKind.SEARCH,
         uids_of(matching),
-        0,
-        min(effect.count, len(matching)),
+        amount,
+        amount,
         source.uid,
         effect,
         cards=tuple(card.card.id for card in matching),
+        others=tuple(card.card.id for card in deck if card not in matching),
+        groups=groups,
         source_hidden_from=_blind(source),
     )
+    # all revealed before any moves, so that they are shown together
+    match._events += [Revealed(source.owner, card.card.id) for card in found]
     for card in found:
-        match._events.append(Revealed(source.owner, card.card.id))
-        match._move(card, Zone.HAND)
+        match._move(card, Zone.HAND, shown=True)
     match._shuffle(source.owner)
 
 

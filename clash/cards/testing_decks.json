@@ -156,5 +156,44 @@
     "Rockoz": 4,
     "Runestone Ram": 4,
     "Jugguro, The Protector": 4
+  },
+  "Searching": {
+    "Overgrowth Call": 4,
+    "Tidegrid Archivist": 4,
+    "Archive Uplink": 4,
+    "Canopy Bastion": 4,
+    "Tectonic Verdict": 4,
+    "Jollish": 4,
+    "Current Weaver": 4,
+    "Deep Scan": 4,
+    "Zrul": 4,
+    "Murriephan, The Puny": 4
+  },
+  "Watching": {
+    "Sonar Seeker": 2,
+    "Flare Trap": 2,
+    "Leyline Surge": 1,
+    "Pelagic Arbiter": 4,
+    "Canopy Bastion": 4,
+    "Breach Ignition": 4,
+    "Jollish": 4,
+    "Zrul": 4,
+    "Qroax": 4,
+    "Hulor": 4,
+    "Orkallion": 4,
+    "Glynrid": 3
+  },
+  "Discarding": {
+    "Hollow Whisper": 4,
+    "Spiral Surge": 1,
+    "Blight-Fang Stalker": 4,
+    "Dread-Wing Drake": 4,
+    "Grave Hound": 4,
+    "Grave Dredge": 4,
+    "Lydia Von Stein": 4,
+    "Ejzif": 4,
+    "Jollish": 4,
+    "Crypt Gnat": 4,
+    "Araneidae": 3
   }
 }

@@ -313,17 +313,21 @@ def test_number_of_a_revealed_safeguard_covers_nothing_that_is_printed_on_it(cou
     assert badge.collidelist(PRINTED_CORNERS) == -1
 
 
-def test_number_of_a_crowded_safeguard_that_was_looked_at_covers_nothing_that_is_printed_on_it():
+def test_number_of_a_crowded_safeguard_that_was_looked_at_stays_clear_of_its_eye(monkeypatch):
     table = Table(theirs={"safeguards": ["Decadence of Life"] + ["Hulor"] * 11})
     uid = table.safeguards(1)[0]
     looked_at = LookedAt(ME, (uid,), (BY_NAME["Decadence of Life"].id,))
     view = apply_event(view_for(table.match, ME), looked_at)
     board = Board(view)
     known = next(placed for placed in board.cards if placed.view.uid == uid)
+    eyes = []
+    monkeypatch.setattr(board_module, "draw_eye", lambda painter, center, size: eyes.append((center, size)))
 
     [badge] = numbers_drawn_on(board, view, known)
 
-    assert badge.collidelist(PRINTED_CORNERS) == -1
+    assert [center for center, _ in eyes] == [known.rect.center]
+    # the eye lies below the middle of the card
+    assert badge.bottom < known.rect.height // 2
 
 
 @pytest.mark.parametrize(

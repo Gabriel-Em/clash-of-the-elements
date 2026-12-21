@@ -91,6 +91,10 @@ class Decision:
     attacked: tuple[int, ...] = ()
     # what the options are, when they lie face down: the cards found by a search
     cards: tuple[int, ...] = ()
+    # the cards of a searched deck that can't be chosen, so that its owner sees all of it
+    others: tuple[int, ...] = ()
+    # the options fall into these groups, and one of each has to be chosen
+    groups: tuple[tuple[int, ...], ...] = ()
     # for blocking, what each blocker's battle would do
     forecasts: tuple[Forecast, ...] = ()
     # for blocking, why each of the player's other creatures can't
@@ -103,12 +107,23 @@ class Decision:
     def seen_by(self, player: int) -> Self:
         if player == self.source_hidden_from:
             return replace(
-                self, source=None, options=(), minimum=0, maximum=0, revealed_card=None, cards=(), reasons=()
+                self,
+                source=None,
+                options=(),
+                minimum=0,
+                maximum=0,
+                revealed_card=None,
+                cards=(),
+                others=(),
+                groups=(),
+                reasons=(),
             )
         if player == self.player:
             return self
         # the number of options would tell whether a revealed safeguard can be played, or what a deck holds
-        return replace(self, options=(), minimum=0, maximum=0, revealed_card=None, cards=(), reasons=())
+        return replace(
+            self, options=(), minimum=0, maximum=0, revealed_card=None, cards=(), others=(), groups=(), reasons=()
+        )
 
 
 @dataclass(frozen=True)
@@ -159,6 +174,8 @@ class CardMoved(Event):
     crushed: bool = False
     # for a destroyed card that is still seen in the battle zone until CardDeparted, the power that it is seen with
     fallen_power: int | None = None
+    # shown to both players on its way, wherever it comes from and goes
+    shown: bool = False
 
     @property
     def lingers(self) -> bool:
@@ -166,7 +183,7 @@ class CardMoved(Event):
 
     def seen_by(self, player: int) -> Self:
         zones = {self.source, self.destination}
-        sees_card = zones & PUBLIC_ZONES or (player == self.owner and Zone.HAND in zones)
+        sees_card = self.shown or zones & PUBLIC_ZONES or (player == self.owner and Zone.HAND in zones)
         return replace(
             self,
             uid=self.uid if can_follow(self.source, self.owner, player) else None,
@@ -248,15 +265,12 @@ class Shuffled(Event):
 
 @dataclass(frozen=True)
 class LookedAt(Event):
-    """Both players see which safeguards were looked at; only the player who looked learns the cards."""
+    """Safeguards that a player chose to look at, which both players see and keep knowing."""
 
     player: int
     uids: tuple[int, ...]
-    # by uid; empty for the other player
+    # by uid
     cards: tuple[int, ...]
-
-    def seen_by(self, player: int) -> Self:
-        return self if player == self.player else replace(self, cards=())
 
 
 @dataclass(frozen=True)

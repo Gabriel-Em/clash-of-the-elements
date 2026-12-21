@@ -24,6 +24,7 @@ MARK_SIDE = 30
 MOST_MARKS = 3
 # of the card's width, the mark of a destroyed card
 SKULL_WIDTH = 0.46
+EYE_WIDTH = 0.52
 
 
 @functools.cache
@@ -175,6 +176,24 @@ class GraveyardView:
             painter.text(f"{title} ({len(side.graveyard)})", position, style.HEADING, style.GOLD, Typeface.DISPLAY)
             if not side.graveyard:
                 painter.text("No cards yet.", (position[0], top + 60), style.BODY, style.FAINT_TEXT)
+        draw_cards(painter, self.cards, controls, hovered)
+
+
+class DeckView:
+    """All the cards of the player's own deck while it is searched, in a tray in front of the board."""
+
+    def __init__(self, cards: Sequence[CardView]):
+        """In the order in which they are shown."""
+        self.cards: list[PlacedCard] = layout.place_tray(cards, layout.OPPONENT_TRAY_TOP)
+
+    def card_at(self, position: tuple[int, int], hovered: int | None = None) -> PlacedCard | None:
+        return layout.topmost(self.cards, position)
+
+    def draw(self, painter: Painter, controls: MatchControls, hovered: int | None) -> None:
+        painter.shade(0.6)
+        painter.panel(layout.TRAY, opacity=0.97)
+        position = layout.TRAY.left + 28, layout.OPPONENT_TRAY_TOP - 30
+        painter.text(f"Your deck ({len(self.cards)})", position, style.HEADING, style.GOLD, Typeface.DISPLAY)
         draw_cards(painter, self.cards, controls, hovered)
 
 
@@ -347,7 +366,9 @@ def _draw_card(
     color = DIMMED if not is_raised and dimmed and not highlight else "white"
     is_revealed = controls.revealed_card is not None and card.uid == controls.choice.source
     shown = controls.revealed_card if is_revealed else card.card
-    if shown is not None:
+    # a safeguard lies on its back also when the players know it, which an eye on it says
+    face_down = card.safeguard_number is not None and not is_revealed
+    if shown is not None and not face_down:
         printed = collection()[shown]
         state = controls.state(card.uid) if placed.zone is Zone.BATTLE else None
         shown_power = power or (state and state.power) or placed.fallen_power
@@ -356,6 +377,8 @@ def _draw_card(
             _draw_marks(painter, placed, printed, color, state)
     elif card.safeguard_number:
         painter.safeguard(card.safeguard_number, center, size, color=color)
+        if shown is not None:
+            draw_eye(painter, center, size)
     else:
         painter.card(None, placed.face, center, size, placed.angle, color=color)
 
@@ -365,7 +388,7 @@ def _draw_card(
         # the number in the middle is covered where safeguards overlap, or turned face up
         if is_revealed or placed.crowded:
             # at the left, which still shows where they overlap. Face up, the cost is in the corner
-            down = placed.rect.centery if shown is not None else placed.rect.top + 15
+            down = placed.rect.centery if is_revealed else placed.rect.top + 15
             badge = placed.rect.left + 15, down
             _draw_badge(painter, badge, str(card.safeguard_number), style.CYAN, 28, color)
     if controls.choice and controls.choice.ordered and card.uid in controls.selected:
@@ -378,6 +401,14 @@ def draw_skull(painter: Painter, center: tuple[float, float], size: tuple[float,
     mark.center = round(center[0]), round(center[1])
     painter.image("ui/icon_button.png", mark)
     painter.image("icons/icon_discard.png", mark.inflate(-mark.width // 3, -mark.height // 3))
+
+
+def draw_eye(painter: Painter, center: tuple[float, float], size: tuple[float, float]) -> None:
+    """Marks a face-down safeguard that the players know."""
+    mark = pygame.Rect(0, 0, round(size[0] * EYE_WIDTH), round(size[0] * EYE_WIDTH))
+    mark.center = round(center[0]), round(center[1] + size[1] * 0.27)
+    painter.image("ui/icon_button.png", mark)
+    painter.image("icons/icon_looked_at.png", mark.inflate(-mark.width // 3, -mark.height // 3))
 
 
 def dims(controls: MatchControls, uid: int, highlight: Highlight | None) -> bool:

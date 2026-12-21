@@ -960,5 +960,145 @@
     "effects": [
       {"trigger": "destroyed", "action": "destroy", "count": 1, "side": "opponent", "zone": "battle", "card_type": "creature"}
     ]
+  },
+  {
+    "id": 71,
+    "slug": "water_sonar_seeker",
+    "name": "Sonar Seeker",
+    "type": "creature",
+    "element": "Water",
+    "cost": 2,
+    "power": 1500,
+    "race": "Fish",
+    "text": "**Safeguard Active.** When you summon this creature, look at two face-down Safeguards.",
+    "abilities": ["safeguard_active"],
+    "effects": [
+      {"trigger": "play", "action": "look", "count": 2, "side": "both", "zone": "safeguards"}
+    ]
+  },
+  {
+    "id": 72,
+    "slug": "water_tidegrid_archivist",
+    "name": "Tidegrid Archivist",
+    "type": "creature",
+    "element": "Water",
+    "cost": 3,
+    "power": 1500,
+    "race": "Wizard",
+    "text": "When you summon this creature, search your deck for a Spell, reveal it, put it into your hand, then shuffle.",
+    "effects": [
+      {"trigger": "play", "action": "search", "count": 1, "side": "own", "zone": "deck", "card_type": "spell"}
+    ]
+  },
+  {
+    "id": 73,
+    "slug": "water_archive_uplink",
+    "name": "Archive Uplink",
+    "type": "spell",
+    "element": "Water",
+    "cost": 5,
+    "text": "Search your deck for a Creature and a Spell, reveal them, put them into your hand, then shuffle.",
+    "effects": [
+      {"trigger": "play", "action": "search", "count": 2, "side": "own", "zone": "deck", "one_of_each": true}
+    ]
+  },
+  {
+    "id": 74,
+    "slug": "water_pelagic_arbiter",
+    "name": "Pelagic Arbiter",
+    "type": "creature",
+    "element": "Water",
+    "cost": 7,
+    "power": 5500,
+    "race": "Elemental",
+    "text": "**Double Breaker.** When you summon this creature, look at two face-down Safeguards, then return an enemy creature to its owner's hand.",
+    "abilities": ["double_breaker"],
+    "effects": [
+      {"trigger": "play", "action": "look", "count": 2, "side": "both", "zone": "safeguards"},
+      {"trigger": "play", "action": "move", "count": 1, "side": "opponent", "zone": "battle", "destination": "hand", "card_type": "creature"}
+    ]
+  },
+  {
+    "id": 75,
+    "slug": "earth_overgrowth_call",
+    "name": "Overgrowth Call",
+    "type": "spell",
+    "element": "Earth",
+    "cost": 3,
+    "text": "Search your deck for a Creature, reveal it, put it into your hand, then shuffle.",
+    "effects": [
+      {"trigger": "play", "action": "search", "count": 1, "side": "own", "zone": "deck", "card_type": "creature"}
+    ]
+  },
+  {
+    "id": 76,
+    "slug": "earth_canopy_bastion",
+    "name": "Canopy Bastion",
+    "type": "creature",
+    "element": "Earth",
+    "cost": 4,
+    "power": 3000,
+    "race": "Giant",
+    "text": "When you summon this creature, add the top card of your deck to your Safeguards face down.",
+    "effects": [
+      {"trigger": "play", "action": "move", "count": 1, "side": "own", "zone": "deck", "destination": "safeguards"}
+    ]
+  },
+  {
+    "id": 77,
+    "slug": "earth_tectonic_verdict",
+    "name": "Tectonic Verdict",
+    "type": "spell",
+    "element": "Earth",
+    "cost": 6,
+    "text": "Put an enemy creature into its owner's mana zone. Put the top card of your deck into your mana zone. Add the top card of your deck to your Safeguards face down.",
+    "effects": [
+      {"trigger": "play", "action": "move", "count": 1, "side": "opponent", "zone": "battle", "destination": "mana", "card_type": "creature"},
+      {"trigger": "play", "action": "move", "count": 1, "side": "own", "zone": "deck", "destination": "mana"},
+      {"trigger": "play", "action": "move", "count": 1, "side": "own", "zone": "deck", "destination": "safeguards"}
+    ]
+  },
+  {
+    "id": 78,
+    "slug": "ether_hollow_whisper",
+    "name": "Hollow Whisper",
+    "type": "spell",
+    "element": "Ether",
+    "cost": 3,
+    "text": "**Safeguard Active.** Your opponent discards a card at random. Put the top 2 cards of your deck into your graveyard.",
+    "abilities": ["safeguard_active"],
+    "effects": [
+      {"trigger": "play", "action": "move", "count": 1, "side": "opponent", "zone": "hand", "destination": "graveyard", "at_random": true},
+      {"trigger": "play", "action": "move", "count": 2, "side": "own", "zone": "deck", "destination": "graveyard"}
+    ]
+  },
+  {
+    "id": 79,
+    "slug": "ether_blight_fang_stalker",
+    "name": "Blight-Fang Stalker",
+    "type": "creature",
+    "element": "Ether",
+    "cost": 4,
+    "power": 2500,
+    "race": "Beast",
+    "text": "**Hunter** *(This creature can attack ready enemy creatures with lower power.)* Whenever this creature wins a battle, your opponent discards a card at random.",
+    "abilities": ["hunter"],
+    "effects": [
+      {"trigger": "wins_battle", "action": "move", "count": 1, "side": "opponent", "zone": "hand", "destination": "graveyard", "at_random": true}
+    ]
+  },
+  {
+    "id": 80,
+    "slug": "ether_dread_wing_drake",
+    "name": "Dread-Wing Drake",
+    "type": "creature",
+    "element": "Ether",
+    "cost": 5,
+    "power": 4500,
+    "race": "Dragon",
+    "text": "Whenever this creature attacks, your opponent discards a card at random.",
+    "effects": [
+      {"trigger": "attack", "action": "move", "count": 1, "side": "opponent", "zone": "hand", "destination": "graveyard", "at_random": true}
+    ]
   }
 ]

@@ -93,9 +93,10 @@ class Action(StrEnum):
     PREVENT_BLOCKING = "prevent_blocking"
     ENGAGE = "engage"
     READY = "ready"
-    # finds cards in its owner's deck, may find none, reveals them, puts them into the hand and shuffles the deck
+    # takes cards from its owner's deck, who has to if it holds any, reveals them, puts them into the hand and
+    # shuffles the deck
     SEARCH = "search"
-    # the effect's owner looks at face-down safeguards and keeps knowing them
+    # shows face-down safeguards that nobody has seen to both players, who keep knowing them
     LOOK = "look"
 
 
@@ -143,6 +144,8 @@ class Effect:
     itself: bool = False
     # chosen by chance instead of by a player
     at_random: bool = False
+    # a search for a creature and a spell
+    one_of_each: bool = False
     # by how much power changes
     amount: int = 0
     condition: Condition | None = None
@@ -171,6 +174,8 @@ class Effect:
             raise ValueError(f"a {self.action} effect only applies to the battle zone")
         if self.action is Action.SEARCH and (self.side is not Side.OWN or self.zone is not Zone.DECK):
             raise ValueError("a search effect looks through its owner's deck")
+        if self.one_of_each and (self.action is not Action.SEARCH or self.card_type or self.count != len(CardType)):
+            raise ValueError("only a search takes one of each type")
         if self.action is Action.LOOK and self.zone is not Zone.SAFEGUARDS:
             raise ValueError("a look effect looks at safeguards")
         if self.zone is Zone.DECK and self.action not in (Action.MOVE, Action.SEARCH):

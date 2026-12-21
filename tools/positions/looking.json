@@ -1,0 +1,80 @@
+{
+  "description": "Sonar Seeker and Pelagic Arbiter look at safeguards of both players, Canopy Bastion adds an unseen one, and Zrul can then break what was seen",
+  "active_player": 0,
+  "turn": 6,
+  "phase": "summon",
+  "players": [
+    {
+      "hand": [
+        "Sonar Seeker",
+        "Sonar Seeker",
+        "Pelagic Arbiter",
+        "Canopy Bastion"
+      ],
+      "mana": [
+        "Zrul",
+        "Zrul",
+        "Zrul",
+        "June",
+        "June",
+        "June",
+        "Terrane",
+        "Terrane",
+        "Terrane",
+        "Ejzif",
+        "Ejzif",
+        "Ejzif",
+        "Volta",
+        "Volta",
+        "Volta",
+        "Zrul",
+        "Zrul",
+        "Zrul",
+        "June",
+        "June",
+        "June"
+      ],
+      "battle": [
+        "Zrul",
+        "Qroax"
+      ],
+      "safeguards": [
+        "Flux",
+        "Jollish",
+        "Hulor",
+        "Zrul",
+        "Qroax"
+      ]
+    },
+    {
+      "battle": [
+        "Hulor",
+        "Jollish"
+      ],
+      "mana": [
+        "Zrul",
+        "Zrul",
+        "Zrul",
+        "June",
+        "June",
+        "June",
+        "Terrane",
+        "Terrane",
+        "Terrane",
+        "Ejzif",
+        "Ejzif",
+        "Ejzif",
+        "Volta",
+        "Volta",
+        "Volta"
+      ],
+      "safeguards": [
+        "Leyline Surge",
+        "Tsunami",
+        "Rockoz",
+        "Flare Trap",
+        "June"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,72 @@
+{
+  "description": "Canopy Bastion and Tectonic Verdict put cards from the deck among the safeguards, past the fifth place",
+  "active_player": 0,
+  "turn": 6,
+  "phase": "summon",
+  "players": [
+    {
+      "hand": [
+        "Canopy Bastion",
+        "Canopy Bastion",
+        "Tectonic Verdict"
+      ],
+      "mana": [
+        "Zrul",
+        "Zrul",
+        "Zrul",
+        "June",
+        "June",
+        "June",
+        "Terrane",
+        "Terrane",
+        "Terrane",
+        "Ejzif",
+        "Ejzif",
+        "Ejzif",
+        "Volta",
+        "Volta",
+        "Volta",
+        "Zrul",
+        "Zrul",
+        "Zrul",
+        "June",
+        "June",
+        "June",
+        "Terrane",
+        "Terrane",
+        "Terrane"
+      ],
+      "deck": [
+        "Flux",
+        "Qroax",
+        "Zrul",
+        "Hulor",
+        "Jollish",
+        "June"
+      ]
+    },
+    {
+      "battle": [
+        "Rockoz",
+        "Hulor"
+      ],
+      "mana": [
+        "Zrul",
+        "Zrul",
+        "Zrul",
+        "June",
+        "June",
+        "June",
+        "Terrane",
+        "Terrane",
+        "Terrane",
+        "Ejzif",
+        "Ejzif",
+        "Ejzif",
+        "Volta",
+        "Volta",
+        "Volta"
+      ]
+    }
+  ]
+}
