@@ -362,9 +362,9 @@ uv run pytest
 ```
 The tests don't open a window, so they also run on a machine without a screen.
 
-A whole run takes about 8 minutes in one process. `tools.run_tests` runs the tests in several processes at once:
+A whole run takes about 5 minutes in one process. `tools.run_tests` runs the tests in several processes at once:
 ```
-uv run python -m tools.run_tests              all the tests in 4 processes, about 3 minutes
+uv run python -m tools.run_tests              all the tests in 4 processes, about 2 minutes
 uv run python -m tools.run_tests --shards 6   in 6 processes
 uv run python -m tools.run_tests --quick      without the tests marked slow, for the time spent working
 uv run python -m tools.run_tests --rules      the tests that need no window, under a minute

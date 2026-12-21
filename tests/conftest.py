@@ -29,6 +29,19 @@ def display():
     pygame.quit()
 
 
+@pytest.fixture(autouse=True, scope="session")
+def decoded_images(display):
+    """Every window loads the same images again, and decoding them is the largest part of making a window. What is
+    kept is bounded, and each caller gets a copy of its own."""
+    from clash.client import assets
+
+    decoded = assets.ImageCache(max_bytes=128 * 1024 * 1024)
+    load = assets.load_image
+    assets.load_image = lambda name: decoded.get(name, lambda: load(name)).copy()
+    yield
+    assets.load_image = load
+
+
 def pytest_collection_modifyitems(config, items):
     """With SHARD=i/n, only every n-th test from the i-th is run, so that n runs at once together run each test once."""
     shard = os.environ.get("SHARD")

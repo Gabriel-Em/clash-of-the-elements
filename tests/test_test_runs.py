@@ -88,3 +88,16 @@ def test_every_shard_of_the_split_is_given_to_one_process(monkeypatch):
 
     assert [shard for _, shard in commands] == ["0/3", "1/3", "2/3"]
     assert all(command[-2:] == ["-m", "not slow"] for command, _ in commands)
+
+
+def test_images_that_the_tests_load_again_are_copies_that_cannot_change_each_other():
+    from clash.client import assets
+
+    first = assets.load_image("ui/logo.png")
+    before = first.get_at((first.get_width() // 2, first.get_height() // 2))
+    first.fill((1, 2, 3, 255))
+
+    second = assets.load_image("ui/logo.png")
+
+    assert second is not first
+    assert second.get_at((first.get_width() // 2, first.get_height() // 2)) == before

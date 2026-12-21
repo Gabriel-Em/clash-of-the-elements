@@ -46,8 +46,9 @@ class MatchWindow(Window):
     def __init__(self, table, player=ME, auto_advance=False):
         super().__init__(auto_advance=auto_advance)
         self.table, self.player = table, player
-        self.connect()
-        self.receive(m.LoggedIn(PROFILE, (m.DeckInfo(1, "Deck", ANY_DECK),), None))
+        # straight into the match: logging in and the lobby have tests of their own
+        self.app.connected = True
+        self.app.profile, self.app.decks = PROFILE, (m.DeckInfo(1, "Deck", ANY_DECK),)
         # as the server does, the cards that the player owns
         deck = tuple(sorted({instance.card.id for zone in table.match.zones[player].values() for instance in zone}))
         self.receive(m.MatchState("Bobby", view_for(table.match, player), (), None, "match_arena_1", deck))
