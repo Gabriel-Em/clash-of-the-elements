@@ -334,7 +334,7 @@ class MatchMoves:
                 self._clicked(uid)
             case Dropped(card=uid, on=on) if self._block:
                 self.committed = {uid: next(f.defender_power for f in self._block.forecasts if f.creature == uid)}
-                self._refuse(None)
+                self.refuse(None)
                 self._controls.send(m.Answer((uid,), self._block.number))
             case Dropped(card=uid, on=(area,)) | Missed(card=uid, on=area) if (
                 self._reveal and uid == self._reveal.source
@@ -352,13 +352,13 @@ class MatchMoves:
     def _answer_reveal(self, uid: int, area: Hashable) -> None:
         reveal = self._reveal
         if area is Area.HAND:
-            self._refuse(None)
+            self.refuse(None)
             self._controls.send(m.Answer((), reveal.number))
         elif area is Area.BATTLE and reveal.options:
-            self._refuse(None)
+            self.refuse(None)
             self._controls.send(m.Answer((uid,), reveal.number))
         elif area is Area.BATTLE:
-            self._refuse(texts.only_to_the_hand(self._controls.revealed.name))
+            self.refuse(texts.only_to_the_hand(self._controls.revealed.name))
 
     def _clicked(self, uid: int) -> None:
         if uid in self._controls.view.actions.ready_mana and not self._block:
@@ -368,14 +368,14 @@ class MatchMoves:
                 self.selected.append(uid)
             return
         reasons = self._block.reasons if self._block else self._controls.view.actions.reasons
-        self._refuse(self._reason(uid, reasons))
+        self.refuse(self._reason(uid, reasons))
 
     def _missed_target(self, uid: int, spot: Spot) -> None:
         """A card that an arrow can't point at says why."""
         if self._block or not isinstance(spot, int):
             return
         attack = next(attack for attack in self._attacks if attack.attacker == uid)
-        self._refuse(self._reason(spot, attack.reasons))
+        self.refuse(self._reason(spot, attack.reasons))
 
     def _reason(self, uid: int, reasons: Sequence[Refusal]) -> str | None:
         reason = next((refusal.reason for refusal in reasons if refusal.uid == uid), None)
@@ -385,7 +385,7 @@ class MatchMoves:
         number = self._controls.safeguard_number(uid)
         return f"Safeguard {number}" if number else self._controls.card(uid).name
 
-    def _refuse(self, reason: str | None) -> None:
+    def refuse(self, reason: str | None) -> None:
         self.refusal, self._refusal_left = reason, REFUSAL_TIME
 
     def _attack(self, attacker: int, on: tuple[Hashable, ...]) -> None:
@@ -400,7 +400,7 @@ class MatchMoves:
             request = m.AttackCreature(attacker, on[0], advance)
         else:
             request = m.AttackSafeguards(attacker, on, advance)
-        self._refuse(None)
+        self.refuse(None)
         questions = []
         if view.phase is Phase.MANA and view.own.hand:
             questions.append(Question(Notice.ATTACK_FROM_MANA, texts.ATTACK_TITLE, texts.ATTACK_FROM_MANA, "Attack"))
@@ -411,9 +411,9 @@ class MatchMoves:
 
     def _drop(self, uid: int, area: Area) -> None:
         if problem := self.problem(uid, area):
-            self._refuse(problem)
+            self.refuse(problem)
             return
-        self._refuse(None)
+        self.refuse(None)
         if area is Area.MANA:
             self._controls.send(m.PlayMana(uid))
             return

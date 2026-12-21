@@ -143,6 +143,18 @@ def forecast(attacker: str, defender: str, attacker_destroyed: bool, defender_de
     return "Neither is destroyed"
 
 
+def has_to_attack(name: str) -> str:
+    return f"{name} has to attack first."
+
+
+def destroyed_card(name: str) -> str:
+    return f"{name} is destroyed and can't be chosen."
+
+
+def choose_in_graveyard(name: str) -> str:
+    return f"{name} is destroyed. Choose it in the graveyard."
+
+
 def cannot_play(name: str, reason: str) -> str:
     return f"{name} can't be played: {reason[:1].lower()}{reason[1:]}."
 

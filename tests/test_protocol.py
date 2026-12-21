@@ -192,7 +192,7 @@ def test_version_changes_with_the_messages_and_the_cards():
     current = PROTOCOL_VERSION, hashlib.sha256(described.encode()).hexdigest()[:16]
 
     # if this fails, increase PROTOCOL_VERSION, then put both values here
-    assert current == (10, "43cbcaee84281f05")
+    assert current == (11, "c62a0dcfe263753b")
 
 
 def test_no_message_can_ask_for_a_position():

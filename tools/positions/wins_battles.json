@@ -1,0 +1,72 @@
+{
+  "description": "Pyre-Blade Duelist, Runestone Ram and Diving-Bell Ray against engaged creatures, and the defender's Abyssal Sentinel and Diving-Bell Ray as blockers",
+  "active_player": 0,
+  "turn": 6,
+  "phase": "attack",
+  "players": [
+    {
+      "battle": [
+        "Pyre-Blade Duelist",
+        "Runestone Ram",
+        "Diving-Bell Ray",
+        "Zrul"
+      ],
+      "mana": [
+        "Zrul",
+        "Zrul",
+        "Zrul",
+        "June",
+        "June",
+        "June",
+        "Terrane",
+        "Terrane",
+        "Terrane",
+        "Ejzif",
+        "Ejzif",
+        "Ejzif",
+        "Volta",
+        "Volta",
+        "Volta"
+      ]
+    },
+    {
+      "battle": [
+        {
+          "card": "Qroax",
+          "engaged": true
+        },
+        {
+          "card": "Jollish",
+          "engaged": true
+        },
+        {
+          "card": "Flux",
+          "engaged": true
+        },
+        {
+          "card": "Clothesline Phantom",
+          "engaged": true
+        },
+        "Abyssal Sentinel",
+        "Diving-Bell Ray"
+      ],
+      "mana": [
+        "Zrul",
+        "Zrul",
+        "Zrul",
+        "June",
+        "June",
+        "June",
+        "Terrane",
+        "Terrane",
+        "Terrane",
+        "Ejzif",
+        "Ejzif",
+        "Ejzif",
+        "Volta",
+        "Volta",
+        "Volta"
+      ]
+    }
+  ]
+}

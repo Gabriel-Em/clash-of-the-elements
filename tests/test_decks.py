@@ -37,7 +37,7 @@ def test_deck_within_the_limits_is_valid(deck):
         {1: True},
         {1: "2"},
         {0: 1},
-        {56: 1},
+        {71: 1},
         {"1": 1},
         {True: 1},
         FULL_DECK | {11: 1},
@@ -105,6 +105,7 @@ def test_testing_decks_are_complete_and_together_hold_every_card():
     assert set(decks) == {
         "Deaths", "Graveyard", "Safeguards", "Blocking", "Mana",
         "Combat", "Removal", "Tempo", "Engage", "Turn power",
+        "Reckless", "Victors", "Harvest",
     }
     for deck in decks.values():
         validate_deck(deck, CARDS)
@@ -133,6 +134,7 @@ def test_a_match_deals_as_many_safeguards_as_in_order_fills():
 
 TESTING_DECKS = [
     "Deaths", "Graveyard", "Safeguards", "Blocking", "Mana", "Combat", "Removal", "Tempo", "Engage", "Turn power",
+    "Reckless", "Victors", "Harvest",
 ]
 
 

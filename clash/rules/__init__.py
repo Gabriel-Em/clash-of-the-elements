@@ -6,6 +6,7 @@ from clash.rules.events import (
     BattleFought,
     Blocked,
     BlockingPrevented,
+    CardDeparted,
     CardMoved,
     CardsEngaged,
     CardsReadied,
@@ -31,10 +32,21 @@ from clash.rules.events import (
     TurnStarted,
 )
 from clash.rules.match import Actions, Attack, CardInstance, IllegalMove, Match, Payment, Refusal
-from clash.rules.view import Bonus, CardState, CardView, MatchView, SideView, view_for
+from clash.rules.view import (
+    Bonus,
+    CardState,
+    CardView,
+    FallenView,
+    MatchView,
+    SideView,
+    battle_row,
+    view_for,
+)
 
 __all__ = [
     "Bonus",
+    "FallenView",
+    "battle_row",
     "CardState",
     "Refusal",
     "BlockingPrevented",
@@ -53,6 +65,7 @@ __all__ = [
     "AttackTarget",
     "BattleFought",
     "Blocked",
+    "CardDeparted",
     "CardInstance",
     "CardMoved",
     "CardView",

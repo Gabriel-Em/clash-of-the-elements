@@ -23,7 +23,7 @@ def names(**filters):
 
 
 def test_no_filter_shows_every_card():
-    assert len(names()) == 55
+    assert len(names()) == 70
 
 
 def test_filter_by_type_and_element():
@@ -31,12 +31,13 @@ def test_filter_by_type_and_element():
         "Cataclysm", "Decadence of Life", "Black Plague", "Elemental Burn", "Tsunami",
         "Flare Trap", "Meltdown Barrage", "Breach Ignition", "Deep Scan", "Spiral Surge",
         "Updraft Snatch", "Trade-Wind Toll", "Grave Snare", "Soul Reclamation",
-        "Overdrive Pulse", "Cryo-Veil", "Crosswind Snare", "Belfry Squall",
+        "Overdrive Pulse", "Cryo-Veil", "Crosswind Snare", "Belfry Squall", "Leyline Surge", "Terra Reclamation",
+        "Grave Dredge",
     ]
     air = [
         "Baraq", "Cataclysm", "Cyclonius", "Flux", "Volta", "Galewing Drake", "Updraft Snatch", "Trade-Wind Toll",
         "Thistledown Swarm", "Crosswind Snare", "Belfry Squall", "Spindle-Wind Duelist", "Twin-Gale Binder",
-        "Iron-Vane Weathercock",
+        "Iron-Vane Weathercock", "Clothesline Phantom", "Diving-Bell Ray",
     ]
     assert names(element=Element.AIR) == air
     air_spells = ["Cataclysm", "Updraft Snatch", "Trade-Wind Toll", "Crosswind Snare", "Belfry Squall"]
@@ -44,7 +45,7 @@ def test_filter_by_type_and_element():
 
 
 def test_filter_by_cost():
-    cheapest = ["Jollish", "Spark Skitterer", "Bastion Cub", "Thistledown Swarm"]
+    cheapest = ["Jollish", "Spark Skitterer", "Bastion Cub", "Thistledown Swarm", "Crypt Gnat"]
     assert names(cost=1) == cheapest
     assert names(cost=1, cost_comparison="<=") == cheapest
     dearest = ["Baraq", "Siorvys, Forest Aegis", "Rockoz", "Eliondrox", "Leviathan Nexus"]
@@ -55,9 +56,9 @@ def test_filter_by_cost():
 
 def test_filter_by_power_hides_spells():
     assert names(power=500) == ["Ejzif"]
-    assert names(power=1000, power_comparison="<=") == ["Volta", "Araneidae", "Ejzif", "Jollish"]
+    assert names(power=1000, power_comparison="<=") == ["Volta", "Araneidae", "Ejzif", "Jollish", "Crypt Gnat"]
     assert names(power=7000, power_comparison=">=") == ["Jugguro, The Protector", "Eliondrox"]
-    assert len(names(power=500, power_comparison=">=")) == 37
+    assert len(names(power=500, power_comparison=">=")) == 49
 
 
 # lists
@@ -366,44 +367,46 @@ def test_deleted_deck_can_not_be_edited_any_more(window):
 
 
 def test_pages(window):
-    assert window.shows("Page 1 of 4")
+    assert window.shows("Page 1 of 5")
     assert list(window.app.screen.card_rects()) == list(range(1, 16))
     window.click("Next")
     assert list(window.app.screen.card_rects()) == list(range(16, 31))
     window.click("Next")
     assert list(window.app.screen.card_rects()) == list(range(31, 46))
     window.click("Next")
-    assert list(window.app.screen.card_rects()) == list(range(46, 56))
+    assert list(window.app.screen.card_rects()) == list(range(46, 61))
     window.click("Next")
-    assert window.shows("Page 4 of 4")
+    assert list(window.app.screen.card_rects()) == list(range(61, 71))
+    window.click("Next")
+    assert window.shows("Page 5 of 5")
     window.click("Previous")
-    assert window.shows("Page 3 of 4")
+    assert window.shows("Page 4 of 5")
 
 
 def test_mouse_wheel_turns_pages_only_over_the_cards(window):
     window.scroll(window.app.screen.card_rects()[8].center, -1)
-    assert window.shows("Page 2 of 4")
+    assert window.shows("Page 2 of 5")
     window.scroll(window.app.screen.contents.rect.center, 1)
-    assert window.shows("Page 2 of 4")
+    assert window.shows("Page 2 of 5")
     window.scroll(window.app.screen.card_rects()[20].center, 1)
-    assert window.shows("Page 1 of 4")
+    assert window.shows("Page 1 of 5")
 
 
 def test_filters_work_together_and_go_back_to_the_first_page(window):
     screen = window.app.screen
     window.click("Next")
     window.choose(screen.type_menu, "Creature")
-    assert window.shows("Page 1 of 3")
+    assert window.shows("Page 1 of 4")
     window.choose(screen.element_menu, "Fire")
-    assert list(screen.card_rects()) == [17, 18, 19, 20, 21, 27, 31, 32]
+    assert list(screen.card_rects()) == [17, 18, 19, 20, 21, 27, 31, 32, 56, 57, 58]
     assert window.shows("Page 1 of 1")
     window.choose(screen.cost_menu, "2")
-    assert list(screen.card_rects()) == [19, 20]
+    assert list(screen.card_rects()) == [19, 20, 56]
     window.choose(screen.cost_comparison_menu, ">=")
-    assert list(screen.card_rects()) == [17, 18, 19, 20, 21, 31, 32]
+    assert list(screen.card_rects()) == [17, 18, 19, 20, 21, 31, 32, 56, 57, 58]
     window.choose(screen.power_comparison_menu, "<=")
     window.choose(screen.power_menu, "3000")
-    assert list(screen.card_rects()) == [19, 20, 21]
+    assert list(screen.card_rects()) == [19, 20, 21, 56]
     window.choose(screen.cost_menu, "9")
     assert list(screen.card_rects()) == []
     window.click_at((700, 400))
@@ -420,7 +423,7 @@ def test_clicking_an_open_menu_does_not_add_the_card_behind_it(window):
 
     window.click_at(water.rect.center)
 
-    assert list(screen.card_rects()) == [22, 23, 24, 25, 26, 33, 34, 35, 36, 47, 48]
+    assert list(screen.card_rects()) == [22, 23, 24, 25, 26, 33, 34, 35, 36, 47, 48, 59]
     assert save(window) is None
 
 
@@ -467,7 +470,7 @@ def test_showing_only_the_cards_in_the_deck(window):
     window.choose(screen.type_menu, "Spell")
     assert list(screen.card_rects()) == [CATACLYSM, 6]
     window.choose(screen.deck_menu, "Any")
-    # the first page of 15 of the 18 spells
+    # the first page of 15 of the 21 spells
     assert list(screen.card_rects()) == [2, 6, 12, 16, 26, 28, 29, 30, 34, 35, 41, 42, 44, 45, 46]
 
 
@@ -475,7 +478,7 @@ def test_showing_only_the_cards_that_are_not_in_the_deck(window):
     screen = window.app.screen
     window.choose(screen.deck_menu, "Not in the deck")
     assert list(screen.card_rects())[:3] == [2, 4, 5]
-    assert len(screen._shown_cards) == 53
+    assert len(screen._shown_cards) == 68
 
     add(window, CATACLYSM)
     assert list(screen.card_rects())[:3] == [4, 5, 6]
@@ -490,7 +493,7 @@ def test_page_stays_the_same_while_the_deck_filter_follows_the_deck(window):
 
     add(window, 20)
 
-    assert window.shows("Page 2 of 4")
+    assert window.shows("Page 2 of 5")
 
 
 def test_undoing_updates_the_deck_filter(window):

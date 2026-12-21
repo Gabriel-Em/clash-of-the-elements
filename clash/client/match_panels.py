@@ -120,7 +120,8 @@ class Plate:
         color = style.GOLD if acts else style.TEXT
         painter.text(nickname, name_at, style.HEADING, color, Typeface.DISPLAY, max_width=self.rect.width - 140)
 
-        values = side.hand_count, len(side.mana), len(side.graveyard), side.deck_count
+        # a destroyed card counts once it is seen to have left the battle zone
+        values = side.hand_count, len(side.mana), len(layout.pile_of(side)), side.deck_count
         for (icon, _), area, value in zip(COUNTERS, self.counters, values):
             picture = pygame.Rect(area.left, area.centery - 9, 18, 18)
             painter.image(f"icons/{icon}.png", picture, color=style.SOFT_TEXT)

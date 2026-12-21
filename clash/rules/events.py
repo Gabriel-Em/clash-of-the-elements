@@ -157,6 +157,12 @@ class CardMoved(Event):
     safeguard_number: int | None = None
     # a safeguard that goes to the graveyard because the creature that broke it has Crush
     crushed: bool = False
+    # for a destroyed card that is still seen in the battle zone until CardDeparted, the power that it is seen with
+    fallen_power: int | None = None
+
+    @property
+    def lingers(self) -> bool:
+        return self.fallen_power is not None
 
     def seen_by(self, player: int) -> Self:
         zones = {self.source, self.destination}
@@ -167,6 +173,14 @@ class CardMoved(Event):
             new_uid=self.new_uid if can_follow(self.destination, self.owner, player) else None,
             card=self.card if sees_card else None,
         )
+
+
+@dataclass(frozen=True)
+class CardDeparted(Event):
+    """A destroyed card that stayed in the battle zone is now seen where it went."""
+
+    uid: int
+    owner: int
 
 
 @dataclass(frozen=True)

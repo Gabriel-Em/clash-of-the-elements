@@ -1,6 +1,6 @@
 """The complete state of a match as one player may see it, used to show the board and to rejoin a match."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from clash.cards import Ability, Zone
 from clash.rules.events import PUBLIC_ZONES, Decision, Phase, Result
@@ -46,6 +46,17 @@ class CardState:
 
 
 @dataclass(frozen=True)
+class FallenView:
+    """A destroyed card that is still to be seen in the battle zone. It is also in the zone that it went to."""
+
+    uid: int
+    # its place in the row of the battle zone, the other such cards included
+    index: int
+    engaged: bool
+    power: int
+
+
+@dataclass(frozen=True)
 class SideView:
     deck_count: int
     hand_count: int
@@ -55,6 +66,19 @@ class SideView:
     battle: tuple[CardView, ...]
     safeguards: tuple[CardView, ...]
     graveyard: tuple[CardView, ...]
+    # from left to right
+    fallen: tuple[FallenView, ...] = ()
+
+
+def battle_row(side: SideView) -> list[CardView]:
+    """The cards that are seen in the battle zone, from left to right."""
+    row = list(side.battle)
+    if side.fallen:
+        gone = {card.uid: card for card in (*side.graveyard, *side.mana)}
+        for fallen in side.fallen:
+            card = replace(gone[fallen.uid], engaged=fallen.engaged, mana_on_destroy=False)
+            row.insert(fallen.index, card)
+    return row
 
 
 @dataclass(frozen=True)
@@ -127,6 +151,10 @@ def _side(match: Match, owner: int, viewer: int) -> SideView:
         battle=show(Zone.BATTLE),
         safeguards=show(Zone.SAFEGUARDS),
         graveyard=show(Zone.GRAVEYARD),
+        fallen=tuple(
+            FallenView(fallen.instance.uid, fallen.index, fallen.engaged, fallen.power)
+            for fallen in match.fallen(owner)
+        ),
     )
 
 

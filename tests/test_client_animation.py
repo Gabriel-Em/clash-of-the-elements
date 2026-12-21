@@ -5,7 +5,7 @@ from typing import get_args
 
 import pygame
 import pytest
-from table import ANY_DECK, BY_NAME, CARDS, ME, OPPONENT, PLENTY_OF_MANA, Table, engaged
+from table import ANY_DECK, BY_NAME, CARDS, ME, OPPONENT, PLENTY_OF_MANA, Table, card, engaged
 from test_client_match import MatchWindow, ribbon_texts
 from test_random_matches import play_random_match
 from window import NoScreen
@@ -26,6 +26,7 @@ from clash.client.animation import (
     steps_for,
 )
 from clash.client.board import Board, InPlace
+from clash.client.cursors import Cursor
 from clash.client.layout import OPPONENT_ZONES, OWN_ZONES
 from clash.client.match_controls import MatchControls
 from clash.client.match_events import apply_event, describe_event
@@ -955,12 +956,13 @@ def event_samples(table):
         rule_events.ManaOnDestroyGranted((zrul,)),
         rule_events.DecisionNeeded(decision),
         rule_events.GameOver(rule_events.Result(ME, EndReason.ATTACK)),
+        rule_events.CardDeparted(table.mine("Qroax", "graveyard"), ME),
     )
     return {type(sample): sample for sample in samples}
 
 
 def sample_table():
-    return Table(Phase.ATTACK, {"battle": ["Zrul"], "hand": ["Flux"]}, {"battle": ["Volta"]})
+    return Table(Phase.ATTACK, {"battle": ["Zrul"], "hand": ["Flux"], "graveyard": ["Qroax"]}, {"battle": ["Volta"]})
 
 
 def handle(event, table):
@@ -1304,3 +1306,278 @@ def test_panel_shows_the_number_that_the_card_shows_while_the_arrow_is_over_a_ta
     assert panel_now(window, shown) == ("Qroax", 3000)
     window.hover((700, 560))
     assert panel_now(window, shown) == ("Qroax", 2000)
+
+
+@pytest.mark.parametrize("destination", ["mana", "graveyard"])
+@pytest.mark.parametrize("viewer", [ME, OPPONENT])
+def test_cards_taken_from_the_top_of_a_deck_fly_from_it_with_no_arrow(viewer, destination):
+    effect = {"trigger": "play", "action": "move", "count": 2, "side": "own", "zone": "deck"}
+    effect["destination"] = destination
+    miner = card("Miner", effects=[effect])
+    table = Table(mine={"hand": [miner]})
+    before = view_for(table.match, viewer)
+
+    events = table.play("Miner")
+    steps = steps_for(before, seen(events, viewer), CARDS | {miner.id: miner})
+
+    assert not [step for step in steps if isinstance(step, Arrow)]
+    after = view_for(table.match, viewer)
+    side = steps[-1].after.own if viewer == ME else steps[-1].after.opponent
+    assert side == (after.own if viewer == ME else after.opponent)
+
+
+# destroyed cards that stay in their places until what they do about it is done
+
+
+def gargoyle_dies(viewer):
+    """My Reliquary Gargoyle, between two creatures, attacks Jugguro and dies, and then chooses."""
+    table = Table(
+        Phase.ATTACK,
+        {"battle": ["Zrul", "Reliquary Gargoyle", "Flux"]},
+        {"battle": [engaged("Jugguro, The Protector"), "Qroax"]},
+    )
+    window = AnimatedWindow(table, viewer)
+    gargoyle = table.mine("Reliquary Gargoyle")
+    window.wait(10)
+    places = {placed.view.uid: placed.rect.center for placed in window.screen.board.cards}
+    window.happens(table.attack_creature("Reliquary Gargoyle", "Jugguro, The Protector"))
+    window.wait(10)
+    assert table.names(ME, "graveyard") == ["Reliquary Gargoyle"]
+    return table, window, gargoyle, places
+
+
+def placed_cards(window, uid):
+    return [placed for placed in window.screen.board.cards if placed.view.uid == uid]
+
+
+@pytest.mark.parametrize("viewer", [ME, OPPONENT])
+def test_destroyed_card_stays_where_it_was_until_it_has_chosen(viewer):
+    table, window, gargoyle, places = gargoyle_dies(viewer)
+
+    [placed] = placed_cards(window, gargoyle)
+    assert (placed.zone, placed.rect.center) == (Zone.BATTLE, places[gargoyle])
+    assert window.stage.view == replace(
+        view_for(table.match, viewer), actions=window.stage.view.actions, states=window.stage.view.states
+    )
+
+    window.happens(table.choose(table.theirs("Qroax")))
+    window.wait(10)
+
+    [placed] = placed_cards(window, gargoyle)
+    assert placed.zone is Zone.GRAVEYARD
+
+
+def test_board_of_a_rejoined_match_shows_the_destroyed_card_in_its_place():
+    table, window, gargoyle, places = gargoyle_dies(ME)
+
+    rejoined = AnimatedWindow(table, ME)
+
+    [placed] = placed_cards(rejoined, gargoyle)
+    assert (placed.zone, placed.rect.center) == (Zone.BATTLE, places[gargoyle])
+
+
+def test_arrow_of_the_choice_and_of_what_it_hits_start_at_the_destroyed_card(monkeypatch):
+    table, window, gargoyle, places = gargoyle_dies(ME)
+    qroax = table.theirs("Qroax")
+    window.hover((700, 300))
+    assert (places[gargoyle], (700, 300)) in arrows_of_the_next_frame(window, monkeypatch)
+
+    window.happens(table.choose(qroax))
+
+    assert isinstance(window.stage.current, Arrow)
+    assert (places[gargoyle], places[qroax]) in arrows_of_the_next_frame(window, monkeypatch)
+
+
+def test_destroyed_card_flies_from_its_place_to_the_graveyard_after_its_effect_has_acted():
+    table, window, gargoyle, places = gargoyle_dies(ME)
+
+    steps = steps_for(window.stage.view, seen(table.choose(table.theirs("Qroax")), ME), CARDS)
+
+    arrow, *_, departure = [step for step in steps if step.duration]
+    assert isinstance(arrow, Arrow)
+    departure.start(Board(steps[-2].after), Board(departure.after))
+    [(start, end)] = departure._travels
+    pile = next(placed for placed in Board(departure.after).cards if placed.view.uid == gargoyle)
+    assert tuple(start.center) == places[gargoyle]
+    assert tuple(end.center) == pile.rect.center
+
+
+def test_destroyed_card_in_its_place_is_chosen_from_the_graveyard_and_not_from_the_board():
+    # destroyed together: Rockoz may revive Clothesline Phantom, which still lies beside it, waiting for its own turn
+    table = Table(Phase.ATTACK, {"battle": ["Rockoz", "Clothesline Phantom"], "graveyard": ["Jollish"]})
+    window = AnimatedWindow(table, ME)
+    window.wait(10)
+    rockoz, phantom = table.mine("Rockoz"), table.mine("Clothesline Phantom")
+    place = center_of(window, phantom)
+    table.match._destroy(list(table.match.zones[ME][Zone.BATTLE]))
+
+    window.happens(table.match._run(table.match._resolve_pending()))
+    window.wait(10)
+
+    pile = [placed.view.uid for placed in window.screen.board.cards if placed.zone is Zone.GRAVEYARD]
+    # neither counts in the pile while it is still in its place
+    assert pile == [table.mine("Jollish", "graveyard")]
+    assert {rockoz, phantom} <= {placed.view.uid for placed in window.screen.board.cards if placed.zone is Zone.BATTLE}
+    assert phantom in window.screen.controls.clickable
+    window.click_at(window.screen._close_button.rect.center)
+    window.hover(place)
+    assert window.screen.cursor() is Cursor.FORBIDDEN
+    window.click_at(place)
+    assert not window.screen.controls.selected
+    assert window.screen.prompt == "Clothesline Phantom is destroyed. Choose it in the graveyard."
+
+
+# cards from the top of a deck that both players get to see
+
+
+def drawn_while_it_plays(window, monkeypatch, seconds=4.0):
+    """For each frame, the face-up cards that are drawn and where."""
+    frames = []
+    original = Painter.card
+
+    def record(painter, card, face, center, size, *arguments, **options):
+        if card is not None:
+            frames[-1].append((card.name, pygame.Vector2(center), size))
+        return original(painter, card, face, center, size, *arguments, **options)
+
+    monkeypatch.setattr(Painter, "card", record)
+    for _ in range(round(seconds / 0.02)):
+        frames.append([])
+        window.wait(0.02)
+    monkeypatch.undo()
+    return frames
+
+
+def in_the_middle(frame, names):
+    """Where the named cards are, of those that are shown large in the middle of the board."""
+    return {
+        name: center
+        for name, center, size in frame
+        if name in names and abs(center.y - layout.RIBBON.centery) < 20 and size[0] >= layout.HAND_WIDTH
+    }
+
+
+@pytest.mark.parametrize("viewer", [ME, OPPONENT])
+@pytest.mark.parametrize(
+    ("name", "top", "zone"),
+    [("Grave Hound", ["Zrul", "Flux"], Zone.GRAVEYARD), ("Runestone Conduit", ["Flux"], Zone.MANA)],
+)
+def test_cards_from_the_top_of_a_deck_are_shown_together_in_the_middle_on_the_way(monkeypatch, viewer, name, top, zone):
+    table = Table(mine={"hand": [name], "deck": [*top, "Hulor"]})
+    window = AnimatedWindow(table, viewer)
+    window.wait(10)
+
+    window.happens(table.play(name))
+    frames = drawn_while_it_plays(window, monkeypatch)
+
+    shown = [places for frame in frames if (places := in_the_middle(frame, top)) and len(places) == len(top)]
+    # long enough to be read
+    assert len(shown) * 0.02 >= 0.8
+    # the top card of the deck at the left
+    assert sorted(top, key=lambda card: shown[len(shown) // 2][card].x) == top
+    side = window.stage.view.own if viewer == ME else window.stage.view.opponent
+    assert [card.card for card in getattr(side, zone)][-len(top) :] == [BY_NAME[card].id for card in top]
+    assert not window.stage.is_busy
+
+
+def test_drawn_card_goes_to_the_hand_without_being_shown_in_the_middle(monkeypatch):
+    table = Table(mine={"hand": ["Jollish"], "deck": ["Flux", "Hulor"]})
+    window = AnimatedWindow(table, ME)
+    window.wait(10)
+
+    window.happens(table.play("Jollish"))
+    frames = drawn_while_it_plays(window, monkeypatch)
+
+    assert not [frame for frame in frames if in_the_middle(frame, ["Flux"])]
+
+
+# the mark of a destroyed card, and why it can't be chosen
+
+SKULL = "icons/icon_discard.png"
+
+
+def skulls(window, monkeypatch):
+    """Where skulls are drawn in the battle zones on the next frame."""
+    drawn = []
+    original = Painter.image
+
+    def record(painter, path, rect, *arguments, **options):
+        battle = (OWN_ZONES[Zone.BATTLE], OPPONENT_ZONES[Zone.BATTLE])
+        if path == SKULL and any(zone.collidepoint(pygame.Rect(rect).center) for zone in battle):
+            drawn.append(pygame.Rect(rect).center)
+        return original(painter, path, rect, *arguments, **options)
+
+    monkeypatch.setattr(Painter, "image", record)
+    window.app.draw()
+    monkeypatch.undo()
+    return drawn
+
+
+def gargoyles_die(viewer=ME):
+    """Both Gargoyles die in one battle, and mine chooses first."""
+    table = Table(
+        Phase.ATTACK,
+        {"battle": ["Zrul", "Reliquary Gargoyle"]},
+        {"battle": [engaged("Reliquary Gargoyle"), "Qroax"]},
+    )
+    window = AnimatedWindow(table, viewer)
+    window.wait(10)
+    window.happens(table.attack_creature("Reliquary Gargoyle", "Reliquary Gargoyle"))
+    window.wait(10)
+    return table, window, table.mine("Reliquary Gargoyle", "graveyard"), table.theirs("Reliquary Gargoyle", "graveyard")
+
+
+@pytest.mark.parametrize("viewer", [ME, OPPONENT])
+def test_destroyed_cards_that_wait_carry_a_skull_and_others_do_not(monkeypatch, viewer):
+    table, window, mine, theirs = gargoyles_die(viewer)
+
+    assert sorted(skulls(window, monkeypatch)) == sorted([center_of(window, mine), center_of(window, theirs)])
+
+
+def test_destroyed_card_keeps_its_skull_while_the_row_closes_up(monkeypatch):
+    table, window, mine, theirs = gargoyles_die()
+
+    # theirs waits on while the creature beside it leaves and mine flies off
+    window.happens(table.choose(table.theirs("Qroax")))
+
+    for _ in range(100):
+        window.wait(0.05)
+        if not window.stage.is_busy:
+            break
+        assert skulls(window, monkeypatch)
+
+
+def test_trying_to_choose_a_destroyed_card_says_why_it_can_not_be():
+    table, window, mine, theirs = gargoyles_die()
+
+    window.click_card(theirs)
+
+    assert not window.sent
+    assert window.screen.prompt == "Reliquary Gargoyle is destroyed and can't be chosen."
+
+
+def test_letting_the_arrow_go_on_a_destroyed_card_says_why_it_can_not_be():
+    table, window, mine, theirs = gargoyles_die()
+
+    window.drag(center_of(window, mine), center_of(window, theirs))
+
+    assert not window.sent
+    assert window.screen.prompt == "Reliquary Gargoyle is destroyed and can't be chosen."
+
+
+def test_clicking_the_card_that_is_choosing_says_nothing_about_it():
+    table, window, mine, theirs = gargoyles_die()
+    asked = window.screen.prompt
+
+    window.click_card(mine)
+
+    assert window.screen.prompt == asked
+
+
+def test_the_mouse_over_a_face_down_card_during_a_choice_is_taken_in_stride():
+    table, window, mine, theirs = gargoyles_die()
+    [safeguard] = table.safeguards(1)
+
+    window.hover(center_of(window, safeguard))
+
+    assert window.screen.cursor() is Cursor.FORBIDDEN

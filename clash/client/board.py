@@ -22,6 +22,8 @@ DIMMED = "#56606e"
 # icons of keywords on a card in the battle zone
 MARK_SIDE = 30
 MOST_MARKS = 3
+# of the card's width, the mark of a destroyed card
+SKULL_WIDTH = 0.46
 
 
 @functools.cache
@@ -141,8 +143,8 @@ class Board:
             painter, [placed for placed in shown if placed not in rising], controls, hovered, in_place, hand_drop
         )
         for side, zones in ((self.view.opponent, OPPONENT_ZONES), (self.view.own, OWN_ZONES)):
-            if side.graveyard:
-                _draw_count(painter, zones[Zone.GRAVEYARD], len(side.graveyard), shade)
+            if pile := layout.pile_of(side):
+                _draw_count(painter, zones[Zone.GRAVEYARD], len(pile), shade)
         draw_cards(painter, rising, controls, hovered)
         if in_place.over_cards:
             in_place.over_cards()
@@ -322,8 +324,13 @@ def _draw_card(
     power: int | None = None,
 ) -> None:
     is_raised = hovered and placed.zone is Zone.HAND
+    if placed.fallen_power is not None and controls.choice:
+        # it is dead: only the card that asks stands out
+        highlight = ATTACKER if placed.view.uid == controls.choice.source else None
     if is_raised:
         placed = layout.raised(placed)
+    if placed.view.uid in controls.must_attack:
+        placed = replace(placed, rect=placed.rect.move(controls.shake, 0))
     card, center, size = placed.view, placed.rect.center, placed.size
 
     if highlight:
@@ -336,13 +343,14 @@ def _draw_card(
     elif hovered:
         painter.halo(center, size, style.TEXT, 10, placed.angle, 0.4)
 
-    color = DIMMED if not is_raised and dims(controls, card.uid, highlight) else "white"
+    dimmed = dims(controls, card.uid, highlight) or (placed.fallen_power is not None and focused(controls))
+    color = DIMMED if not is_raised and dimmed and not highlight else "white"
     is_revealed = controls.revealed_card is not None and card.uid == controls.choice.source
     shown = controls.revealed_card if is_revealed else card.card
     if shown is not None:
         printed = collection()[shown]
         state = controls.state(card.uid) if placed.zone is Zone.BATTLE else None
-        shown_power = power or (state and state.power)
+        shown_power = power or (state and state.power) or placed.fallen_power
         painter.card(printed, placed.face, center, size, placed.angle, color=color, power=shown_power)
         if placed.zone is Zone.BATTLE:
             _draw_marks(painter, placed, printed, color, state)
@@ -351,6 +359,8 @@ def _draw_card(
     else:
         painter.card(None, placed.face, center, size, placed.angle, color=color)
 
+    if placed.fallen_power is not None:
+        draw_skull(painter, center, size)
     if card.safeguard_number:
         # the number in the middle is covered where safeguards overlap, or turned face up
         if is_revealed or placed.crowded:
@@ -360,6 +370,14 @@ def _draw_card(
             _draw_badge(painter, badge, str(card.safeguard_number), style.CYAN, 28, color)
     if controls.choice and controls.choice.ordered and card.uid in controls.selected:
         _draw_badge(painter, center, str(controls.selected.index(card.uid) + 1), style.GOLD, 58)
+
+
+def draw_skull(painter: Painter, center: tuple[float, float], size: tuple[float, float]) -> None:
+    """Marks a destroyed card that is still seen in the battle zone."""
+    mark = pygame.Rect(0, 0, round(size[0] * SKULL_WIDTH), round(size[0] * SKULL_WIDTH))
+    mark.center = round(center[0]), round(center[1])
+    painter.image("ui/icon_button.png", mark)
+    painter.image("icons/icon_discard.png", mark.inflate(-mark.width // 3, -mark.height // 3))
 
 
 def dims(controls: MatchControls, uid: int, highlight: Highlight | None) -> bool:

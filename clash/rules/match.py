@@ -23,6 +23,7 @@ from clash.rules.events import (
     AttackTarget,
     BattleFought,
     Blocked,
+    CardDeparted,
     CardMoved,
     CardsEngaged,
     CardsReadied,
@@ -117,6 +118,8 @@ class Actions:
     end_turn: bool = False
     # cards in hand that can't be played, while summoning isn't over, and creatures that can't attack
     reasons: tuple[Refusal, ...] = ()
+    # reckless creatures that can attack, which keep the turn from ending
+    must_attack: tuple[int, ...] = ()
     # playable cards of which everything that they do when played would find nothing
     without_targets: tuple[int, ...] = ()
     # what later phases would allow, for a move that advances to them: cards to play after the mana phase, and attacks
@@ -125,6 +128,19 @@ class Actions:
     next_attacks: tuple[Attack, ...] = ()
     # for each card that can be played now or after the mana phase, mana that keeps the rest of the hand playable
     payments: tuple[Payment, ...] = ()
+
+
+@dataclass(frozen=True)
+class Fallen:
+    """A destroyed card that stays where it was until what it does about that is done. By the rules it is already in its
+    new zone; only the players still see it in the battle zone."""
+
+    instance: CardInstance
+    # its place in the row of the battle zone, the other such cards included
+    index: int
+    # as it was when it was destroyed
+    engaged: bool
+    power: int
 
 
 @dataclass(frozen=True)
@@ -171,6 +187,10 @@ class Match:
         self._attacker: CardInstance | None = None
         self._blocker: CardInstance | None = None
         self._pending: list[_Pending] = []
+        # by player
+        self._fallen: tuple[list[Fallen], ...] = tuple([] for _ in decks)
+        # the destroyed card whose last effect is resolving
+        self._departing: _Pending | None = None
         # who played a spell this turn
         self._spells_played: set[int] = set()
         # by player, the uids of the face-down safeguards that they have looked at
@@ -247,7 +267,8 @@ class Match:
         attacks = tuple(attack for attack in map(self._possible_attack, zones[Zone.BATTLE]) if attack)
         idle = self._idle(player)
         if self.phase is Phase.ATTACK:
-            return Actions(attacks=attacks, end_turn=not self._reckless_attackers(player), reasons=idle)
+            reckless = uids_of(self._reckless_attackers(player))
+            return Actions(attacks=attacks, end_turn=not reckless, must_attack=reckless, reasons=idle)
 
         mana = self._ready_mana(player)
         playable, unplayable = self._playable(player, mana)
@@ -523,6 +544,9 @@ class Match:
         self.decision = None
         self._attacker = self._blocker = None
         self._pending = []
+        for fallen in self._fallen:
+            fallen.clear()
+        self._departing = None
         self._finish(1 - player, EndReason.SURRENDER)
         return self._complete()
 
@@ -614,6 +638,44 @@ class Match:
         battle = self.zones[source.owner][Zone.BATTLE]
         return any(other is not source and Ability.CIRCUIT in other.card.abilities for other in battle)
 
+    def fallen(self, player: int) -> tuple[Fallen, ...]:
+        """The player's destroyed cards that are still to be seen in the battle zone, from left to right."""
+        return tuple(self._fallen[player])
+
+    def _row(self, player: int) -> list[CardInstance]:
+        """The cards that are seen in the battle zone, from left to right."""
+        row = list(self.zones[player][Zone.BATTLE])
+        for fallen in self._fallen[player]:
+            row.insert(fallen.index, fallen.instance)
+        return row
+
+    def _leave_row(self, instance: CardInstance) -> None:
+        """Those to the right of it close up, the destroyed ones among them too."""
+        row = self._row(instance.owner)
+        row.remove(instance)
+        self._fallen[instance.owner][:] = [
+            replace(fallen, index=row.index(fallen.instance))
+            for fallen in self._fallen[instance.owner]
+            if fallen.instance is not instance
+        ]
+
+    def _is_fallen(self, instance: CardInstance) -> bool:
+        return any(fallen.instance is instance for fallen in self._fallen[instance.owner])
+
+    def _depart(self) -> None:
+        """The destroyed card whose effect is done is seen where it went, unless it has moved on since. It arrives there
+        only now, on top of what went there while it was waited for."""
+        pending, self._departing = self._departing, None
+        if pending is None or not self._is_fallen(pending.source):
+            return
+        # destroyed again since, it waits for what that causes
+        if pending.source.object_number == pending.object_number + 1:
+            self._leave_row(pending.source)
+            cards = self.zones[pending.source.owner][pending.source.zone]
+            cards.remove(pending.source)
+            cards.append(pending.source)
+            self._events.append(CardDeparted(pending.source.uid, pending.source.owner))
+
     def _find(self, player: int, zone: Zone, uid: int) -> CardInstance:
         return next(card for card in self.zones[player][zone] if card.uid == uid)
 
@@ -644,8 +706,17 @@ class Match:
 
     # basic changes
 
-    def _move(self, instance: CardInstance, destination: Zone, crushed: bool = False) -> None:
+    def _move(
+        self, instance: CardInstance, destination: Zone, crushed: bool = False, fallen_power: int | None = None
+    ) -> None:
+        """With `fallen_power`, the card stays to be seen in the battle zone, with that power."""
         source, old_uid = instance.zone, instance.uid
+        if fallen_power is not None:
+            index = self._row(instance.owner).index(instance)
+            self._fallen[instance.owner].append(Fallen(instance, index, instance.engaged, fallen_power))
+            self._fallen[instance.owner].sort(key=lambda fallen: fallen.index)
+        elif source is Zone.BATTLE or self._is_fallen(instance):
+            self._leave_row(instance)
         if source is Zone.SAFEGUARDS:
             self._progress_this_turn = True
         self.zones[instance.owner][source].remove(instance)
@@ -678,6 +749,7 @@ class Match:
                 self.is_sick(instance),
                 number,
                 crushed,
+                fallen_power,
             )
         )
 
@@ -704,19 +776,26 @@ class Match:
         self._events.append(CardsEngaged(uids_of(instances)))
 
     def _destroy(self, instances: Sequence[CardInstance]) -> None:
-        """Cards destroyed together leave together. Their triggers wait until the current step is over."""
-        # whether a Circuit card's trigger works is decided just before it leaves, with the others still there
+        """Cards destroyed together leave together. Their triggers wait until the current step is over, and until then
+        a card with one that acts on something in sight stays to be seen where it was."""
+        # whether a Circuit card's trigger works is decided just before it leaves, with the others still there, and so
+        # is the power that a card is seen with
+        fallen_powers = {}
         for instance in instances:
             if self._works(instance):
                 position = self.zones[instance.owner][Zone.BATTLE].index(instance)
-                self._queue(instance, Trigger.DESTROYED, position)
+                if self._queue(instance, Trigger.DESTROYED, position):
+                    fallen_powers[instance] = self.power(instance)
         for instance in instances:
-            self._move(instance, Zone.MANA if instance.mana_on_destroy else Zone.GRAVEYARD)
+            destination = Zone.MANA if instance.mana_on_destroy else Zone.GRAVEYARD
+            self._move(instance, destination, fallen_power=fallen_powers.get(instance))
 
-    def _queue(self, source: CardInstance, trigger: Trigger, position: int) -> None:
-        for effect in source.card.effects:
-            if effect.trigger is trigger:
-                self._pending.append(_Pending(source, effect, position, source.object_number))
+    def _queue(self, source: CardInstance, trigger: Trigger, position: int) -> bool:
+        """Whether the card does anything about the trigger besides taking cards from the top of its owner's deck. Those
+        arrive after it, so they must not be seen to get anywhere before it does."""
+        effects = [effect for effect in source.card.effects if effect.trigger is trigger]
+        self._pending += [_Pending(source, effect, position, source.object_number) for effect in effects]
+        return any(effect.action is not Action.DRAW and effect.zone is not Zone.DECK for effect in effects)
 
     def _resolve_pending(self) -> Flow:
         """The active player's triggers first, each player's from left to right. What one causes comes right after
@@ -726,8 +805,12 @@ class Match:
                 self._pending, key=lambda pending: (pending.source.owner != self.active_player, pending.position)
             )
             self._pending = []
-            for pending in batch:
+            for index, pending in enumerate(batch):
+                is_last = not any(other.source is pending.source for other in batch[index + 1 :])
+                if pending.effect.trigger is Trigger.DESTROYED and is_last:
+                    self._departing = pending
                 yield from effects.resolve(self, pending.effect, pending.source, pending.object_number)
+                self._depart()
                 yield from self._resolve_pending()
 
     def _draw(self, player: int) -> None:
@@ -773,6 +856,8 @@ class Match:
         """Paid for, played for free from a safeguard, or put there by an effect. A spell leaves once it has
         resolved."""
         self._move(instance, Zone.BATTLE)
+        # a card that brought this one back has done its part, before this one does anything
+        self._depart()
         if not instance.is_creature:
             self._spells_played.add(instance.owner)
         yield from self._trigger(instance, Trigger.PLAY)

@@ -1,0 +1,68 @@
+{
+  "description": "Destroyed cards whose effects aim at nothing: Crypt Gnat fills the graveyard from the deck, Rockoz revives from it",
+  "active_player": 0,
+  "turn": 6,
+  "phase": "attack",
+  "players": [
+    {
+      "battle": [
+        "Crypt Gnat",
+        "Rockoz",
+        "Zrul"
+      ],
+      "mana": [
+        "Zrul",
+        "Zrul",
+        "Zrul",
+        "June",
+        "June",
+        "June",
+        "Terrane",
+        "Terrane",
+        "Terrane",
+        "Ejzif",
+        "Ejzif",
+        "Ejzif",
+        "Volta",
+        "Volta",
+        "Volta"
+      ],
+      "graveyard": [
+        "Jollish",
+        "Hulor"
+      ],
+      "deck": [
+        "Flux",
+        "Qroax",
+        "Volta",
+        "Jollish",
+        "Zrul"
+      ]
+    },
+    {
+      "battle": [
+        {
+          "card": "Jugguro, The Protector",
+          "engaged": true
+        }
+      ],
+      "mana": [
+        "Zrul",
+        "Zrul",
+        "Zrul",
+        "June",
+        "June",
+        "June",
+        "Terrane",
+        "Terrane",
+        "Terrane",
+        "Ejzif",
+        "Ejzif",
+        "Ejzif",
+        "Volta",
+        "Volta",
+        "Volta"
+      ]
+    }
+  ]
+}

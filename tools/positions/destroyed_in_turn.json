@@ -1,0 +1,68 @@
+{
+  "description": "Attack their engaged Reliquary Gargoyle with yours: both die and each takes a creature with it, which may die and choose in turn; every destroyed card stays in its place until its effect is done",
+  "active_player": 0,
+  "turn": 6,
+  "phase": "attack",
+  "players": [
+    {
+      "battle": [
+        "Ash-Cowl Stalker",
+        "Reliquary Gargoyle",
+        "Clothesline Phantom",
+        "Zrul",
+        "Qroax"
+      ],
+      "mana": [
+        "Zrul",
+        "Zrul",
+        "Zrul",
+        "June",
+        "June",
+        "June",
+        "Terrane",
+        "Terrane",
+        "Terrane",
+        "Ejzif",
+        "Ejzif",
+        "Ejzif",
+        "Volta",
+        "Volta",
+        "Volta"
+      ]
+    },
+    {
+      "battle": [
+        {
+          "card": "Reliquary Gargoyle",
+          "engaged": true
+        },
+        {
+          "card": "Ash-Cowl Stalker",
+          "engaged": true
+        },
+        {
+          "card": "Reliquary Gargoyle",
+          "engaged": true
+        },
+        "Zrul"
+      ],
+      "mana": [
+        "Zrul",
+        "Zrul",
+        "Zrul",
+        "June",
+        "June",
+        "June",
+        "Terrane",
+        "Terrane",
+        "Terrane",
+        "Ejzif",
+        "Ejzif",
+        "Ejzif",
+        "Volta",
+        "Volta",
+        "Volta"
+      ]
+    }
+  ]
+}

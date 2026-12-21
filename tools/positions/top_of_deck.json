@@ -1,0 +1,70 @@
+{
+  "description": "Runestone Conduit, Leyline Surge, Terra Reclamation, Grave Hound and Grave Dredge in hand, with a deck whose cards can be told apart",
+  "active_player": 0,
+  "turn": 6,
+  "phase": "summon",
+  "players": [
+    {
+      "hand": [
+        "Runestone Conduit",
+        "Leyline Surge",
+        "Terra Reclamation",
+        "Grave Hound",
+        "Grave Dredge"
+      ],
+      "mana": [
+        "Zrul",
+        "Zrul",
+        "Zrul",
+        "June",
+        "June",
+        "June",
+        "Terrane",
+        "Terrane",
+        "Terrane",
+        "Ejzif",
+        "Ejzif",
+        "Ejzif",
+        "Volta",
+        "Volta",
+        "Volta"
+      ],
+      "deck": [
+        "Flux",
+        "Qroax",
+        "Zrul",
+        "Black Plague",
+        "Volta",
+        "Jollish",
+        "Hulor",
+        "Tsunami",
+        "June",
+        "Araneidae",
+        "Ejzif",
+        "Orkallion"
+      ]
+    },
+    {
+      "battle": [
+        "Hulor"
+      ],
+      "mana": [
+        "Zrul",
+        "Zrul",
+        "Zrul",
+        "June",
+        "June",
+        "June",
+        "Terrane",
+        "Terrane",
+        "Terrane",
+        "Ejzif",
+        "Ejzif",
+        "Ejzif",
+        "Volta",
+        "Volta",
+        "Volta"
+      ]
+    }
+  ]
+}

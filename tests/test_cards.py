@@ -13,6 +13,7 @@ from clash.cards import (
     Effect,
     Element,
     Side,
+    State,
     Trigger,
     Zone,
     load_cards,
@@ -78,6 +79,21 @@ PRINTED = [
     (53, "Spindle-Wind Duelist", "creature", "Air", 5, 4500, "Wizard"),
     (54, "Twin-Gale Binder", "creature", "Air", 5, 2500, "Wizard"),
     (55, "Iron-Vane Weathercock", "creature", "Air", 6, 5000, "Gargoyle"),
+    (56, "Cinder Charger", "creature", "Fire", 2, 3000, "Lizard"),
+    (57, "Forge-Breaker Titan", "creature", "Fire", 5, 5500, "Giant"),
+    (58, "Pyre-Blade Duelist", "creature", "Fire", 4, 3500, "Hell Guard"),
+    (59, "Abyssal Sentinel", "creature", "Water", 6, 5000, "Fish"),
+    (60, "Runestone Ram", "creature", "Earth", 2, 2500, "Royal Beast"),
+    (61, "Leyline Surge", "spell", "Earth", 2, None, None),
+    (62, "Runestone Conduit", "creature", "Earth", 3, 2000, "Elemental"),
+    (63, "Terra Reclamation", "spell", "Earth", 4, None, None),
+    (64, "Clothesline Phantom", "creature", "Air", 2, 2000, "Spirit"),
+    (65, "Diving-Bell Ray", "creature", "Air", 4, 3500, "Beast"),
+    (66, "Crypt Gnat", "creature", "Ether", 1, 1000, "Insect"),
+    (67, "Grave Hound", "creature", "Ether", 2, 2500, "Beast"),
+    (68, "Grave Dredge", "spell", "Ether", 2, None, None),
+    (69, "Ash-Cowl Stalker", "creature", "Ether", 3, 2500, "Spirit"),
+    (70, "Reliquary Gargoyle", "creature", "Ether", 6, 5000, "Gargoyle"),
 ]
 
 
@@ -99,7 +115,7 @@ def test_card_has_text(card):
 def test_cards_name_their_entries_in_the_card_list():
     slugs = {card.name: card.slug for card in CARDS.values()}
 
-    assert len(set(slugs.values())) == 55
+    assert len(set(slugs.values())) == 70
     assert slugs["Zrul"] == "fire_zrul"
     assert slugs["Murriephan, The Puny"] == "earth_murriephan_the_puny"
     assert slugs["Siorvys, Forest Aegis"] == "earth_siorvys_forest_aegis"
@@ -134,6 +150,14 @@ def test_abilities():
         "Belfry Squall": {Ability.SAFEGUARD_ACTIVE},
         "Spindle-Wind Duelist": {Ability.REBOUND},
         "Twin-Gale Binder": {Ability.SAFEGUARD_ACTIVE},
+        "Cinder Charger": {Ability.RECKLESS},
+        "Forge-Breaker Titan": {Ability.RECKLESS},
+        "Abyssal Sentinel": {Ability.DEFENDER},
+        "Leyline Surge": {Ability.SAFEGUARD_ACTIVE},
+        "Clothesline Phantom": {Ability.DEFENDER},
+        "Diving-Bell Ray": {Ability.DEFENDER},
+        "Ash-Cowl Stalker": {Ability.RECKLESS},
+        "Reliquary Gargoyle": {Ability.DEFENDER},
     }
 
     assert {card.name: set(card.abilities) for card in CARDS.values() if card.abilities} == expected
@@ -147,9 +171,11 @@ def test_bloodthirst():
 
 def test_fortify_and_guardbreaker_and_no_card_of_the_collection_has_an_aura_yet():
     fortify = {"Siorvys, Forest Aegis": 1500, "Aegis Drifter": 1500, "Bastion Cub": 500, "Aegis-Plate Rhino": 1500}
+    fortify["Abyssal Sentinel"] = 1000
 
     assert {card.name: card.fortify for card in CARDS.values() if card.fortify} == fortify
     guardbreaker = {"Goliath Breaker": 3000, "Ironbark Crusher": 2000, "Iron-Vane Weathercock": 3000}
+    guardbreaker["Forge-Breaker Titan"] = 3000
     assert {card.name: card.guardbreaker for card in CARDS.values() if card.guardbreaker} == guardbreaker
     assert not [card.name for card in CARDS.values() if card.auras]
 
@@ -172,6 +198,10 @@ def engage(count):
     return Effect(
         Trigger.PLAY, Action.ENGAGE, count=count, side=Side.OPPONENT, zone=Zone.BATTLE, card_type=CardType.CREATURE
     )
+
+
+def from_deck(destination, count, trigger=Trigger.PLAY):
+    return Effect(trigger, Action.MOVE, count=count, side=Side.OWN, zone=Zone.DECK, destination=destination)
 
 
 DRAW_ONE = Effect(Trigger.PLAY, Action.DRAW, count=1)
@@ -281,6 +311,37 @@ EFFECTS = {
             card_type=CardType.CREATURE, lower_power=True,
         )
     ],
+    "Pyre-Blade Duelist": [Effect(Trigger.WINS_BATTLE, Action.READY, count=1, itself=True)],
+    "Abyssal Sentinel": [Effect(Trigger.WINS_BATTLE, Action.DRAW, count=1)],
+    "Runestone Ram": [from_deck(Zone.MANA, 1, Trigger.WINS_BATTLE)],
+    "Leyline Surge": [from_deck(Zone.MANA, 1)],
+    "Runestone Conduit": [from_deck(Zone.MANA, 1)],
+    "Terra Reclamation": [
+        move(Side.OWN, Zone.MANA, Zone.HAND, 2, creatures_only=False),
+        from_deck(Zone.MANA, 2),
+    ],
+    "Clothesline Phantom": [
+        move(
+            Side.OPPONENT, Zone.BATTLE, Zone.HAND, 1, creatures_only=True, trigger=Trigger.DESTROYED,
+            state=State.ENGAGED,
+        )
+    ],
+    "Diving-Bell Ray": [
+        move(Side.OPPONENT, Zone.BATTLE, Zone.HAND, 1, creatures_only=True, trigger=Trigger.WINS_BATTLE)
+    ],
+    "Crypt Gnat": [from_deck(Zone.GRAVEYARD, 2, Trigger.DESTROYED)],
+    "Grave Hound": [from_deck(Zone.GRAVEYARD, 2)],
+    "Grave Dredge": [
+        from_deck(Zone.GRAVEYARD, 3),
+        move(Side.OWN, Zone.GRAVEYARD, Zone.HAND, 1, creatures_only=True),
+    ],
+    "Ash-Cowl Stalker": [
+        Effect(
+            Trigger.DESTROYED, Action.DESTROY, count=1, side=Side.OPPONENT, zone=Zone.BATTLE,
+            card_type=CardType.CREATURE, max_power=3000, state=State.ENGAGED,
+        )
+    ],
+    "Reliquary Gargoyle": [destroy(Trigger.DESTROYED, Side.OPPONENT, 1)],
 }
 
 

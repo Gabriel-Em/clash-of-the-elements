@@ -2,14 +2,14 @@
 
 import math
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import pygame
 
 from clash.cards import Card, Element, Zone
 from clash.client import style
 from clash.client.card_faces import ASPECT, Face
-from clash.rules import CardView, SideView
+from clash.rules import CardView, SideView, battle_row
 from clash.rules.match import STARTING_SAFEGUARDS
 
 SCREEN = pygame.Rect((0, 0), style.DESIGN_SIZE)
@@ -164,6 +164,8 @@ class PlacedCard:
     angle: float = 0.0
     # overlapped by its neighbor, which hides what is in its middle
     crowded: bool = False
+    # a destroyed card that is still seen in the battle zone, with the power that it had
+    fallen_power: int | None = None
 
     def contains(self, point: tuple[int, int]) -> bool:
         turned = math.radians(-self.angle)
@@ -199,12 +201,25 @@ def spread(area: pygame.Rect, sizes: Sequence[tuple[int, int]], gap: int, center
 def place_side(side: SideView, own: bool, cards: Mapping[int, Card]) -> list[PlacedCard]:
     """Everything of one player that lies on the board."""
     zones = OWN_ZONES if own else OPPONENT_ZONES
+    # a destroyed card that is still in the battle zone isn't seen where it went yet
+    fallen = {card.uid: card.power for card in side.fallen}
+    mana = [card for card in side.mana if card.uid not in fallen]
+    pile = pile_of(side)[-1:]
     return [
-        *_place_mana(mana_order(side.mana, cards), zones[Zone.MANA]),
+        *_place_mana(mana_order(mana, cards), zones[Zone.MANA]),
         *_place_safeguards(side.safeguards, zones[Zone.SAFEGUARDS]),
-        *_place_battle(side.battle, zones[Zone.BATTLE]),
-        *_row(side.graveyard[-1:], Zone.GRAVEYARD, zones[Zone.GRAVEYARD], BACK_ROW_WIDTH, Face.COMPACT, 0, True),
+        *(
+            replace(placed, fallen_power=fallen.get(placed.view.uid))
+            for placed in _place_battle(battle_row(side), zones[Zone.BATTLE])
+        ),
+        *_row(pile, Zone.GRAVEYARD, zones[Zone.GRAVEYARD], BACK_ROW_WIDTH, Face.COMPACT, 0, True),
     ]
+
+
+def pile_of(side: SideView) -> list[CardView]:
+    """The cards that are seen in the graveyard."""
+    fallen = {card.uid for card in side.fallen}
+    return [card for card in side.graveyard if card.uid not in fallen]
 
 
 def mana_order(mana: Iterable[CardView], cards: Mapping[int, Card]) -> list[CardView]:

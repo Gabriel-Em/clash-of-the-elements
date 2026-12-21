@@ -8,6 +8,7 @@ from clash.rules import (
     BattleFought,
     Blocked,
     BlockingPrevented,
+    CardDeparted,
     CardMoved,
     CardsEngaged,
     CardsReadied,
@@ -33,6 +34,7 @@ MatchEvent = (
     | BattleFought
     | Blocked
     | BlockingPrevented
+    | CardDeparted
     | CardMoved
     | CardsEngaged
     | CardsReadied

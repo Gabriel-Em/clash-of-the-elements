@@ -11,6 +11,7 @@ from clash.rules import (
     BattleFought,
     Blocked,
     BlockingPrevented,
+    CardDeparted,
     CardMoved,
     CardsEngaged,
     CardsReadied,
@@ -19,6 +20,7 @@ from clash.rules import (
     EffectTargeted,
     EngagedByEffect,
     Event,
+    FallenView,
     GameOver,
     LookedAt,
     ManaOnDestroyGranted,
@@ -31,6 +33,7 @@ from clash.rules import (
     SideView,
     TurnEffectsEnded,
     TurnStarted,
+    battle_row,
 )
 from clash.rules.events import PUBLIC_ZONES
 
@@ -46,7 +49,13 @@ def apply_event(view: MatchView, event: Event) -> MatchView:
             return replace(view, phase=phase)
         case CardMoved():
             side = "own" if event.owner == view.player else "opponent"
-            return replace(view, **{side: _move_card(getattr(view, side), event, is_own=side == "own")})
+            before = getattr(view, side)
+            after = _move_card(before, event, is_own=side == "own")
+            return replace(view, **{side: replace(after, fallen=_fallen_after(before, event))})
+        case CardDeparted(uid=uid, owner=owner):
+            side = "own" if owner == view.player else "opponent"
+            before = getattr(view, side)
+            return replace(view, **{side: replace(_arrive(before, uid), fallen=_without(before, uid))})
         case CardsEngaged(uids=uids):
             return _change_cards(view, uids, engaged=True)
         case ManaOnDestroyGranted(uids=uids):
@@ -107,6 +116,33 @@ def _move_card(side: SideView, event: CardMoved, is_own: bool) -> SideView:
         safeguard_number=event.safeguard_number,
     )
     return replace(side, **{event.destination: (*getattr(side, event.destination), card)})
+
+
+def _fallen_after(side: SideView, event: CardMoved) -> tuple[FallenView, ...]:
+    """The destroyed cards that are still seen in the battle zone once the card has moved."""
+    if event.lingers:
+        row = [card.uid for card in battle_row(side)]
+        card = next(card for card in side.battle if card.uid == event.uid)
+        kept = FallenView(event.new_uid, row.index(event.uid), card.engaged, event.fallen_power)
+        return tuple(sorted((*side.fallen, kept), key=lambda fallen: fallen.index))
+    if event.source is Zone.BATTLE or any(fallen.uid == event.uid for fallen in side.fallen):
+        return _without(side, event.uid)
+    return side.fallen
+
+
+def _arrive(side: SideView, uid: int) -> SideView:
+    """A destroyed card arrives where it went only now, on top of what went there meanwhile."""
+
+    def last(cards: tuple[CardView, ...]) -> tuple[CardView, ...]:
+        return tuple(sorted(cards, key=lambda card: card.uid == uid))
+
+    return replace(side, graveyard=last(side.graveyard), mana=last(side.mana))
+
+
+def _without(side: SideView, uid: int) -> tuple[FallenView, ...]:
+    """Those to the right of the card close up, the destroyed ones among them too."""
+    row = [card.uid for card in battle_row(side) if card.uid != uid]
+    return tuple(replace(fallen, index=row.index(fallen.uid)) for fallen in side.fallen if fallen.uid != uid)
 
 
 def _reveal(side: SideView, known: Mapping[int, int]) -> SideView:
@@ -184,6 +220,7 @@ def describe_event(event: Event, view: MatchView, cards: Mapping[int, Card]) -> 
             return f"{subject} can't block until the end of the turn."
         case (
             PhaseChanged()
+            | CardDeparted()
             | CardsEngaged()
             | CardsReadied()
             | EngagedByEffect()
@@ -232,6 +269,8 @@ def _describe_move(event: CardMoved, own: bool, cards: Mapping[int, Card]) -> st
         ),
         (Zone.BATTLE, Zone.GRAVEYARD): lambda: f"{subject} goes to the graveyard.",
     }
+    if event.lingers:
+        return f"{subject} is destroyed."
     if describe := descriptions.get((event.source, event.destination)):
         return describe()
     owner = "your" if own else "your opponent's"

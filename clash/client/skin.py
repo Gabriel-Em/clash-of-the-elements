@@ -33,27 +33,34 @@ GLOWS = {Kind.PRIMARY: style.GOLD, Kind.SECONDARY: style.CYAN, Kind.DANGER: styl
 
 
 def draw_button(
-    painter: Painter, button: UIButton, kind: Kind, icon: str | None = None, pulse: float = 0.0, calm: bool = False
+    painter: Painter,
+    button: UIButton,
+    kind: Kind,
+    icon: str | None = None,
+    pulse: float = 0.0,
+    calm: bool = False,
+    waits: bool = False,
 ) -> None:
     """The pulse, from 0 to 1, is for the button that is the next thing to do. A calm button doesn't answer a mouse
-    that merely passes over it."""
+    that merely passes over it. A button that waits looks unavailable, although a press on it is answered."""
     if not button.visible:
         return
-    hovered = button.hovered and not calm
+    available = button.is_enabled and not waits
+    hovered = button.hovered and not calm and not waits
     rect = pygame.Rect(button.rect)
     state = ""
     label_color = style.TEXT
-    if not button.is_enabled:
+    if not available:
         state, label_color = "_disabled", style.FAINT_TEXT
     elif button.held:
         state = "_pressed"
         rect.move_ip(0, 3)
     elif hovered:
         state = "_hover"
-    if button.is_enabled and (pulse or hovered) and not button.held:
+    if available and (pulse or hovered) and not button.held:
         strength = 0.75 if hovered else 0.3 + 0.5 * pulse
         painter.halo(rect.center, rect.size, GLOWS[kind], 22, strength=strength)
-    opacity = 1.0 if button.is_enabled else 0.45
+    opacity = 1.0 if available else 0.45
     border = min(26, rect.height // 2)
     painter.nine_slice(f"btn_{kind}{state}_9slice", rect, border, opacity)
 

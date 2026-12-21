@@ -56,6 +56,8 @@ class Button:
     primary: bool = False
     # does nothing but let the match go on, and always has the same place
     passes: bool = False
+    # looks unavailable, and says why when pressed
+    waits: bool = False
 
 
 class MatchControls:
@@ -71,6 +73,10 @@ class MatchControls:
         self.last_request: m.Request | None = None
         # while animations are running
         self.busy = False
+        # how far to the side the creatures that have to attack are at the moment, as they shake
+        self.shake = 0
+        # in seconds, since they last began to
+        self.shaking_for = 0.0
         self.set_view(view)
 
     def set_view(self, view: MatchView) -> None:
@@ -191,7 +197,27 @@ class MatchControls:
             case Phase.SUMMON:
                 return [Button(texts.TO_ATTACK, lambda: self.send(m.NextPhase()), passes=True)]
             case Phase.ATTACK:
+                if self.must_attack:
+                    return [Button(texts.END_TURN, self._explain_the_wait, passes=True, waits=True)]
                 return [Button(texts.END_TURN, lambda: self.send(m.EndTurn()), self.view.actions.end_turn, passes=True)]
+
+    @property
+    def must_attack(self) -> Sequence[int]:
+        """The creatures that keep the turn from ending, while the player is free to attack with them."""
+        return self.view.actions.must_attack if self.can_move and self.view.phase is Phase.ATTACK else ()
+
+    def _explain_the_wait(self) -> None:
+        self.moves.refuse(texts.has_to_attack(self.card(self.must_attack[0]).name))
+        self.shaking_for = 0.0
+
+    def why_dead_card_is_refused(self, uid: int) -> str | None:
+        """For a destroyed card that is still seen in the battle zone, while the player chooses cards: why it can't be
+        chosen there. None for the card that is choosing, which nobody tries to choose."""
+        if not self.choice or self.waiting or self.paused or self.busy or uid == self.choice.source:
+            return None
+        if self.choice.in_tray and uid in self.choice.options:
+            return texts.choose_in_graveyard(self.card(uid).name)
+        return texts.destroyed_card(self.card(uid).name)
 
     # what the player does
 

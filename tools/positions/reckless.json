@@ -1,0 +1,70 @@
+{
+  "description": "Three creatures that have to attack before the turn can end, against Defenders and a safeguard with Leyline Surge",
+  "active_player": 0,
+  "turn": 6,
+  "phase": "summon",
+  "players": [
+    {
+      "battle": [
+        "Cinder Charger",
+        "Forge-Breaker Titan",
+        "Ash-Cowl Stalker",
+        "Zrul"
+      ],
+      "mana": [
+        "Zrul",
+        "Zrul",
+        "Zrul",
+        "June",
+        "June",
+        "June",
+        "Terrane",
+        "Terrane",
+        "Terrane",
+        "Ejzif",
+        "Ejzif",
+        "Ejzif",
+        "Volta",
+        "Volta",
+        "Volta"
+      ],
+      "hand": [
+        "Cinder Charger"
+      ]
+    },
+    {
+      "battle": [
+        "Hulor",
+        "Jugguro, The Protector",
+        {
+          "card": "Qroax",
+          "engaged": true
+        }
+      ],
+      "mana": [
+        "Zrul",
+        "Zrul",
+        "Zrul",
+        "June",
+        "June",
+        "June",
+        "Terrane",
+        "Terrane",
+        "Terrane",
+        "Ejzif",
+        "Ejzif",
+        "Ejzif",
+        "Volta",
+        "Volta",
+        "Volta"
+      ],
+      "safeguards": [
+        "Leyline Surge",
+        "Jollish",
+        "Jollish",
+        "Jollish",
+        "Jollish"
+      ]
+    }
+  ]
+}

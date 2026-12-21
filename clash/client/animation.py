@@ -14,7 +14,7 @@ import pygame
 
 from clash.cards import Card, Zone
 from clash.client import layout, style
-from clash.client.board import ATTACKED, ATTACKER, GRANTED, Board, Highlight, InPlace, collection
+from clash.client.board import ATTACKED, ATTACKER, GRANTED, Board, Highlight, InPlace, collection, draw_skull
 from clash.client.card_faces import Face
 from clash.client.layout import OPPONENT_ZONES, OWN_ZONES, PlacedCard
 from clash.client.match_events import apply_event, describe_event
@@ -30,6 +30,9 @@ from clash.protocol.pacing import (
     PAY_TIME,
     ROTATE_TIME,
     SHINE_TIME,
+    SHOW_FLY_TIME,
+    SHOW_HOLD_TIME,
+    is_shown,
     together,
 )
 from clash.rules import (
@@ -38,6 +41,7 @@ from clash.rules import (
     BattleFought,
     Blocked,
     BlockingPrevented,
+    CardDeparted,
     CardMoved,
     CardsEngaged,
     CardsReadied,
@@ -71,6 +75,8 @@ TRAIL_SIZE, TRAIL_HEAD = (170, 86), 0.256
 # the nearer it was let go: it takes this long at most, at least `RETURN_LEAST`, and otherwise as many seconds as it
 # flies pixels over `RETURN_SPEED`
 RETURN_TIME, RETURN_LEAST, RETURN_SPEED = 0.3, 0.12, 2500
+# between cards from a deck that are shown side by side in the middle of the board
+SHOW_GAP = 24
 # for a broken safeguard to grow from where it lies to where the player looks at it
 REVEAL_TIME = 0.35
 
@@ -114,6 +120,8 @@ class _Pose:
     face: Face
     safeguard: int | None = None
     power: int | None = None
+    # a destroyed card that is still seen in the battle zone
+    dead: bool = False
 
 
 class Glide(Step):
@@ -212,10 +220,55 @@ class Return(Step):
         _draw_between(painter, *self._poses, progress * progress * (3 - 2 * progress))
 
 
+class Show(Glide):
+    """Cards from the top of a deck fly to the middle of the board together, turning face up, stay there to be read and
+    then go on to where they lie."""
+
+    def __init__(self, after: MatchView, text: str | None, moves: Sequence[CardMoved]):
+        super().__init__(after, SHOW_FLY_TIME + SHOW_HOLD_TIME + MOVE_TIME, text, moves)
+
+    def start(self, before: Board, after: Board) -> None:
+        super().start(before, after)
+        width, height = layout.card_size(layout.RAISED_WIDTH)
+        first = layout.RIBBON.centerx - (len(self._travels) - 1) * (width + SHOW_GAP) / 2
+        middle = [
+            replace(
+                end,
+                center=pygame.Vector2(first + index * (width + SHOW_GAP), layout.RIBBON.centery),
+                size=(width, height),
+                angle=0.0,
+                card=move.card,
+                face=Face.FULL,
+            )
+            for index, (move, (_, end)) in enumerate(zip(self._moves, self._travels))
+        ]
+        self._to_middle = [(start, shown) for (start, _), shown in zip(self._travels, middle)]
+        self._travels = [(shown, end) for shown, (_, end) in zip(middle, self._travels)]
+        # the board as it was, with the cards gone from the top of the deck
+        view = before.view
+        for side, own in (("own", True), ("opponent", False)):
+            if taken := sum((move.owner == view.player) == own for move in self._moves):
+                cards = getattr(view, side)
+                view = replace(view, **{side: replace(cards, deck_count=cards.deck_count - taken)})
+        self._taken = Board(view)
+
+    def draw(self, painter: Painter, progress: float, draw_board: DrawBoard) -> None:
+        elapsed = progress * self.duration
+        landing = elapsed - SHOW_FLY_TIME - SHOW_HOLD_TIME
+        if landing >= 0:
+            super().draw(painter, min(1.0, landing / MOVE_TIME), draw_board)
+            return
+        draw_board(self._taken, InPlace())
+        flown = min(1.0, elapsed / SHOW_FLY_TIME)
+        for poses in self._to_middle:
+            _draw_between(painter, *poses, flown * flown * (3 - 2 * flown))
+
+
 def _pose(placed: PlacedCard, power: int | None = None) -> _Pose:
     view = placed.view
     center = pygame.Vector2(placed.rect.center)
-    return _Pose(center, placed.size, placed.angle, view.card, placed.face, view.safeguard_number, power)
+    dead = placed.fallen_power is not None
+    return _Pose(center, placed.size, placed.angle, view.card, placed.face, view.safeguard_number, power, dead)
 
 
 def _power_now(placed: PlacedCard, view: MatchView, powers: Mapping[int, int]) -> int | None:
@@ -224,7 +277,9 @@ def _power_now(placed: PlacedCard, view: MatchView, powers: Mapping[int, int]) -
     if placed.zone is not Zone.BATTLE:
         return None
     uid = placed.view.uid
-    return powers.get(uid) or next((state.power for state in view.states if state.uid == uid), None)
+    return (
+        powers.get(uid) or next((state.power for state in view.states if state.uid == uid), None) or placed.fallen_power
+    )
 
 
 def _spot(zone: Zone, own: bool, card: int | None, view: MatchView) -> _Pose:
@@ -259,6 +314,8 @@ def _draw_between(painter: Painter, start: _Pose, end: _Pose, progress: float) -
         painter.safeguard(shown.safeguard, center, size, angle, made_for=made_for)
     else:
         painter.card(None, shown.face, center, size, angle, made_for=made_for)
+    if shown.dead:
+        draw_skull(painter, center, size)
 
 
 class Arrow(Step):
@@ -281,9 +338,9 @@ class Arrow(Step):
         cards = {placed.view.uid: placed for placed in before.cards}
         # a card in a graveyard lies under the one on top, where the arrow points
         piles = {
-            card.uid: side.graveyard[-1].uid
-            for side in (before.view.own, before.view.opponent)
-            for card in side.graveyard
+            card.uid: pile[-1].uid
+            for pile in map(layout.pile_of, (before.view.own, before.view.opponent))
+            for card in pile
         }
         self._source_card = cards[piles.get(self._source, self._source)]
         self._target_cards = [cards[piles.get(uid, uid)] for uid in self._targets]
@@ -451,7 +508,9 @@ def steps_for(view: MatchView, events: Iterable[Event], cards: Mapping[int, Card
         steps.append(step)
         view = after
         for event in group:
-            if isinstance(event, CardMoved):
+            if isinstance(event, CardMoved) and not event.lingers:
+                fighting.pop(event.uid, None)
+            elif isinstance(event, CardDeparted):
                 fighting.pop(event.uid, None)
     return steps
 
@@ -477,7 +536,13 @@ def _step_for(group: Sequence[Event], before: MatchView, after: MatchView, text:
     own_turn = after.active_player == after.player
     match group[0]:
         case CardMoved():
-            return Glide(after, MOVE_TIME, text, group)
+            # a destroyed card that stays where it was goes nowhere yet
+            moves = [move for move in group if not move.lingers]
+            if moves and is_shown(moves[0]):
+                return Show(after, text, moves)
+            return Glide(after, MOVE_TIME if moves else 0.0, text, moves)
+        case CardDeparted(uid=uid, owner=owner):
+            return Glide(after, MOVE_TIME, text, [_departure(uid, owner, before)])
         case (
             CardsEngaged(uids=uids) | CardsReadied(uids=uids) | EngagedByEffect(uids=uids) | ReadiedByEffect(uids=uids)
         ):
@@ -511,6 +576,16 @@ def _step_for(group: Sequence[Event], before: MatchView, after: MatchView, text:
             return Step(after)
         case _:
             raise TypeError(f"nothing shows {group[0]!r}")
+
+
+def _departure(uid: int, owner: int, view: MatchView) -> CardMoved:
+    """The way that a destroyed card takes from where it stayed to where it went."""
+    side = view.own if owner == view.player else view.opponent
+    for zone, cards in ((Zone.GRAVEYARD, side.graveyard), (Zone.MANA, side.mana)):
+        for card in cards:
+            if card.uid == uid:
+                return CardMoved(uid, uid, owner, Zone.BATTLE, zone, card.card)
+    raise LookupError(f"no destroyed card {uid}")
 
 
 def is_untouched(view: MatchView) -> bool:

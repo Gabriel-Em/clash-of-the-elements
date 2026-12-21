@@ -3595,3 +3595,42 @@ def test_question_about_attacking_early_can_be_turned_off_in_the_settings():
     window.drag(window.card_position(table.mine("Zrul", "battle")), window.card_position(table.theirs("Volta")))
 
     assert window.sent == [m.AttackCreature(table.mine("Zrul", "battle"), table.theirs("Volta"), advance=True)]
+
+
+# a creature that has to attack
+
+
+def drawn_at(window, card_name, monkeypatch, seconds):
+    """Where the card is drawn in each frame of the time that passes."""
+    centers = []
+    original = Painter.card
+
+    def record(painter, card, face, center, *arguments, **options):
+        if card is not None and card.name == card_name:
+            centers.append(tuple(center))
+        return original(painter, card, face, center, *arguments, **options)
+
+    monkeypatch.setattr(Painter, "card", record)
+    for _ in range(round(seconds / 0.02)):
+        window.app.step(0.02)
+        window.app.draw()
+    monkeypatch.undo()
+    return set(centers)
+
+
+def test_end_turn_says_why_it_waits_for_a_reckless_creature():
+    table = Table(Phase.ATTACK, {"battle": ["Cinder Charger"]})
+    window = MatchWindow(table)
+
+    window.click_at(layout.PASS_BUTTON.center)
+
+    assert not window.sent
+    assert window.screen.prompt == "Cinder Charger has to attack first."
+
+
+def test_reckless_creature_that_has_to_attack_shakes_and_others_keep_still(monkeypatch):
+    table = Table(Phase.ATTACK, {"battle": ["Cinder Charger", "Flux"]})
+    window = MatchWindow(table)
+
+    assert len(drawn_at(window, "Cinder Charger", monkeypatch, 3.0)) > 1
+    assert len(drawn_at(window, "Flux", monkeypatch, 3.0)) == 1

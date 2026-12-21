@@ -750,5 +750,215 @@
     "effects": [
       {"trigger": "attack", "action": "ready", "count": 1, "side": "own", "zone": "battle", "card_type": "creature", "lower_power": true}
     ]
+  },
+  {
+    "id": 56,
+    "slug": "fire_cinder_charger",
+    "name": "Cinder Charger",
+    "type": "creature",
+    "element": "Fire",
+    "cost": 2,
+    "power": 3000,
+    "race": "Lizard",
+    "text": "**Reckless** *(This creature must attack each turn if able.)*",
+    "abilities": ["reckless"]
+  },
+  {
+    "id": 57,
+    "slug": "fire_forge_breaker_titan",
+    "name": "Forge-Breaker Titan",
+    "type": "creature",
+    "element": "Fire",
+    "cost": 5,
+    "power": 5500,
+    "race": "Giant",
+    "text": "**Reckless.** **Guardbreaker 3000** *(Creatures whose power while blocking would be 3000 or less can't block this creature.)*",
+    "abilities": ["reckless"],
+    "guardbreaker": 3000
+  },
+  {
+    "id": 58,
+    "slug": "fire_pyre_blade_duelist",
+    "name": "Pyre-Blade Duelist",
+    "type": "creature",
+    "element": "Fire",
+    "cost": 4,
+    "power": 3500,
+    "race": "Hell Guard",
+    "text": "Whenever this creature wins a battle, ready it.",
+    "effects": [
+      {"trigger": "wins_battle", "action": "ready", "count": 1, "itself": true}
+    ]
+  },
+  {
+    "id": 59,
+    "slug": "water_abyssal_sentinel",
+    "name": "Abyssal Sentinel",
+    "type": "creature",
+    "element": "Water",
+    "cost": 6,
+    "power": 5000,
+    "race": "Fish",
+    "text": "**Defender. Fortify +1000** *(+1000 power while blocking.)* Whenever this creature wins a battle, draw a card.",
+    "abilities": ["defender"],
+    "fortify": 1000,
+    "effects": [
+      {"trigger": "wins_battle", "action": "draw", "count": 1}
+    ]
+  },
+  {
+    "id": 60,
+    "slug": "earth_runestone_ram",
+    "name": "Runestone Ram",
+    "type": "creature",
+    "element": "Earth",
+    "cost": 2,
+    "power": 2500,
+    "race": "Royal Beast",
+    "text": "Whenever this creature wins a battle, put the top card of your deck into your mana zone.",
+    "effects": [
+      {"trigger": "wins_battle", "action": "move", "count": 1, "side": "own", "zone": "deck", "destination": "mana"}
+    ]
+  },
+  {
+    "id": 61,
+    "slug": "earth_leyline_surge",
+    "name": "Leyline Surge",
+    "type": "spell",
+    "element": "Earth",
+    "cost": 2,
+    "text": "**Safeguard Active.** Put the top card of your deck into your mana zone.",
+    "abilities": ["safeguard_active"],
+    "effects": [
+      {"trigger": "play", "action": "move", "count": 1, "side": "own", "zone": "deck", "destination": "mana"}
+    ]
+  },
+  {
+    "id": 62,
+    "slug": "earth_runestone_conduit",
+    "name": "Runestone Conduit",
+    "type": "creature",
+    "element": "Earth",
+    "cost": 3,
+    "power": 2000,
+    "race": "Elemental",
+    "text": "When you summon this creature, put the top card of your deck into your mana zone.",
+    "effects": [
+      {"trigger": "play", "action": "move", "count": 1, "side": "own", "zone": "deck", "destination": "mana"}
+    ]
+  },
+  {
+    "id": 63,
+    "slug": "earth_terra_reclamation",
+    "name": "Terra Reclamation",
+    "type": "spell",
+    "element": "Earth",
+    "cost": 4,
+    "text": "Return 2 cards from your mana zone to your hand, then put the top 2 cards of your deck into your mana zone.",
+    "effects": [
+      {"trigger": "play", "action": "move", "count": 2, "side": "own", "zone": "mana", "destination": "hand"},
+      {"trigger": "play", "action": "move", "count": 2, "side": "own", "zone": "deck", "destination": "mana"}
+    ]
+  },
+  {
+    "id": 64,
+    "slug": "air_clothesline_phantom",
+    "name": "Clothesline Phantom",
+    "type": "creature",
+    "element": "Air",
+    "cost": 2,
+    "power": 2000,
+    "race": "Spirit",
+    "text": "**Defender.** When this creature is destroyed, return an engaged enemy creature to its owner's hand.",
+    "abilities": ["defender"],
+    "effects": [
+      {"trigger": "destroyed", "action": "move", "count": 1, "side": "opponent", "zone": "battle", "destination": "hand", "card_type": "creature", "state": "engaged"}
+    ]
+  },
+  {
+    "id": 65,
+    "slug": "air_diving_bell_ray",
+    "name": "Diving-Bell Ray",
+    "type": "creature",
+    "element": "Air",
+    "cost": 4,
+    "power": 3500,
+    "race": "Beast",
+    "text": "**Defender.** Whenever this creature wins a battle, return an enemy creature to its owner's hand.",
+    "abilities": ["defender"],
+    "effects": [
+      {"trigger": "wins_battle", "action": "move", "count": 1, "side": "opponent", "zone": "battle", "destination": "hand", "card_type": "creature"}
+    ]
+  },
+  {
+    "id": 66,
+    "slug": "ether_crypt_gnat",
+    "name": "Crypt Gnat",
+    "type": "creature",
+    "element": "Ether",
+    "cost": 1,
+    "power": 1000,
+    "race": "Insect",
+    "text": "When this creature is destroyed, put the top 2 cards of your deck into your graveyard.",
+    "effects": [
+      {"trigger": "destroyed", "action": "move", "count": 2, "side": "own", "zone": "deck", "destination": "graveyard"}
+    ]
+  },
+  {
+    "id": 67,
+    "slug": "ether_grave_hound",
+    "name": "Grave Hound",
+    "type": "creature",
+    "element": "Ether",
+    "cost": 2,
+    "power": 2500,
+    "race": "Beast",
+    "text": "When you summon this creature, put the top 2 cards of your deck into your graveyard.",
+    "effects": [
+      {"trigger": "play", "action": "move", "count": 2, "side": "own", "zone": "deck", "destination": "graveyard"}
+    ]
+  },
+  {
+    "id": 68,
+    "slug": "ether_grave_dredge",
+    "name": "Grave Dredge",
+    "type": "spell",
+    "element": "Ether",
+    "cost": 2,
+    "text": "Put the top 3 cards of your deck into your graveyard. Return a creature from your graveyard to your hand.",
+    "effects": [
+      {"trigger": "play", "action": "move", "count": 3, "side": "own", "zone": "deck", "destination": "graveyard"},
+      {"trigger": "play", "action": "move", "count": 1, "side": "own", "zone": "graveyard", "destination": "hand", "card_type": "creature"}
+    ]
+  },
+  {
+    "id": 69,
+    "slug": "ether_ash_cowl_stalker",
+    "name": "Ash-Cowl Stalker",
+    "type": "creature",
+    "element": "Ether",
+    "cost": 3,
+    "power": 2500,
+    "race": "Spirit",
+    "text": "**Reckless.** When this creature is destroyed, destroy an engaged enemy creature with power 3000 or less.",
+    "abilities": ["reckless"],
+    "effects": [
+      {"trigger": "destroyed", "action": "destroy", "count": 1, "side": "opponent", "zone": "battle", "card_type": "creature", "max_power": 3000, "state": "engaged"}
+    ]
+  },
+  {
+    "id": 70,
+    "slug": "ether_reliquary_gargoyle",
+    "name": "Reliquary Gargoyle",
+    "type": "creature",
+    "element": "Ether",
+    "cost": 6,
+    "power": 5000,
+    "race": "Gargoyle",
+    "text": "**Defender.** When this creature is destroyed, destroy an enemy creature.",
+    "abilities": ["defender"],
+    "effects": [
+      {"trigger": "destroyed", "action": "destroy", "count": 1, "side": "opponent", "zone": "battle", "card_type": "creature"}
+    ]
   }
 ]

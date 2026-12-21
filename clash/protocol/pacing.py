@@ -9,6 +9,7 @@ from clash.rules import (
     BattleFought,
     Blocked,
     BlockingPrevented,
+    CardDeparted,
     CardMoved,
     CardsEngaged,
     CardsReadied,
@@ -27,6 +28,7 @@ from clash.rules import (
     TurnEffectsEnded,
     TurnStarted,
 )
+from clash.rules.events import PUBLIC_ZONES
 from clash.rules.match import STARTING_HAND, STARTING_SAFEGUARDS
 
 # in seconds
@@ -41,6 +43,14 @@ BANNER_TIME = 1.1
 # who goes first is said once, so there is time to read it
 FIRST_PLAYER_TIME = 2.2
 DEAL_TIME = 0.14
+# for cards from the top of a deck to get to the middle of the board, and then to be read there before they go on
+SHOW_FLY_TIME = 0.4
+SHOW_HOLD_TIME = 1.0
+
+
+def is_shown(move: CardMoved) -> bool:
+    """Whether the card is shown to both players on its way, as it comes unseen from a deck to where it lies face up."""
+    return move.source is Zone.DECK and move.destination in PUBLIC_ZONES
 
 
 def together(event: Event) -> object:
@@ -50,7 +60,14 @@ def together(event: Event) -> object:
 
 
 def animation_seconds(events: Iterable[Event]) -> float:
-    return sum(_seconds(next(group)) for _, group in groupby(events, key=together))
+    return sum(_seconds(_longest(group)) for _, group in groupby(events, key=together))
+
+
+def _longest(events: Iterable[Event]) -> Event:
+    """Of events that are shown together, the one that takes the time: a destroyed card that stays where it was takes
+    none."""
+    events = list(events)
+    return next((event for event in events if not (isinstance(event, CardMoved) and event.lingers)), events[0])
 
 
 def deal_seconds() -> float:
@@ -59,7 +76,13 @@ def deal_seconds() -> float:
 
 def _seconds(event: Event) -> float:
     match event:
+        case CardMoved(lingers=True):
+            return 0.0
+        case CardMoved() if is_shown(event):
+            return SHOW_FLY_TIME + SHOW_HOLD_TIME + MOVE_TIME
         case CardMoved():
+            return MOVE_TIME
+        case CardDeparted():
             return MOVE_TIME
         case CardsEngaged(uids=uids) if len(uids) > 1:
             return len(uids) * PAY_TIME

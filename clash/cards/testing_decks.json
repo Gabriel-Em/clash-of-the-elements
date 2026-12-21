@@ -120,5 +120,41 @@
     "Hulor": 4,
     "Jugguro, The Protector": 4,
     "Aegis-Plate Rhino": 4
+  },
+  "Reckless": {
+    "Cinder Charger": 4,
+    "Forge-Breaker Titan": 4,
+    "Ash-Cowl Stalker": 4,
+    "Zrul": 4,
+    "Qroax": 4,
+    "Clothesline Phantom": 4,
+    "Reliquary Gargoyle": 4,
+    "Hulor": 4,
+    "Aegis-Plate Rhino": 4,
+    "Jollish": 4
+  },
+  "Victors": {
+    "Pyre-Blade Duelist": 4,
+    "Abyssal Sentinel": 4,
+    "Runestone Ram": 4,
+    "Diving-Bell Ray": 4,
+    "Clothesline Phantom": 4,
+    "Crosswind Snare": 4,
+    "Jollish": 4,
+    "Qroax": 4,
+    "Volta": 4,
+    "Orkallion": 4
+  },
+  "Harvest": {
+    "Leyline Surge": 4,
+    "Runestone Conduit": 4,
+    "Terra Reclamation": 4,
+    "Grave Hound": 4,
+    "Grave Dredge": 4,
+    "Crypt Gnat": 4,
+    "Reliquary Gargoyle": 4,
+    "Rockoz": 4,
+    "Runestone Ram": 4,
+    "Jugguro, The Protector": 4
   }
 }

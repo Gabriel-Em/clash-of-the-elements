@@ -5,7 +5,17 @@ from table import BY_NAME, ME, OPPONENT, Table, card, engaged
 
 from clash.cards import Action, Condition, Effect, Side, Trigger, Zone
 from clash.client.match_events import apply_event, describe_event
-from clash.rules import CardMoved, DecisionKind, DecisionNeeded, EffectTargeted, IllegalMove, Phase, effects, view_for
+from clash.rules import (
+    CardDeparted,
+    CardMoved,
+    DecisionKind,
+    DecisionNeeded,
+    EffectTargeted,
+    IllegalMove,
+    Phase,
+    effects,
+    view_for,
+)
 
 
 def board(hand, mine=(), theirs=(), **my_zones):
@@ -564,20 +574,17 @@ def test_tsunami_returns_every_opposing_creature_but_no_spells():
 # destroyed together, and what happens then
 
 DRAW_WHEN_DESTROYED = card("Grave Imp", power=1000, effects=[{"trigger": "destroyed", "action": "draw", "count": 1}])
-DESTROY_WHEN_DESTROYED = card(
-    "Spite Imp",
-    power=1000,
-    effects=[
-        {
-            "trigger": "destroyed",
-            "action": "destroy",
-            "count": 1,
-            "side": "opponent",
-            "zone": "battle",
-            "card_type": "creature",
-        }
-    ],
-)
+DESTROY_AS_EFFECT = [
+    {
+        "trigger": "destroyed",
+        "action": "destroy",
+        "count": 1,
+        "side": "opponent",
+        "zone": "battle",
+        "card_type": "creature",
+    }
+]
+DESTROY_WHEN_DESTROYED = card("Spite Imp", power=1000, effects=DESTROY_AS_EFFECT)
 CIRCUIT_IMP = card(
     "Circuit Imp", power=1000, abilities=["circuit"], effects=[{"trigger": "destroyed", "action": "draw", "count": 1}]
 )
@@ -1610,3 +1617,345 @@ def test_iron_vane_weathercock_readies_nothing_when_no_engaged_creature_has_lowe
 
     assert table.match.decision is None or table.option_names() == []
     assert engaged_names(table, ME) == ["Iron-Vane Weathercock", "Higher"]
+
+
+# a destroyed creature stays in its place until what it does about that is done
+
+# 9000 power: whatever attacks it dies
+ROCK = card("Rock", power=9000)
+
+
+def departures(events):
+    return [event.uid for event in events if isinstance(event, CardDeparted)]
+
+
+def fallen(table, player, viewer=ME):
+    """The destroyed cards of a player that are still in their places, as the viewer sees them."""
+    view = view_for(table.match, viewer)
+    return (view.own if player == viewer else view.opponent).fallen
+
+
+def dies_attacking(mine, theirs=(), **zones):
+    """The first of my creatures attacks an engaged rock and dies."""
+    table = Table(Phase.ATTACK, {"battle": list(mine)} | zones, {"battle": [engaged(ROCK), *theirs]})
+    events = table.match.attack_creature(ME, table.match.zones[ME][Zone.BATTLE][0].uid, table.theirs("Rock"))
+    return table, events
+
+
+@pytest.mark.parametrize("viewer", [ME, OPPONENT])
+def test_destroyed_creature_stays_in_its_place_while_its_owner_chooses(viewer):
+    table, events = dies_attacking([DESTROY_WHEN_DESTROYED, "Zrul"])
+    spite = table.mine("Spite Imp", "graveyard")
+
+    [move] = moves(events, "battle", "graveyard")
+    assert move.lingers and not departures(events)
+    [kept] = fallen(table, ME, viewer)
+    assert (kept.uid, kept.index, kept.engaged, kept.power) == (spite, 0, True, 1000)
+    # it is dead: nothing can choose it
+    assert table.option_names() == ["Rock"]
+
+
+def test_destroyed_creature_leaves_once_its_effect_has_acted():
+    table, _ = dies_attacking([DESTROY_WHEN_DESTROYED])
+    spite = table.mine("Spite Imp", "graveyard")
+
+    events = table.choose(table.theirs("Rock"))
+
+    kinds = [type(event) for event in events if isinstance(event, EffectTargeted | CardMoved | CardDeparted)]
+    assert kinds == [EffectTargeted, CardMoved, CardDeparted]
+    assert departures(events) == [spite]
+    assert fallen(table, ME) == ()
+
+
+def test_each_destroyed_creature_leaves_before_the_next_effect_starts():
+    other_spite = card("Other Spite", power=1000, effects=DESTROY_AS_EFFECT)
+    my_spite = card("My Spite", power=1000, effects=DESTROY_AS_EFFECT)
+    table = Table(
+        Phase.ATTACK,
+        {"battle": [my_spite, "Zrul", "Qroax"]},
+        {"battle": [engaged(DESTROY_WHEN_DESTROYED), other_spite]},
+    )
+    table.attack_creature("My Spite", "Spite Imp")
+    mine, theirs = table.mine("My Spite", "graveyard"), table.theirs("Spite Imp", "graveyard")
+    assert [kept.uid for kept in (*fallen(table, ME), *fallen(table, OPPONENT))] == [mine, theirs]
+
+    # mine destroys their other one, and is done
+    events = table.choose(table.theirs("Other Spite"))
+    other = table.theirs("Other Spite", "graveyard")
+    assert departures(events) == [mine]
+    assert (table.match.decision.player, table.option_names()) == (OPPONENT, ["Qroax", "Zrul"])
+
+    # what mine caused comes next, then theirs that died in the battle
+    events = table.choose(table.mine("Zrul"))
+    assert departures(events) == [other]
+    assert [kept.uid for kept in fallen(table, OPPONENT)] == [theirs]
+
+    events = table.choose(table.mine("Qroax"))
+    assert departures(events) == [theirs]
+
+
+def test_destroyed_creature_whose_effect_finds_nothing_leaves_at_once():
+    twin = engaged(card("Twin", power=1000))
+    table = Table(Phase.ATTACK, {"battle": [DESTROY_WHEN_DESTROYED]}, {"battle": [twin]})
+
+    events = table.attack_creature("Spite Imp", "Twin")
+
+    assert departures(events) == [table.mine("Spite Imp", "graveyard")]
+    assert table.match.decision is None
+
+
+# what comes from the top of the deck lies over the card that caused it, as it arrives after it
+@pytest.mark.parametrize("name", ["Crypt Gnat", DRAW_WHEN_DESTROYED])
+def test_destroyed_creature_whose_effect_takes_from_the_deck_leaves_before_it_does(name):
+    mine = {"battle": [name], "deck": ["Zrul", "Flux", "Hulor"]}
+    table = Table(Phase.ATTACK, mine, {"battle": [engaged(ROCK)]})
+
+    events = table.match.attack_creature(ME, table.match.zones[ME][Zone.BATTLE][0].uid, table.theirs("Rock"))
+
+    [left] = moves(events, "battle", "graveyard")
+    assert not left.lingers and not departures(events)
+    assert fallen(table, ME) == ()
+
+
+def test_destroyed_creature_that_leaves_later_lies_on_top_of_what_went_there_meanwhile():
+    table = Table(
+        Phase.ATTACK,
+        {"battle": ["Rockoz"], "graveyard": ["Jollish"]},
+        {"battle": [engaged("Jugguro, The Protector")]},
+    )
+    table.attack_creature("Rockoz", "Jugguro, The Protector")
+    table.match._move(table.find(ME, "Hulor", "deck"), Zone.GRAVEYARD)
+
+    events = table.choose(table.mine("Jollish", "graveyard"))
+    spectator = view_for(table.match, OPPONENT)
+
+    assert departures(events)
+    assert table.names(ME, "graveyard") == ["Hulor", "Rockoz"]
+    assert [shown.card for shown in spectator.opponent.graveyard] == [BY_NAME["Hulor"].id, BY_NAME["Rockoz"].id]
+
+
+def test_creature_without_an_effect_on_its_destruction_leaves_at_once():
+    table, events = dies_attacking(["Zrul"])
+
+    [move] = moves(events, "battle", "graveyard")
+    assert not move.lingers and not departures(events)
+    assert fallen(table, ME) == ()
+
+
+@pytest.mark.parametrize(("leaving", "index"), [("Left", 0), ("Right", 1)])
+def test_destroyed_creature_keeps_its_place_between_those_that_stay(leaving, index):
+    left, right = card("Left", power=500), card("Right", power=500)
+    breaker = card("Breaker", power=1000, effects=DESTROY_AS_EFFECT)
+    table = Table(Phase.ATTACK, {"battle": [left, breaker, right]}, {"battle": [engaged(ROCK)]})
+    table.attack_creature("Breaker", "Rock")
+    assert fallen(table, ME)[0].index == 1
+
+    instance = table.find(ME, leaving, "battle")
+    table.match._move(instance, Zone.GRAVEYARD)
+
+    assert fallen(table, ME)[0].index == index
+
+
+def test_revive_is_done_once_the_creature_is_back_and_before_what_it_does_when_summoned():
+    table = Table(
+        Phase.ATTACK,
+        {"battle": ["Eliondrox"]},
+        {"battle": [engaged("Rockoz")], "graveyard": ["Murriephan, The Puny"], "mana": ["Volta", "Volta"]},
+    )
+    table.attack_creature("Eliondrox", "Rockoz")
+    rockoz = table.theirs("Rockoz", "graveyard")
+    assert [kept.uid for kept in fallen(table, OPPONENT)] == [rockoz]
+
+    events = table.choose(table.theirs("Murriephan, The Puny", "graveyard"))
+
+    # Murriephan asks which mana to return
+    assert table.match.decision.kind is DecisionKind.CHOOSE_CARDS
+    assert departures(events) == [rockoz]
+    assert fallen(table, OPPONENT) == ()
+
+
+def test_destroyed_creature_that_is_brought_back_before_its_effect_does_not_leave_twice():
+    reviver = card(
+        "Reviver",
+        power=1000,
+        effects=[
+            {"trigger": "destroyed", "action": "move", "count": 1, "side": "own", "zone": "graveyard",
+             "destination": "battle", "card_type": "creature"}
+        ],
+    )  # fmt: skip
+    waiting = card("Waiting", power=1000, effects=DESTROY_AS_EFFECT)
+    table = Table(Phase.ATTACK, {"battle": [reviver, waiting]}, {"battle": [engaged(ROCK)]})
+    table.match._destroy(list(table.match.zones[ME][Zone.BATTLE]))
+    events = table.match._run(table.match._resolve_pending())
+
+    events = table.choose(table.mine("Waiting", "graveyard"))
+
+    waiting_uid = table.mine("Waiting", "battle")
+    assert waiting_uid not in departures(events)
+    # its own effect still happens
+    assert table.option_names() == ["Rock"]
+    assert fallen(table, ME) == ()
+
+
+def test_creature_destroyed_into_mana_stays_in_its_place_as_well():
+    spite = card("Mana Spite", power=1000, effects=DESTROY_AS_EFFECT)
+    table, events = dies_attacking([(spite, {"mana_on_destroy": True})])
+
+    [move] = moves(events, "battle", "mana")
+    assert move.lingers
+    assert [kept.uid for kept in fallen(table, ME)] == [move.new_uid]
+
+
+def test_nothing_stays_in_its_place_after_a_surrender():
+    table, _ = dies_attacking([DESTROY_WHEN_DESTROYED])
+
+    table.match.surrender(OPPONENT)
+
+    assert fallen(table, ME) == ()
+
+
+# cards from the top of the deck
+
+
+def stacked(*names):
+    """A deck with these cards on top, the first one first."""
+    return list(names)
+
+
+@pytest.mark.parametrize(("deck", "milled"), [(["Zrul", "Flux", "Hulor"], ["Zrul", "Flux"]), (["Zrul"], ["Zrul"])])
+def test_grave_hound_puts_the_top_two_cards_into_the_graveyard(deck, milled):
+    table = board("Grave Hound", deck=deck)
+
+    table.play("Grave Hound")
+
+    assert table.match.decision is None
+    assert table.names(ME, "graveyard") == milled
+    assert table.names(ME, "deck") == deck[2:]
+
+
+def test_crypt_gnat_puts_the_top_two_cards_into_the_graveyard_when_it_is_destroyed():
+    mine = {"battle": ["Crypt Gnat"], "deck": ["Zrul", "Flux", "Hulor"]}
+    table = Table(Phase.ATTACK, mine, {"battle": [engaged(ROCK)]})
+
+    table.attack_creature("Crypt Gnat", "Rock")
+
+    assert table.names(ME, "graveyard") == ["Crypt Gnat", "Zrul", "Flux"]
+    assert table.names(ME, "deck") == ["Hulor"]
+
+
+@pytest.mark.parametrize("name", ["Runestone Conduit", "Leyline Surge"])
+def test_the_top_card_of_the_deck_goes_to_the_mana_zone_ready(name):
+    table = board(name, deck=["Flux", "Hulor"])
+
+    table.play(name)
+
+    mana = table.match.zones[ME][Zone.MANA]
+    assert (mana[-1].card.name, mana[-1].engaged) == ("Flux", False)
+    assert table.names(ME, "deck") == ["Hulor"]
+
+
+@pytest.mark.parametrize("name", ["Runestone Conduit", "Leyline Surge", "Grave Hound"])
+def test_nothing_is_taken_from_an_empty_deck(name):
+    table = board(name, deck=[])
+
+    table.play(name)
+
+    assert len(table.names(ME, "mana")) == 10
+    assert table.match.decision is None
+
+
+def test_leyline_surge_is_played_for_free_from_a_broken_safeguard():
+    table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"safeguards": ["Leyline Surge"], "deck": ["Flux", "Hulor"]})
+    table.attack_safeguards("Zrul", 1)
+
+    table.choose(table.safeguards(1)[0])
+
+    assert table.names(OPPONENT, "mana") == ["Flux"]
+    assert table.names(OPPONENT, "graveyard") == ["Leyline Surge"]
+
+
+def test_terra_reclamation_returns_two_mana_and_then_puts_two_cards_into_mana():
+    table = board("Terra Reclamation", deck=["Flux", "Qroax", "Hulor"])
+    table.play("Terra Reclamation")
+    chosen = [mana.uid for mana in table.match.zones[ME][Zone.MANA][:2]]
+    assert (table.match.decision.minimum, table.match.decision.maximum) == (2, 2)
+
+    table.choose(*chosen)
+
+    assert table.names(ME, "hand") == ["Volta", "Volta"]
+    assert table.names(ME, "mana")[-2:] == ["Flux", "Qroax"]
+    assert len(table.names(ME, "mana")) == 10
+    assert table.names(ME, "deck") == ["Hulor"]
+
+
+def test_grave_dredge_can_return_what_it_has_just_put_into_the_graveyard():
+    table = board("Grave Dredge", deck=["Zrul", "Black Plague", "Flux", "Hulor"])
+    table.play("Grave Dredge")
+
+    assert table.option_names() == ["Flux", "Zrul"]
+    table.choose(table.mine("Zrul", "graveyard"))
+
+    assert table.names(ME, "hand") == ["Zrul"]
+    assert table.names(ME, "graveyard") == ["Black Plague", "Flux", "Grave Dredge"]
+
+
+def test_grave_dredge_without_a_creature_to_return_only_fills_the_graveyard():
+    table = board("Grave Dredge", deck=["Black Plague"])
+
+    table.play("Grave Dredge")
+
+    assert table.match.decision is None
+    assert table.names(ME, "graveyard") == ["Black Plague", "Grave Dredge"]
+
+
+# destroyed creatures that act on the other side
+
+
+@pytest.mark.parametrize(
+    ("target", "can_be_chosen"),
+    [
+        (engaged(card("Small", power=3000)), True),
+        (engaged(card("Small", power=3500)), False),
+        (card("Small", power=3000), False),
+    ],
+)
+def test_ash_cowl_stalker_destroys_an_engaged_creature_of_3000_or_less(target, can_be_chosen):
+    table = Table(Phase.ATTACK, {"battle": ["Ash-Cowl Stalker"]}, {"battle": [engaged(ROCK), target]})
+
+    table.attack_creature("Ash-Cowl Stalker", "Rock")
+
+    assert bool(table.match.decision) is can_be_chosen
+    if can_be_chosen:
+        table.choose(table.theirs("Small"))
+        assert table.names(OPPONENT, "battle") == ["Rock"]
+
+
+def test_reliquary_gargoyle_destroys_any_enemy_creature_when_it_is_destroyed():
+    table = Table(Phase.ATTACK, {"battle": ["Reliquary Gargoyle"]}, {"battle": [engaged(ROCK), "Zrul"]})
+    table.attack_creature("Reliquary Gargoyle", "Rock")
+
+    assert table.option_names() == ["Rock", "Zrul"]
+    table.choose(table.theirs("Rock"))
+
+    assert table.names(OPPONENT, "battle") == ["Zrul"]
+
+
+def test_clothesline_phantom_returns_an_engaged_enemy_creature_when_it_is_destroyed():
+    table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"battle": [engaged("Clothesline Phantom")]})
+    table.attack_creature("Zrul", "Clothesline Phantom")
+
+    assert table.match.decision.player == OPPONENT
+    assert table.option_names() == ["Zrul"]
+    table.choose(table.mine("Zrul"))
+
+    assert table.names(ME, "hand") == ["Zrul"]
+
+
+def test_an_attacker_that_readies_itself_first_escapes_clothesline_phantom():
+    table = Table(Phase.ATTACK, {"battle": ["Pyre-Blade Duelist"]}, {"battle": [engaged("Clothesline Phantom")]})
+
+    table.attack_creature("Pyre-Blade Duelist", "Clothesline Phantom")
+
+    assert table.match.decision is None
+    assert table.names(ME, "battle") == ["Pyre-Blade Duelist"]
+    assert not table.find(ME, "Pyre-Blade Duelist").engaged

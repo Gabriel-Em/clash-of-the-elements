@@ -8,10 +8,11 @@ from dataclasses import fields, is_dataclass, replace
 import pytest
 from table import CARDS, ME, OPPONENT
 
-from clash.cards import CardType, Zone
+from clash.cards import Ability, CardType, Zone
 from clash.cards.decks import DECK_SIZE, MAX_COPIES, load_premade_decks, load_testing_decks
 from clash.client.match_events import apply_event
 from clash.rules import (
+    CardDeparted,
     CardMoved,
     CardsEngaged,
     CardsReadied,
@@ -32,7 +33,8 @@ SHOWN_ZONES = [Zone.HAND, Zone.MANA, Zone.BATTLE, Zone.SAFEGUARDS, Zone.GRAVEYAR
 # every number that is not listed here counts as the number of a card, so that a new field can't hide a leak
 OTHER_NUMBERS = frozenset(
     "player turn owner active_player winner card revealed_card safeguard_number deck_count hand_count minimum maximum"
-    " attacker_power defender_power count max_power max_cost minimum_mana amount power cost bloodthirst".split()
+    " attacker_power defender_power count max_power max_cost minimum_mana amount power cost bloodthirst"
+    " index fallen_power".split()
 )
 
 
@@ -95,6 +97,12 @@ class Spectator:
                         self.cards[new_uid] = card
                     self.engaged.discard(uid)
                     self.granted.discard(uid)
+                case CardDeparted(uid=uid, owner=owner):
+                    # a destroyed card that was waited for arrives last
+                    for zone in (Zone.GRAVEYARD, Zone.MANA):
+                        if uid in self.zones[owner, zone]:
+                            self.zones[owner, zone].remove(uid)
+                            self.zones[owner, zone].append(uid)
                 case CardsEngaged(uids=uids):
                     self.engaged.update(uids)
                 case CardsReadied(uids=uids) | ReadiedByEffect(uids=uids):
@@ -154,7 +162,13 @@ def check_rules(match, owned_cards):
         assert len(set(decision.options)) == len(decision.options)
     else:
         actions = match.actions(match.active_player)
-        assert actions.next_phase or actions.end_turn
+        # only a reckless creature that can attack keeps the turn from ending
+        assert actions.next_phase or actions.end_turn or reckless_attacks(match, actions)
+
+
+def reckless_attacks(match, actions):
+    battle = {card.uid: card for card in match.zones[match.active_player][Zone.BATTLE]}
+    return [attack for attack in actions.attacks if Ability.RECKLESS in match.abilities(battle[attack.attacker])]
 
 
 def random_deck(rng):
@@ -170,7 +184,8 @@ def random_command(match, rng, attack_rate):
 
     player = match.active_player
     actions = match.actions(player)
-    if rng.random() < (attack_rate if actions.attacks else 0.9):
+    forced = not (actions.next_phase or actions.end_turn)
+    if forced or rng.random() < (attack_rate if actions.attacks else 0.9):
         if actions.play_as_mana:
             return match.play_mana, (player, rng.choice(actions.play_as_mana))
         if actions.play:

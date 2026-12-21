@@ -708,3 +708,88 @@ def test_leviathan_nexus_breaks_two_safeguards_and_can_not_be_blocked():
     table.attack_safeguards("Leviathan Nexus", 1, 2)
 
     assert table.match.decision.kind is DecisionKind.ORDER_SAFEGUARDS
+
+
+# the cards that act on winning a battle, and those that have to attack
+
+
+def test_pyre_blade_duelist_is_readied_by_winning_and_not_by_breaking_a_safeguard():
+    table = attack_table(["Pyre-Blade Duelist"], [engaged("Zrul")])
+    table.attack_creature("Pyre-Blade Duelist", "Zrul")
+    assert not table.find(ME, "Pyre-Blade Duelist").engaged
+
+    table.attack_safeguards("Pyre-Blade Duelist", 1)
+    table.choose()
+
+    assert table.find(ME, "Pyre-Blade Duelist").engaged
+
+
+def test_abyssal_sentinel_blocks_with_6000_and_draws_for_the_win():
+    attacker = card("Attacker", power=5500)
+    table = attack_table([attacker], ["Abyssal Sentinel"])
+    table.attack_safeguards("Attacker", 1)
+
+    table.choose(table.theirs("Abyssal Sentinel"))
+
+    assert table.names(OPPONENT, "battle") == ["Abyssal Sentinel"]
+    assert hand_sizes(table) == (0, 1)
+
+
+def test_runestone_ram_puts_a_card_into_mana_when_it_wins():
+    table = attack_table(["Runestone Ram"], [engaged("Qroax")])
+
+    table.attack_creature("Runestone Ram", "Qroax")
+
+    assert table.names(ME, "mana")[-1] == "Hulor"
+    assert len(table.names(ME, "deck")) == 4
+
+
+def test_diving_bell_ray_returns_an_enemy_creature_when_its_block_wins():
+    table = attack_table(["Zrul", "Flux"], ["Diving-Bell Ray"])
+    table.attack_safeguards("Zrul", 1)
+    table.choose(table.theirs("Diving-Bell Ray"))
+
+    assert table.match.decision.player == OPPONENT
+    table.choose(table.mine("Flux"))
+
+    assert table.names(ME, "hand") == ["Flux"]
+
+
+@pytest.mark.parametrize(("power", "blocks"), [(3000, False), (3500, True)])
+def test_forge_breaker_titan_can_not_be_blocked_by_3000_or_less(power, blocks):
+    wall = card("Wall", power=power, abilities=["defender"])
+    table = attack_table(["Forge-Breaker Titan"], [wall])
+
+    table.attack_safeguards("Forge-Breaker Titan", 1)
+
+    assert (table.match.decision.kind is DecisionKind.BLOCK) is blocks
+
+
+@pytest.mark.parametrize("name", ["Cinder Charger", "Forge-Breaker Titan", "Ash-Cowl Stalker"])
+def test_the_turn_can_not_end_before_a_reckless_card_has_attacked(name):
+    table = attack_table([name])
+
+    with pytest.raises(IllegalMove, match=f"{name} has to attack first"):
+        table.match.end_turn(ME)
+
+
+def test_player_is_told_which_creatures_still_have_to_attack():
+    table = Table(
+        Phase.ATTACK,
+        {"battle": ["Cinder Charger", "Zrul", engaged("Ash-Cowl Stalker"), sick("Forge-Breaker Titan")]},
+    )
+    charger = table.mine("Cinder Charger")
+
+    assert table.match.actions(ME).must_attack == (charger,)
+
+    table.attack_safeguards("Cinder Charger", 1)
+    table.choose()
+
+    assert table.match.actions(ME).must_attack == ()
+    assert table.match.actions(ME).end_turn
+
+
+def test_nothing_has_to_attack_before_the_attack_phase():
+    table = Table(Phase.SUMMON, {"battle": ["Cinder Charger"]})
+
+    assert table.match.actions(ME).must_attack == ()

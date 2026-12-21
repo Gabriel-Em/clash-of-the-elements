@@ -1,3 +1,4 @@
+import math
 import time
 from collections import deque
 from collections.abc import Callable, Mapping, Sequence
@@ -93,6 +94,9 @@ GUARD_LIGHT, GUARD_EDGE_LIGHT = 22, 8
 AIMED_LIGHT = ((44, 0.7), (26, 0.55))
 # how far under the rim of the frame that light begins: its inner edge is hard, and would show beside the rim
 AIMED_LIGHT_UNDER = 2
+# in seconds: how often a creature that has to attack shakes and for how long, then how far in pixels and how fast
+SHAKE_EVERY, SHAKE_TIME = 2.0, 0.5
+SHAKE_REACH, SHAKES_A_SECOND = 7, 9
 # of every frame, for making images of cards before they appear
 PREPARING_TIME = 0.003
 PHASE_BUTTON_ICONS = {
@@ -528,7 +532,7 @@ class MatchScreen(Screen):
                 moves.release(self._spot_at(event.pos), event.pos)
                 self._keep_drop(carried)
             elif self._pressed_source and (placed := self._card_at(event.pos)):
-                self.controls.click(placed.view.uid)
+                self._choose(placed)
             self._pressed_source = False
         elif event.type == pygame.MOUSEBUTTONDOWN and event.button == pygame.BUTTON_RIGHT:
             if moves.holding is not None:
@@ -583,7 +587,15 @@ class MatchScreen(Screen):
         if not (placed and placed.zone is Zone.HAND) and self.board.is_graveyard(position):
             self._open_graveyards()
         elif placed:
+            self._choose(placed)
+
+    def _choose(self, placed: PlacedCard) -> None:
+        """A click on a card of the board. A destroyed one is only chosen where it went, in the graveyards, and says so
+        to whoever tries."""
+        if placed.fallen_power is None:
             self.controls.click(placed.view.uid)
+        elif reason := self.controls.why_dead_card_is_refused(placed.view.uid):
+            self.controls.moves.refuse(reason)
 
     def _keep_drop(self, carried: PlacedCard | None) -> None:
         """A card that was played waits where it was let go, instead of jumping back into the hand first, and so does a
@@ -652,6 +664,9 @@ class MatchScreen(Screen):
         if not self._graveyards and not (placed and placed.zone is Zone.HAND) and self.board.is_graveyard(position):
             return Cursor.POINT
         choice = self.controls.choice
+        is_dead = placed is not None and placed.fallen_power is not None
+        if is_dead and self.controls.why_dead_card_is_refused(placed.view.uid):
+            return Cursor.FORBIDDEN
         if placed and placed.view.uid in self.controls.clickable:
             return Cursor.TARGET if choice and choice.aimed and not choice.in_tray else Cursor.POINT
         if placed and choice and not self.controls.waiting:
@@ -689,6 +704,8 @@ class MatchScreen(Screen):
         else:
             self._reveal_time += seconds
         self.controls.moves.pass_time(seconds)
+        self.controls.shaking_for += seconds
+        self.controls.shake = _shake(self.controls.shaking_for)
         shown = self._stage.view
         self._stage.advance(seconds)
         self._slide_portraits(seconds)
@@ -1151,11 +1168,12 @@ class MatchScreen(Screen):
             if not button:
                 continue
             passes = index == pass_place
-            ends = passes and button.text == texts.END_TURN
+            ends = passes and button.text == texts.END_TURN and not button.waits
             primary = button.primary or ends or passes and nothing_else
             kind = skin.Kind.PRIMARY if primary else skin.Kind.SECONDARY
             beat = pulse() if passes and nothing_else else 0.0
-            skin.draw_button(painter, widget, kind, PHASE_BUTTON_ICONS.get(button.text), pulse=beat, calm=calm)
+            icon = PHASE_BUTTON_ICONS.get(button.text)
+            skin.draw_button(painter, widget, kind, icon, pulse=beat, calm=calm, waits=button.waits)
         skin.draw_button(painter, self._close_button, skin.Kind.SECONDARY, calm=calm)
         skin.draw_button(painter, self._tray_confirm, skin.Kind.PRIMARY, calm=calm)
         skin.draw_button(painter, self._surrender_button, skin.Kind.DANGER, "icon_surrender", calm=calm)
@@ -1167,6 +1185,15 @@ def _ends_the_attack(event: Event, attacker: int) -> bool:
     if isinstance(event, CardMoved):
         return event.uid == attacker or event.source is Zone.SAFEGUARDS
     return isinstance(event, Blocked | BattleFought | TurnStarted | GameOver)
+
+
+def _shake(seconds: float) -> int:
+    """How far to the side a creature that has to attack is, this long after it began to shake: a short shake that dies
+    down, again and again."""
+    since = seconds % SHAKE_EVERY
+    if since >= SHAKE_TIME:
+        return 0
+    return round(SHAKE_REACH * (1 - since / SHAKE_TIME) * math.sin(since * SHAKES_A_SECOND * 2 * math.pi))
 
 
 def _eased(progress: float) -> float:
