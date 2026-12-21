@@ -1667,7 +1667,7 @@ def test_destroyed_creature_leaves_once_its_effect_has_acted():
     assert fallen(table, ME) == ()
 
 
-def test_each_destroyed_creature_leaves_before_the_next_effect_starts():
+def test_destroyed_creatures_act_and_leave_one_by_one_in_the_order_in_which_they_were_destroyed():
     other_spite = card("Other Spite", power=1000, effects=DESTROY_AS_EFFECT)
     my_spite = card("My Spite", power=1000, effects=DESTROY_AS_EFFECT)
     table = Table(
@@ -1683,15 +1683,29 @@ def test_each_destroyed_creature_leaves_before_the_next_effect_starts():
     events = table.choose(table.theirs("Other Spite"))
     other = table.theirs("Other Spite", "graveyard")
     assert departures(events) == [mine]
-    assert (table.match.decision.player, table.option_names()) == (OPPONENT, ["Qroax", "Zrul"])
+    # theirs that died in the battle was destroyed before the one that mine has just destroyed
+    assert (table.match.decision.player, table.match.decision.source) == (OPPONENT, theirs)
 
-    # what mine caused comes next, then theirs that died in the battle
     events = table.choose(table.mine("Zrul"))
-    assert departures(events) == [other]
-    assert [kept.uid for kept in fallen(table, OPPONENT)] == [theirs]
+    assert departures(events) == [theirs]
+    assert (table.match.decision.player, table.match.decision.source) == (OPPONENT, other)
 
     events = table.choose(table.mine("Qroax"))
-    assert departures(events) == [theirs]
+    assert departures(events) == [other]
+
+
+def test_gargoyle_that_died_in_the_battle_chooses_before_the_stalker_that_the_other_one_destroys():
+    table = Table(
+        Phase.ATTACK,
+        {"battle": ["Reliquary Gargoyle", engaged("Zrul"), engaged("Qroax")]},
+        {"battle": [engaged("Reliquary Gargoyle"), engaged("Ash-Cowl Stalker"), "Zrul"]},
+    )
+    table.attack_creature("Reliquary Gargoyle", "Reliquary Gargoyle")
+
+    table.choose(table.theirs("Ash-Cowl Stalker"))
+
+    decision = table.match.decision
+    assert (decision.player, decision.source) == (OPPONENT, table.theirs("Reliquary Gargoyle", "graveyard"))
 
 
 def test_destroyed_creature_whose_effect_finds_nothing_leaves_at_once():

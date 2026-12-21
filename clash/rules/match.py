@@ -8,7 +8,7 @@ The match keeps the paused generator until `answer` is called.
 """
 
 import random
-from collections import Counter
+from collections import Counter, deque
 from collections.abc import Generator, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import cast
@@ -186,7 +186,10 @@ class Match:
         # while an attack goes on, for Bloodthirst and Fortify
         self._attacker: CardInstance | None = None
         self._blocker: CardInstance | None = None
-        self._pending: list[_Pending] = []
+        # in the order in which they resolve
+        self._pending: deque[_Pending] = deque()
+        # what the step that is being resolved has triggered, which has no order yet
+        self._triggered: list[_Pending] = []
         # by player
         self._fallen: tuple[list[Fallen], ...] = tuple([] for _ in decks)
         # the destroyed card whose last effect is resolving
@@ -543,7 +546,8 @@ class Match:
         self._flow = None
         self.decision = None
         self._attacker = self._blocker = None
-        self._pending = []
+        self._pending.clear()
+        self._triggered = []
         for fallen in self._fallen:
             fallen.clear()
         self._departing = None
@@ -794,24 +798,26 @@ class Match:
         """Whether the card does anything about the trigger besides taking cards from the top of its owner's deck. Those
         arrive after it, so they must not be seen to get anywhere before it does."""
         effects = [effect for effect in source.card.effects if effect.trigger is trigger]
-        self._pending += [_Pending(source, effect, position, source.object_number) for effect in effects]
+        self._triggered += [_Pending(source, effect, position, source.object_number) for effect in effects]
         return any(effect.action is not Action.DRAW and effect.zone is not Zone.DECK for effect in effects)
 
     def _resolve_pending(self) -> Flow:
-        """The active player's triggers first, each player's from left to right. What one causes comes right after
-        it."""
-        while self._pending:
-            batch = sorted(
-                self._pending, key=lambda pending: (pending.source.owner != self.active_player, pending.position)
+        """In the order in which they triggered: what one causes waits behind what was already waiting. Of those that
+        triggered together, the active player's come first, each player's from left to right."""
+        while self._pending or self._triggered:
+            self._pending.extend(
+                sorted(
+                    self._triggered,
+                    key=lambda pending: (pending.source.owner != self.active_player, pending.position),
+                )
             )
-            self._pending = []
-            for index, pending in enumerate(batch):
-                is_last = not any(other.source is pending.source for other in batch[index + 1 :])
-                if pending.effect.trigger is Trigger.DESTROYED and is_last:
-                    self._departing = pending
-                yield from effects.resolve(self, pending.effect, pending.source, pending.object_number)
-                self._depart()
-                yield from self._resolve_pending()
+            self._triggered = []
+            pending = self._pending.popleft()
+            is_last = not any(other.source is pending.source for other in self._pending)
+            if pending.effect.trigger is Trigger.DESTROYED and is_last:
+                self._departing = pending
+            yield from effects.resolve(self, pending.effect, pending.source, pending.object_number)
+            self._depart()
 
     def _draw(self, player: int) -> None:
         deck = self.zones[player][Zone.DECK]
