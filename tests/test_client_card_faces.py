@@ -303,6 +303,7 @@ def test_face_has_the_size_that_was_asked_for(face, width):
     assert image.get_size() == (width, round(width * 1.4))
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize(
     "card",
     [*LISTED, *CARDS.values()],

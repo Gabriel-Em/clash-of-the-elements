@@ -275,6 +275,7 @@ def match_window(port, by_clicks=False):
 WHOLE_MATCH_TIME = 120
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("by_clicks", [False, True], ids=["by dragging", "by clicking"])
 def test_whole_match_is_played_with_the_mouse_and_interrupted(tmp_path, by_clicks):
     database = tmp_path / "test.sqlite3"

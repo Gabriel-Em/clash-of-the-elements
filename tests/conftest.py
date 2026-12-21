@@ -29,6 +29,23 @@ def display():
     pygame.quit()
 
 
+def pytest_collection_modifyitems(config, items):
+    """With SHARD=i/n, only every n-th test from the i-th is run, so that n runs at once together run each test once."""
+    shard = os.environ.get("SHARD")
+    if shard is None:
+        return
+    try:
+        index, count = (int(part) for part in shard.split("/"))
+        if not 0 <= index < count:
+            raise ValueError
+    except ValueError:
+        raise pytest.UsageError(f"SHARD is {shard!r}; it has to be like 0/4, with the number below the count") from None
+    kept = items[index::count]
+    chosen = set(map(id, kept))
+    config.hook.pytest_deselected(items=[item for item in items if id(item) not in chosen])
+    items[:] = kept
+
+
 def pytest_collection_finish():
     # what is loaded by now stays to the end, so looking through it after every test would only take time
     gc.freeze()

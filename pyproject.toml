@@ -19,6 +19,7 @@ testpaths = ["tests"]
 pythonpath = ["."]
 # SDL's dummy video driver, used by the tests, has no hardware renderer
 filterwarnings = ["ignore:no fast renderer available"]
+markers = ["slow: takes more than ten seconds, and is left out by -m 'not slow'"]
 
 [dependency-groups]
 dev = [

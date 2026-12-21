@@ -362,6 +362,17 @@ uv run pytest
 ```
 The tests don't open a window, so they also run on a machine without a screen.
 
+A whole run takes about 8 minutes in one process. `tools.run_tests` runs the tests in several processes at once:
+```
+uv run python -m tools.run_tests              all the tests in 4 processes, about 3 minutes
+uv run python -m tools.run_tests --shards 6   in 6 processes
+uv run python -m tools.run_tests --quick      without the tests marked slow, for the time spent working
+uv run python -m tools.run_tests --rules      the tests that need no window, under a minute
+uv run python -m tools.run_tests -k flies_back   only the tests that match, in seconds
+uv run python -m tools.run_tests --check      whether the files have passed all the tests as they are now
+```
+A run of all the tests that passes remembers the files it tested in `.tested_tree`, and `--check` says whether they are still the same. Runs of some of the tests never change it. Each process takes up to 3 GB under the memory guard below, so use fewer when the machine has little free.
+
 The tests also run [Ruff](https://docs.astral.sh/ruff/), which looks for likely mistakes, and [mypy](https://mypy-lang.org), which checks the types. To run them alone:
 ```
 uv run ruff check

@@ -275,6 +275,7 @@ def test_cards_without_numbers_each_have_their_own_animation():
     assert len({tuple(start.center) for start, _ in travels}) == 3
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("player", [ME, OPPONENT])
 def test_server_allows_exactly_as_much_time_as_the_animations_take(player):
     def watch(match, events):

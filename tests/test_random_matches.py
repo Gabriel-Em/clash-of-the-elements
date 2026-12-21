@@ -244,6 +244,7 @@ def play_random_match(seed, started=lambda match: None, watch=lambda match, even
 DRAWN_SEED = 209
 
 
+@pytest.mark.slow
 def test_random_matches_keep_every_rule():
     matches = [play_random_match(seed) for seed in (*range(100), DRAWN_SEED)]
 
@@ -254,6 +255,7 @@ def test_random_matches_keep_every_rule():
     assert any(not zones[Zone.DECK] for match in matches for zones in match.zones)
 
 
+@pytest.mark.slow
 def test_no_hidden_card_has_a_number_that_the_player_was_ever_sent():
     for seed in range(60):
         sent = {ME: set(), OPPONENT: set()}
@@ -290,6 +292,7 @@ def test_matches_go_on_with_empty_decks():
     assert match.result.reason == "draw"
 
 
+@pytest.mark.slow
 def test_random_matches_with_the_testing_decks_keep_every_rule():
     decks = list(load_testing_decks(CARDS).values())
 
