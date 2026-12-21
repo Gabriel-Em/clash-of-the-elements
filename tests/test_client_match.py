@@ -6,7 +6,7 @@ from table import ANY_DECK, BY_NAME, CARDS, ME, OPPONENT, Table, engaged, sick
 from window import NoScreen, Window
 
 from clash.cards import Ability, Element, Zone
-from clash.client import board, layout, match_panels, style
+from clash.client import board, layout, match_overlays, match_panels, style
 from clash.client import board as board_module
 from clash.client.animation import Glide, Return
 from clash.client.board import (
@@ -608,7 +608,7 @@ def test_attacking_the_opponent_on_their_portrait_that_comes_in_when_a_creature_
     table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"safeguards": [], "hand": hand})
     window = MatchWindow(table)
     zrul = window.card_position(table.mine("Zrul", "battle"))
-    assert window.screen._portrait[False] == 0
+    assert window.screen.overlays.portrait[False] == 0
     window.drag(zrul, OPPONENT_PLATE.center)
     assert window.sent == []
     # where the hand hangs is no target any longer, with cards in it or without, away from the portrait
@@ -617,7 +617,7 @@ def test_attacking_the_opponent_on_their_portrait_that_comes_in_when_a_creature_
 
     window.click_card(table.mine("Zrul", "battle"))
     window.frames(30)
-    assert window.screen._portrait[False] == 1.0
+    assert window.screen.overlays.portrait[False] == 1.0
     assert cursor_at(window, layout.OPPONENT_PORTRAIT.center) == Cursor.ATTACK
     window.click_at(layout.OPPONENT_PORTRAIT.center)
 
@@ -628,7 +628,7 @@ def portrait_progress(window, own, frames=1, step=0.02):
     values = []
     for _ in range(frames):
         window.app.step(step)
-        values.append(window.screen._portrait[own])
+        values.append(window.screen.overlays.portrait[own])
     return values
 
 
@@ -660,13 +660,13 @@ def test_the_portrait_goes_out_after_the_attack_that_was_blocked_is_settled():
     events = table.attack_player("Zrul")
     window.receive(m.MatchUpdate(tuple(event.seen_by(ME) for event in events), view_for(table.match, ME)))
     window.frames(60)
-    assert window.screen._portrait[False] == 1.0
+    assert window.screen.overlays.portrait[False] == 1.0
 
     events = table.match.answer(OPPONENT, [table.theirs("Jugguro, The Protector")])
     window.receive(m.MatchUpdate(tuple(event.seen_by(ME) for event in events), view_for(table.match, ME)))
     window.frames(100)
 
-    assert window.screen._portrait[False] == 0.0
+    assert window.screen.overlays.portrait[False] == 0.0
 
 
 def test_the_portrait_stays_while_the_question_about_the_attack_is_open():
@@ -682,7 +682,7 @@ def test_the_portrait_stays_while_the_question_about_the_attack_is_open():
     assert set(shown) == {1.0}
     window.answer("Cancel")
     window.frames(60)
-    assert window.screen._portrait[False] == 0.0
+    assert window.screen.overlays.portrait[False] == 0.0
 
 
 def test_the_hand_of_the_opponent_slides_out_of_view_as_their_portrait_slides_in(monkeypatch):
@@ -702,7 +702,7 @@ def test_the_hand_of_the_opponent_slides_out_of_view_as_their_portrait_slides_in
             painter,
             window.screen.controls,
             None,
-            hand_lift=round(window.screen._portrait[False] * layout.OPPONENT_HAND_SLIDE),
+            hand_lift=round(window.screen.overlays.portrait[False] * layout.OPPONENT_HAND_SLIDE),
         )
         return [center for center in cards if layout.OPPONENT_HAND.left <= center[0] <= layout.OPPONENT_HAND.right]
 
@@ -739,13 +739,13 @@ def test_the_portrait_of_the_opponent_goes_out_again_when_the_creature_is_let_go
     window = MatchWindow(table)
     window.click_card(table.mine("Zrul", "battle"))
     window.frames(30)
-    assert window.screen._portrait[False] == 1.0
+    assert window.screen.overlays.portrait[False] == 1.0
 
     window.press(pygame.K_ESCAPE)
     window.frames(30)
 
-    assert window.screen._portrait[False] == 0.0
-    assert window.screen._spot_at(layout.OPPONENT_PORTRAIT.center) is not Area.OPPONENT
+    assert window.screen.overlays.portrait[False] == 0.0
+    assert window.screen.pointer.spot_at(layout.OPPONENT_PORTRAIT.center) is not Area.OPPONENT
 
 
 def test_the_portrait_is_not_there_for_creatures_that_cannot_attack_the_opponent_or_while_they_have_safeguards():
@@ -755,7 +755,7 @@ def test_the_portrait_is_not_there_for_creatures_that_cannot_attack_the_opponent
     window.click_card(table.mine("Zrul", "battle"))
     window.frames(30)
 
-    assert window.screen._portrait[False] == 0.0
+    assert window.screen.overlays.portrait[False] == 0.0
 
 
 def test_the_portrait_of_the_opponent_glows_red_while_the_arrow_is_over_it(monkeypatch):
@@ -766,12 +766,12 @@ def test_the_portrait_of_the_opponent_glows_red_while_the_arrow_is_over_it(monke
     painter, lights = Painter(Written()), []
     monkeypatch.setattr(painter, "disc", lambda center, radius, color, **options: lights.append((color, options)))
 
-    window.screen._draw_portraits(painter)
+    window.screen.overlays.draw_portraits(painter)
     # faintly, as anything that the arrow can reach
     assert [(color, options["light"]) for color, options in lights] == [(TARGET.color, TARGET.strength)]
     lights.clear()
     window.hover(layout.OPPONENT_PORTRAIT.center)
-    window.screen._draw_portraits(painter)
+    window.screen.overlays.draw_portraits(painter)
 
     # two wide lights below full strength: bright, without burning to white over the frame
     assert [(color, options["light"], options["reach"]) for color, options in lights] == [
@@ -880,7 +880,7 @@ def test_arrow_runs_from_the_card_whose_effect_chooses_to_the_mouse_and_the_curs
     zrul, flux = window.card_position(table.theirs("Zrul")), window.card_position(table.theirs("Flux"))
 
     assert cursor_at(window, zrul) == Cursor.TARGET
-    assert window.screen._choice_arrow(window.screen.board, zrul) == (
+    assert window.screen.overlays.choice_arrow(window.screen.board, zrul) == (
         rect_of(window, table.mine("Baraq", "battle")).center,
         zrul,
     )
@@ -888,7 +888,7 @@ def test_arrow_runs_from_the_card_whose_effect_chooses_to_the_mouse_and_the_curs
 
 
 def guards(window):
-    return window.screen._guards(window.screen.board)
+    return window.screen.overlays.guards(window.screen.board)
 
 
 def guard(window):
@@ -959,7 +959,7 @@ def test_a_direct_attack_brings_the_own_portrait_in_as_the_guard_and_the_hand_sl
     [portrait] = guards(window)
 
     assert isinstance(portrait, layout.Round) and portrait == layout.OWN_GUARD
-    assert window.screen._portrait[True] == 1.0
+    assert window.screen.overlays.portrait[True] == 1.0
     # the hand has slid out of view and takes no click, so that nothing of it lies under the portrait
     assert window.screen.board.card_at(flux.rect.center) is None
     # the corner of the square around the portrait is no part of it
@@ -984,7 +984,7 @@ def test_the_guard_of_the_portrait_is_a_circle_over_it_that_looks_as_the_other_g
     monkeypatch.setattr(painter, "image", lambda name, *a, **k: others.append(name))
     monkeypatch.setattr(painter, "text", lambda text, *a, **k: others.append(text))
 
-    window.screen._draw_guard(painter, window.screen.board)
+    window.screen.overlays.draw_guard(painter, window.screen.board)
 
     # a translucent panel with an edge, and the light of a guard, both a soft one and a tight one, over the portrait
     [(center, radius, color, soft), (_, _, _, tight)] = discs
@@ -1001,13 +1001,13 @@ def test_the_portrait_glows_strongly_and_in_gold_while_a_defender_is_held_over_i
     window.frames(30)
     painter, lights = Painter(Written()), []
     monkeypatch.setattr(painter, "disc", lambda center, radius, color, **options: lights.append((color, options)))
-    window.screen._draw_portraits(painter)
+    window.screen.overlays.draw_portraits(painter)
     assert lights == []
 
     window.click_card(table.theirs("Jugguro, The Protector"))
     window.hover(layout.OWN_GUARD.center)
     assert window.screen.controls.moves.would_block
-    window.screen._draw_portraits(painter)
+    window.screen.overlays.draw_portraits(painter)
 
     assert [(color, options["light"]) for color, options in lights] == [(DEFENDED.color, 1.0)] * 3
     assert [options["reach"] for _, options in lights] == [DEFENDED.reach, DEFENDED.inner, 8]
@@ -1020,14 +1020,14 @@ def test_the_hand_slides_back_and_the_portrait_goes_out_when_the_block_is_made()
     table.attack_player("Zrul")
     window = MatchWindow(table, OPPONENT)
     window.frames(30)
-    assert window.screen._portrait[True] == 1.0 and window.screen.board.hand_away
+    assert window.screen.overlays.portrait[True] == 1.0 and window.screen.board.hand_away
 
     events = table.match.answer(OPPONENT, [table.theirs("Jugguro, The Protector")])
     window.receive(m.MatchUpdate(tuple(event.seen_by(OPPONENT) for event in events), view_for(table.match, OPPONENT)))
     window.frames(60)
 
     assert not table.match.result
-    assert window.screen._portrait[True] == 0.0 and not window.screen.board.hand_away
+    assert window.screen.overlays.portrait[True] == 0.0 and not window.screen.board.hand_away
 
 
 def test_guard_is_shown_only_to_the_player_who_decides_on_the_block():
@@ -1258,17 +1258,17 @@ def test_defender_held_over_the_guard_takes_the_arrow_of_the_attack_and_the_ribb
     window = MatchWindow(table, OPPONENT)
     [attacked] = table.safeguards(3, player=OPPONENT)
     board = window.screen.board
-    assert window.screen._incoming_ends(board) == [rect_of(window, attacked).center]
+    assert window.screen.overlays.incoming_ends(board) == [rect_of(window, attacked).center]
     window.click_card(table.theirs("Jugguro, The Protector"))
     assert not window.shows("Let go to block")
 
     window.hover(guard(window).center)
 
-    held = window.screen._carried(guard(window).center)
-    assert window.screen._incoming_ends(board) == [held.rect.center]
+    held = window.screen.carried(guard(window).center)
+    assert window.screen.overlays.incoming_ends(board) == [held.rect.center]
     assert window.shows("Let go to block with Jugguro, The Protector.")
     window.hover((400, 600))
-    assert window.screen._incoming_ends(board) == [rect_of(window, attacked).center]
+    assert window.screen.overlays.incoming_ends(board) == [rect_of(window, attacked).center]
     assert not window.shows("Let go to block")
 
 
@@ -1440,7 +1440,7 @@ def test_guard_looks_the_same_with_a_defender_held_over_it_and_without(attacked)
 
     def drawn():
         strokes = Strokes()
-        window.screen._draw_guard(strokes, window.screen.board)
+        window.screen.overlays.draw_guard(strokes, window.screen.board)
         return strokes.drawn
 
     before = drawn()
@@ -1929,7 +1929,7 @@ def test_held_card_stays_a_card_of_the_hand_right_under_the_mouse(position):
     window.click_card(table.mine("Jollish"))
     window.hover(position)
 
-    carried = window.screen._carried(position)
+    carried = window.screen.carried(position)
 
     assert carried.rect.center == position
     assert (carried.face, carried.size) == (Face.FULL, layout.card_size(layout.HAND_WIDTH))
@@ -1944,7 +1944,7 @@ def test_held_card_leans_with_where_it_is_moved():
     angles = []
     for x in (400, 966, 1500):
         window.hover((x, 601))
-        angles.append(window.screen._carried((x, 601)).angle)
+        angles.append(window.screen.carried((x, 601)).angle)
 
     assert angles[0] < -20 and angles[1] == 0 and angles[2] > 20
 
@@ -2432,12 +2432,12 @@ def test_revealed_safeguard_lies_large_beside_the_ribbon_and_not_in_its_place():
     table, window = revealed_window()
     uid = window.screen.controls.view.decision.source
 
-    large = window.screen._card_at(layout.REVEALED.center)
+    large = window.screen.pointer.card_at(layout.REVEALED.center)
 
     assert (large.view.uid, large.view.card, large.rect) == (uid, BY_NAME["Decadence of Life"].id, layout.REVEALED)
     assert large.face is Face.FULL and large.rect.width >= 240
     # where it lay, there is nothing to pick up
-    assert window.screen._card_at(window.card_position(uid)) in (None, large)
+    assert window.screen.pointer.card_at(window.card_position(uid)) in (None, large)
     screen = Written()
     window.screen._draw_ribbon(Painter(screen))
     assert all(rect.left >= layout.REVEALED.right for _, rect in screen.drawn if rect.height < 45)
@@ -2847,11 +2847,11 @@ def test_cards_of_a_graveyard_show_the_pointing_cursor_and_not_the_one_for_aimin
 def test_no_arrow_runs_from_the_card_that_asks_while_the_cards_to_choose_are_in_a_graveyard():
     table, window = ejzif_window()
     screen = window.screen
-    assert screen._choice_arrow(screen.board, (500, 500)) is None
+    assert screen.overlays.choice_arrow(screen.board, (500, 500)) is None
 
     window.click("Close")
 
-    assert screen._choice_arrow(screen.board, (500, 500)) is None
+    assert screen.overlays.choice_arrow(screen.board, (500, 500)) is None
 
 
 def test_an_arrow_runs_from_the_card_that_asks_while_the_cards_to_choose_are_on_the_board():
@@ -2859,7 +2859,7 @@ def test_an_arrow_runs_from_the_card_that_asks_while_the_cards_to_choose_are_on_
     table.play("Baraq")
     window = MatchWindow(table)
 
-    assert window.screen._choice_arrow(window.screen.board, (500, 500)) is not None
+    assert window.screen.overlays.choice_arrow(window.screen.board, (500, 500)) is not None
 
 
 def test_graveyards_that_were_closed_and_opened_again_close_when_the_choice_is_confirmed():
@@ -3375,7 +3375,7 @@ def barrage_window():
 def arrows_drawn(window, monkeypatch):
     """Where the arrows of the next frame start and end."""
     drawn = []
-    monkeypatch.setattr(match_screen, "draw_arrow", lambda painter, start, end, length: drawn.append((start, end)))
+    monkeypatch.setattr(match_overlays, "draw_arrow", lambda painter, start, end, length: drawn.append((start, end)))
     window.app.draw()
     return drawn
 

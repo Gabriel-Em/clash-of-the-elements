@@ -11,6 +11,7 @@ from clash.cards import Card, Zone
 from clash.client import match_texts as texts
 from clash.client.match_moves import Confirm, MatchMoves
 from clash.client.preferences import SafeguardAsking
+from clash.client.rails import Rails
 from clash.protocol import messages as m
 from clash.rules import AttackTarget, CardState, CardView, DecisionKind, MatchView, Phase
 
@@ -81,6 +82,8 @@ class MatchControls:
         self.shake = 0
         # in seconds, since they last began to
         self.shaking_for = 0.0
+        # the lines of the Circuits, whole for what is joined already
+        self.rails = Rails(*([card.uid for card in side.battle if card.uid in lit] for side, lit in _lit(view)))
         self.set_view(view)
 
     def set_view(self, view: MatchView) -> None:
@@ -390,3 +393,9 @@ class MatchControls:
                 guarded = "either of them" if len(numbers) > 1 else "it"
                 lost = f"lose {texts.list_safeguards(numbers)}"
         return f"Drag a Defender onto {guarded} to block, or {lost}."
+
+
+def _lit(view: MatchView):
+    """Each side with the uids of the creatures whose Circuit works."""
+    lit = {state.uid for state in view.states if state.circuit}
+    return (view.own, lit), (view.opponent, lit)

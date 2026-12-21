@@ -606,3 +606,16 @@ def test_disc_images_are_a_disc_a_ring_and_a_glow_around_it():
     # the glow leaves the inside dark and lights what is just outside the edge
     assert alpha(glow, 0, 0) == 0 and alpha(glow, radius // 2, 0) == 0
     assert alpha(glow, radius + 4, 0) > 20 and alpha(glow, 0, -radius - 4) > 20
+
+
+def test_background_of_a_match_is_not_asked_for_again_in_every_frame(monkeypatch):
+    painter = Painter(NoScreen())
+    painter.background("match_arena_1")
+    asked = []
+    original = painter_module._source
+    monkeypatch.setattr(painter_module, "_source", lambda name: asked.append(name) or original(name))
+
+    for _ in range(3):
+        painter.background("match_arena_1")
+
+    assert asked == []

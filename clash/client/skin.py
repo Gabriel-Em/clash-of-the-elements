@@ -14,7 +14,7 @@ from pygame_gui.elements import UIButton
 from clash.client import match_texts as texts
 from clash.client import style
 from clash.client.painter import Painter
-from clash.client.preferences import Preferences, SafeguardAsking
+from clash.client.preferences import Preferences, SafeguardAsking, Speed
 from clash.client.style import Typeface
 from clash.client.widgets import CheckBox, Dialog, SettingsPanel, TextField
 
@@ -196,6 +196,11 @@ def draw_settings(
 
     check_box(panel.auto_advance, texts.AUTO_ADVANCE_TITLE, texts.AUTO_ADVANCE_TEXT, preferences.auto_advance)
     check_box(panel.early_attack, texts.EARLY_ATTACK_TITLE, texts.EARLY_ATTACK_TEXT, asks_early_attack)
+    check_box(
+        panel.reduced_motion, texts.REDUCED_MOTION_TITLE, texts.REDUCED_MOTION_TEXT, preferences.reduced_motion
+    )
+    fast = preferences.animation_speed is Speed.FAST
+    check_box(panel.fast_animations, texts.FAST_ANIMATIONS_TITLE, texts.FAST_ANIMATIONS_TEXT, fast)
     heading = panel.asking[SafeguardAsking.ALWAYS].rect
     painter.text(texts.SAFEGUARDS_TITLE, (rect.left + 30, heading.top - 24), style.BODY, style.TEXT, Typeface.DISPLAY)
     for asking, button in panel.asking.items():

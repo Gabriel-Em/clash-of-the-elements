@@ -21,11 +21,22 @@ class SafeguardAsking(StrEnum):
     NEVER = "never"
 
 
+class Speed(StrEnum):
+    """How fast what happens in a match is shown. There is no slower speed than the normal one: the server allows the
+    time that it takes, and whoever watched more slowly would still be watching when their clock starts."""
+
+    NORMAL = "normal"
+    FAST = "fast"
+
+
 # the name of each preference in the file, with its default
 DEFAULTS = {
     # a phase with nothing to do passes by itself
     "auto_advance": True,
     "safeguard_asking": SafeguardAsking.ALWAYS,
+    # cards fade from one place to another instead of flying, and nothing shakes or slides
+    "reduced_motion": False,
+    "animation_speed": Speed.NORMAL,
 }
 
 logger = logging.getLogger(__name__)
@@ -38,6 +49,8 @@ class Preferences:
         self._path = path
         self.auto_advance: bool = DEFAULTS["auto_advance"]
         self.safeguard_asking: SafeguardAsking = DEFAULTS["safeguard_asking"]
+        self.reduced_motion: bool = DEFAULTS["reduced_motion"]
+        self.animation_speed: Speed = DEFAULTS["animation_speed"]
         if path:
             self._load()
 
@@ -47,7 +60,13 @@ class Preferences:
     def set_safeguard_asking(self, asking: SafeguardAsking) -> None:
         self._set("safeguard_asking", asking)
 
-    def _set(self, name: str, value: bool | SafeguardAsking) -> None:
+    def set_reduced_motion(self, on: bool) -> None:
+        self._set("reduced_motion", on)
+
+    def set_animation_speed(self, speed: Speed) -> None:
+        self._set("animation_speed", speed)
+
+    def _set(self, name: str, value: bool | SafeguardAsking | Speed) -> None:
         """It holds even if it can't be saved, and then the error is raised."""
         setattr(self, name, value)
         if self._path:
@@ -66,7 +85,7 @@ class Preferences:
                     if not isinstance(value, bool):
                         raise TypeError(f"{name} is true or false, not {value!r}")
                 else:
-                    found[name] = SafeguardAsking(value)
+                    found[name] = type(DEFAULTS[name])(value)
         except FileNotFoundError:
             return
         except (OSError, ValueError, TypeError) as error:

@@ -11,7 +11,8 @@ from test_random_matches import play_random_match
 from window import NoScreen
 
 from clash.cards import Zone
-from clash.client import animation, layout, style
+from clash.client import animation, layout, match_overlays, style
+from clash.client import board as board_module
 from clash.client.animation import (
     BANNER_MARGIN,
     Arrow,
@@ -26,15 +27,17 @@ from clash.client.animation import (
     steps_for,
 )
 from clash.client.board import Board, InPlace
+from clash.client.card_faces import Face
 from clash.client.cursors import Cursor
 from clash.client.layout import OPPONENT_ZONES, OWN_ZONES
 from clash.client.match_controls import MatchControls
 from clash.client.match_events import apply_event, describe_event
 from clash.client.painter import Painter
-from clash.client.preferences import SafeguardAsking
-from clash.client.screens import match as match_screen
+from clash.client.particles import Particles
+from clash.client.preferences import SafeguardAsking, Speed
 from clash.client.screens.result import ResultScreen
 from clash.client.style import Typeface
+from clash.client.timeline import Part, Timeline
 from clash.protocol import messages as m
 from clash.protocol import pacing
 from clash.rules import CardMoved, EndReason, Match, Phase, view_for
@@ -490,7 +493,7 @@ def test_every_creature_that_gets_power_for_the_turn_shows_it_from_the_moment_it
 def arrows_of_the_next_frame(window, monkeypatch):
     drawn = []
     # the screen draws the arrows that wait, and the steps the ones that are played
-    for module in (match_screen, animation):
+    for module in (match_overlays, animation):
         monkeypatch.setattr(module, "draw_arrow", lambda painter, start, end, length: drawn.append((start, end)))
     window.app.draw()
     return drawn
@@ -1134,7 +1137,7 @@ def test_defender_with_a_bonus_keeps_showing_it_while_it_flies_back(monkeypatch)
     window = AnimatedWindow(table, OPPONENT)
     drifter = table.theirs("Aegis Drifter")
     window.click_card(drifter)
-    window.click_at(window.screen._guards(window.screen.board)[0].center)
+    window.click_at(window.screen.overlays.guards(window.screen.board)[0].center)
     events = table.choose(drifter)
     shown = record_powers(monkeypatch, "Aegis Drifter")
 
@@ -1184,7 +1187,7 @@ def test_defender_shows_fortify_while_it_is_held_over_the_guard(monkeypatch):
     table.attack_safeguards("Zrul", 1)
     window = AnimatedWindow(table, OPPONENT)
     window.click_card(table.theirs("Aegis Drifter"))
-    guard = window.screen._guards(window.screen.board)[0].center
+    guard = window.screen.overlays.guards(window.screen.board)[0].center
     shown = record_powers(monkeypatch, "Aegis Drifter")
 
     assert drawn_now(window, shown, guard) == {3000}
@@ -1818,3 +1821,297 @@ def test_held_defender_keeps_its_marks(monkeypatch):
 
     assert window.screen.controls.moves.holding == node
     assert set(counts) == {2}
+
+
+# the timeline that animations run on, and the cues they give
+
+
+def two_parts():
+    return Timeline(Part("fly", 0.4, "took_off"), Part("rest", 1.0), Part("land", 0.5, "landed"))
+
+
+@pytest.mark.parametrize(
+    ("elapsed", "part", "progress"),
+    [(0.0, "fly", 0.0), (0.2, "fly", 0.5), (0.4, "rest", 0.0), (0.9, "rest", 0.5), (1.65, "land", 0.5),
+     (1.9, "land", 1.0), (5.0, "land", 1.0)],
+)  # fmt: skip
+def test_timeline_says_which_part_runs_and_how_far_it_is(elapsed, part, progress):
+    assert two_parts().duration == pytest.approx(1.9)
+    assert two_parts().at(elapsed) == (part, pytest.approx(progress))
+
+
+def test_each_cue_is_given_once_when_its_part_begins():
+    timeline = two_parts()
+
+    # before the animation has begun, then in steps of any size
+    given = [timeline.cues(-1.0, 0.0), timeline.cues(0.0, 0.3), timeline.cues(0.3, 1.4), timeline.cues(1.4, 3.0)]
+
+    assert given == [["took_off"], [], ["landed"], []]
+
+
+def test_the_stage_hands_out_the_cues_of_what_it_shows():
+    table = Table(mine={"hand": ["Zrul"]})
+    stage = Stage(view_for(table.match, ME))
+    stage.add(steps_for(stage.view, seen(table.play("Zrul"), ME), CARDS))
+    cues = stage.take_cues()
+
+    while stage.is_busy:
+        stage.advance(0.05)
+        cues += stage.take_cues()
+
+    assert cues.count("card_moved") == 1 and cues.count("card_landed") == 1
+    assert cues.index("card_moved") < cues.index("card_landed")
+
+
+# particles
+
+
+def test_particles_never_outnumber_their_budget_and_die_when_their_time_is_up():
+    particles = Particles(30, random.Random(1))
+    particles.burst((100, 100), 25, "#ffffff", seconds=1.0)
+    particles.burst((200, 200), 25, "#ffffff", seconds=1.0)
+    assert len(particles) == 30
+
+    particles.update(0.4)
+    assert len(particles) == 30
+    particles.update(0.7)
+    assert len(particles) == 0
+
+
+def test_particles_fly_apart_and_the_same_seed_gives_the_same_burst():
+    first, second = Particles(10, random.Random(3)), Particles(10, random.Random(3))
+    for particles in (first, second):
+        particles.burst((100, 100), 10, "#ffffff", seconds=1.0, speed=200)
+        particles.update(0.5)
+
+    assert first.positions() == second.positions()
+    assert len(set(first.positions())) == 10
+    assert all(math.dist(position, (100, 100)) > 0 for position in first.positions())
+
+
+# the switches for motion and speed
+
+
+def test_fast_animations_finish_sooner_and_reduced_motion_keeps_cards_from_flying(monkeypatch):
+    def travel(**preference):
+        table = Table(mine={"hand": ["Flux"]})
+        window = AnimatedWindow(table, ME)
+        window.wait(10)
+        for name, value in preference.items():
+            setattr(window.app.preferences, name, value)
+        window.happens(table.play("Flux"))
+        places, seconds = set(), 0.0
+        original = Painter.card
+
+        def record(painter, card, face, center, *arguments, **options):
+            if card is not None and card.name == "Flux" and abs(center[1] - 540) < 400:
+                places.add(tuple(round(value) for value in center))
+            return original(painter, card, face, center, *arguments, **options)
+
+        monkeypatch.setattr(Painter, "card", record)
+        while window.stage.is_busy:
+            window.wait(0.02)
+            seconds += 0.02
+        monkeypatch.undo()
+        return places, seconds
+
+    normal, took = travel()
+    calm, _ = travel(reduced_motion=True)
+    _, fast = travel(animation_speed=Speed.FAST)
+
+    # a calm card is only ever where it starts and where it ends
+    assert len(calm) <= 3 < len(normal)
+    assert fast < took * 0.75
+
+
+# what has to look right while things move
+
+
+def frames_of(window, monkeypatch, record_into, seconds=4.0, step=0.02):
+    """Lets the time pass and returns, for each frame, what `record_into` collected."""
+    frames = []
+    for _ in range(round(seconds / step)):
+        record_into.clear()
+        window.wait(step)
+        frames.append(list(record_into))
+    return frames
+
+
+def record_cards(monkeypatch):
+    drawn = []
+    original = Painter.card
+
+    def record(painter, card, face, center, *arguments, **options):
+        drawn.append((card.name if card else None, face, pygame.Vector2(center)))
+        return original(painter, card, face, center, *arguments, **options)
+
+    monkeypatch.setattr(Painter, "card", record)
+    return drawn
+
+
+def test_card_that_changes_its_row_of_mana_flies_over_the_others(monkeypatch):
+    # eleven mana lie in two rows, and one more of an early element pushes a card into the second
+    table = Table(mine={"mana": [*PLENTY_OF_MANA, "Zrul"], "hand": ["Flux"]})
+    table.match.phase = Phase.MANA
+    window = AnimatedWindow(table, ME)
+    window.wait(10)
+    rows = sorted({placed.rect.centery for placed in window.screen.board.cards if placed.zone is Zone.MANA})[-2:]
+    drawn = record_cards(monkeypatch)
+
+    window.happens(table.match.play_mana(ME, table.mine("Flux", "hand")))
+    frames = frames_of(window, monkeypatch, drawn, 0.4)
+
+    between = 0
+    for frame in frames:
+        mana = [center for _, face, center in frame if face is Face.MANA and center.y > 700]
+        moving = [index for index, center in enumerate(mana) if rows[0] + 8 < center.y < rows[1] - 8]
+        if moving:
+            between += 1
+            settled = [index for index, center in enumerate(mana) if center.y in rows]
+            assert min(moving) > max(settled)
+    assert between > 3
+
+
+@pytest.mark.parametrize(("viewer", "drawn_there"), [(ME, True), (OPPONENT, False)])
+def test_arrow_to_a_broken_safeguard_goes_once_its_owner_looks_at_it(monkeypatch, viewer, drawn_there):
+    table = Table(Phase.ATTACK, {"battle": ["Zrul"]})
+    window = AnimatedWindow(table, viewer)
+    window.wait(10)
+    zrul = table.mine("Zrul")
+    [safeguard] = table.safeguards(1)
+    place = center_of(window, safeguard)
+
+    window.happens(table.attack_safeguards("Zrul", 1))
+    window.wait(10)
+
+    arrows = arrows_of_the_next_frame(window, monkeypatch)
+    assert ((center_of(window, zrul), place) in arrows) is drawn_there
+
+
+@pytest.mark.parametrize("target", ["safeguard", "creature", "player"])
+def test_line_of_an_attack_stays_while_the_attacker_turns(monkeypatch, target):
+    theirs = {"safeguard": {}, "creature": {"battle": [engaged("Qroax")]}, "player": {"safeguards": []}}[target]
+    table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, theirs)
+    window = AnimatedWindow(table, ME)
+    window.wait(10)
+    attacks = {
+        "safeguard": lambda: table.attack_safeguards("Zrul", 1),
+        "creature": lambda: table.attack_creature("Zrul", "Qroax"),
+        "player": lambda: table.attack_player("Zrul"),
+    }
+    window.happens(attacks[target]())
+    # past the arrow that is drawn as the attack is declared, while the attacker turns
+    window.wait(pacing.ATTACK_TIME + pacing.ROTATE_TIME / 2)
+
+    assert isinstance(window.stage.current, Glide)
+    assert arrows_of_the_next_frame(window, monkeypatch)
+
+
+def test_portrait_and_line_stay_when_the_attack_has_won_the_match(monkeypatch):
+    table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"safeguards": []})
+    window = AnimatedWindow(table, ME)
+    window.wait(10)
+
+    window.happens(table.attack_player("Zrul"))
+    window.wait(10)
+
+    assert window.screen.overlays.portrait[False] == 1.0
+    assert arrows_of_the_next_frame(window, monkeypatch)
+
+
+def graveyard_counts(monkeypatch):
+    counts = []
+    original = Painter.number
+
+    def record(painter, text, position, *arguments, **options):
+        if OWN_ZONES[Zone.GRAVEYARD].collidepoint(position):
+            counts.append(text)
+        return original(painter, text, position, *arguments, **options)
+
+    monkeypatch.setattr(Painter, "number", record)
+    return counts
+
+
+@pytest.mark.parametrize(("lying", "before", "after"), [([], [], ["2"]), (["Qroax"], ["1"], ["3"])])
+def test_graveyard_counts_cards_only_once_they_are_seen_to_arrive(monkeypatch, lying, before, after):
+    table = Table(mine={"hand": ["Grave Hound"], "deck": ["Zrul", "Flux", "Hulor"], "graveyard": lying})
+    window = AnimatedWindow(table, ME)
+    window.wait(10)
+    counts = graveyard_counts(monkeypatch)
+
+    window.happens(table.play("Grave Hound"))
+    while window.stage.is_busy:
+        counts.clear()
+        window.wait(0.02)
+        # until the last card has landed
+        if window.stage.is_busy:
+            assert counts == before
+    counts.clear()
+    window.wait(0.02)
+
+    assert counts == after
+
+
+def backs_in_hand(frame):
+    """Where card backs are drawn where the opponent's hand hangs."""
+    return [center for name, _, center in frame if name is None and center.y < OPPONENT_ZONES[Zone.MANA].top]
+
+
+def test_cards_that_return_to_the_opponents_hand_are_not_in_it_before_they_arrive(monkeypatch):
+    table = Table(mine={"hand": ["Tsunami"]}, theirs={"battle": ["Zrul", "Flux", "Qroax"]})
+    window = AnimatedWindow(table, ME)
+    window.wait(10)
+    drawn = record_cards(monkeypatch)
+
+    window.happens(table.play("Tsunami"))
+    frames = frames_of(window, monkeypatch, drawn, 5.0)
+
+    assert max(len(backs_in_hand(frame)) for frame in frames) == 3
+    assert len(backs_in_hand(frames[-1])) == 3
+
+
+def test_discarded_card_leaves_from_its_place_in_the_hand_and_the_rest_close_up(monkeypatch):
+    table = Table(mine={"hand": ["Hollow Whisper"], "deck": []}, theirs={"hand": ["Qroax", "Flux"]})
+    window = AnimatedWindow(table, ME)
+    window.wait(10)
+    before = [pygame.Vector2(rect.center) for rect, _ in layout.opponent_hand(2)]
+    [after] = [pygame.Vector2(rect.center) for rect, _ in layout.opponent_hand(1)]
+    drawn = record_cards(monkeypatch)
+
+    window.happens(table.play("Hollow Whisper"))
+    frames = frames_of(window, monkeypatch, drawn, 5.0)
+
+    # until it is picked both lie where they lay, and no frame shows one card jumping to the middle
+    places = [backs_in_hand(frame) for frame in frames]
+    assert places[0] == before and places[-1] == [after]
+    stays = [backs[0] for backs in places if backs]
+    assert all(here.distance_to(there) < 25 for here, there in zip(stays, stays[1:]))
+
+
+def test_rail_grows_from_the_first_creature_to_the_one_that_joins(monkeypatch):
+    table = Table(mine={"hand": ["Monolith Relay"], "battle": ["Ember Node", "Zrul"]})
+    window = AnimatedWindow(table, ME)
+    window.wait(10)
+    wires = []
+    monkeypatch.setattr(board_module, "_draw_wire", lambda painter, start, end: wires.append(math.dist(start, end)))
+
+    window.happens(table.play("Monolith Relay"))
+    lengths = [sum(frame) for frame in frames_of(window, monkeypatch, wires, 5.0)]
+
+    grown = [length for length in lengths if length]
+    assert grown[0] < grown[-1] / 3
+    assert len(set(round(length) for length in grown)) > 8
+    assert all(shorter <= longer + 1 for shorter, longer in zip(grown[-10:], grown[-9:]))
+
+
+def test_rail_that_is_there_when_the_match_is_opened_is_drawn_whole(monkeypatch):
+    window = AnimatedWindow(Table(mine={"battle": ["Ember Node", "Cryo-Lens Node"]}), ME)
+    wires = []
+    monkeypatch.setattr(board_module, "_draw_wire", lambda painter, start, end: wires.append(math.dist(start, end)))
+
+    window.app.draw()
+    first = sum(wires)
+    wires.clear()
+    window.wait(2)
+
+    assert first == pytest.approx(sum(wires))

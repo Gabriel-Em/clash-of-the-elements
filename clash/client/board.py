@@ -80,6 +80,8 @@ class InPlace:
     states: Mapping[int, CardState] = field(default_factory=dict)
     # by uid, where a card that is on its way is at the moment; None until it has arrived
     moving: Mapping[int, pygame.Rect | None] = field(default_factory=dict)
+    # the backs of the opponent's hand, as center, size and angle, while cards leave it or come to it
+    backs: Sequence[tuple[tuple[float, float], tuple[float, float], float]] | None = None
 
 
 def pulse() -> float:
@@ -130,11 +132,12 @@ class Board:
         lower, and the backs of the opponent's `hand_lift` higher."""
         # none of what is drawn apart from the cards can be chosen
         shade = DIMMED if focused(controls) else "white"
-        backs = layout.opponent_hand(self.view.opponent.hand_count)
-        for rect, angle in backs:
-            painter.card(
-                None, layout.Face.COMPACT, (rect.centerx, rect.centery - hand_lift), rect.size, angle, color=shade
-            )
+        backs = in_place.backs
+        if backs is None:
+            hand = layout.opponent_hand(self.view.opponent.hand_count)
+            backs = [(rect.center, rect.size, angle) for rect, angle in hand]
+        for (x, y), size, angle in backs:
+            painter.card(None, layout.Face.COMPACT, (x, y - hand_lift), size, angle, color=shade)
         _draw_zone_lights(painter, controls)
         for side, zones in ((self.view.opponent, OPPONENT_ZONES), (self.view.own, OWN_ZONES)):
             _draw_places(painter, zones)
@@ -155,7 +158,8 @@ class Board:
         )
         self._draw_rails(painter, shown, controls, in_place)
         for side, zones in ((self.view.opponent, OPPONENT_ZONES), (self.view.own, OWN_ZONES)):
-            if pile := layout.pile_of(side):
+            # a card that is on its way there is counted once it has arrived
+            if pile := [card for card in layout.pile_of(side) if in_place.moving.get(card.uid, True) is not None]:
                 _draw_count(painter, zones[Zone.GRAVEYARD], len(pile), shade)
         draw_cards(painter, rising, controls, hovered)
         if in_place.over_cards:
@@ -168,23 +172,58 @@ class Board:
         """Joins the creatures of a side whose Circuit works, along the outer edge of their row, from where each is at
         the moment."""
         for side, own in ((self.view.opponent, False), (self.view.own, True)):
-            mine = {card.uid for card in side.battle}
-            joined = []
-            for placed in shown:
-                uid = placed.view.uid
-                state = uid in mine and (in_place.states.get(uid) or controls.state(uid))
-                if state and state.circuit and (rect := in_place.moving.get(uid, placed.rect)):
-                    joined.append(rect)
+            lit = set()
+            for card in side.battle:
+                state = in_place.states.get(card.uid) or controls.state(card.uid)
+                if state and state.circuit:
+                    lit.add(card.uid)
+            controls.rails.forget(own, lit)
+            joined = [
+                (placed.view.uid, rect)
+                for placed in shown
+                if placed.view.uid in lit and (rect := in_place.moving.get(placed.view.uid, placed.rect))
+            ]
             if len(joined) > 1:
-                _draw_rail(painter, joined, own)
+                _draw_rail(painter, [(rect, controls.rails.grown(own, uid)) for uid, rect in joined], own)
 
 
-def _draw_rail(painter: Painter, cards: Sequence[pygame.Rect], own: bool) -> None:
-    level = max(rect.bottom for rect in cards) + RAIL_ROOM if own else min(rect.top for rect in cards) - RAIL_ROOM
-    across = [rect.centerx for rect in cards]
-    _draw_wire(painter, (min(across), level), (max(across), level))
-    for rect in cards:
-        _draw_wire(painter, (rect.centerx, rect.bottom if own else rect.top), (rect.centerx, level))
+def _draw_rail(painter: Painter, cards: Sequence[tuple[pygame.Rect, float]], own: bool) -> None:
+    """Each card with how far the line to it has grown: from a card that is on it, down, across and up into it."""
+    level = (
+        max(rect.bottom for rect, _ in cards) + RAIL_ROOM if own else min(rect.top for rect, _ in cards) - RAIL_ROOM
+    )
+
+    def edge(rect: pygame.Rect) -> tuple[int, int]:
+        return rect.centerx, rect.bottom if own else rect.top
+
+    full = [rect for rect, grown in cards if grown >= 1.0]
+    there = full if len(full) > 1 else []
+    if there:
+        across = [rect.centerx for rect in there]
+        _draw_wire(painter, (min(across), level), (max(across), level))
+        for rect in there:
+            _draw_wire(painter, edge(rect), (rect.centerx, level))
+    # with no line yet, it starts from the one that was on it before, or else from the leftmost
+    root = full[0] if full else min((rect for rect, _ in cards), key=lambda rect: rect.centerx)
+    for rect, grown in cards:
+        if rect in there or (not there and rect == root):
+            continue
+        start = min(there or [root], key=lambda other: abs(other.centerx - rect.centerx))
+        path = [(start.centerx, level), (rect.centerx, level), edge(rect)]
+        _draw_path(painter, path if there else [edge(start), *path], grown)
+
+
+def _draw_path(painter: Painter, points: Sequence[tuple[int, int]], share: float) -> None:
+    """This much of the way along the points."""
+    legs = [(pygame.Vector2(start), pygame.Vector2(end)) for start, end in zip(points, points[1:])]
+    left = share * sum(start.distance_to(end) for start, end in legs)
+    for start, end in legs:
+        length = start.distance_to(end)
+        if left <= 0 or not length:
+            continue
+        reached = start.lerp(end, min(1.0, left / length))
+        _draw_wire(painter, (round(start.x), round(start.y)), (round(reached.x), round(reached.y)))
+        left -= length
 
 
 def _draw_wire(painter: Painter, start: tuple[int, int], end: tuple[int, int]) -> None:

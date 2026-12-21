@@ -77,6 +77,8 @@ type Confirm = Callable[[Question, Callable[[], None]], None]
 class MatchMoves:
     def __init__(self, controls: MatchControls, confirm: Confirm):
         self._controls = controls
+        # the view that the moves were last worked out for, and those moves
+        self._moves_of: tuple[MatchView, dict[int, Gesture], tuple[int, ...]] | None = None
         self._confirm = confirm
         self._interaction = Interaction()
         # mana that the player selected to pay with, in the order of the clicks
@@ -116,12 +118,19 @@ class MatchMoves:
             return
         self._interaction.resume()
         view = controls.view
+        # asked for many times in every frame, and only another view changes what can be moved
+        if self._moves_of is None or self._moves_of[0] is not view:
+            self._moves_of = view, *self._moves_in(view)
+        self._interaction.offer(self._moves_of[1], clickable=self._moves_of[2])
+
+    def _moves_in(self, view: MatchView) -> tuple[dict[int, Gesture], tuple[int, ...]]:
+        """What can be done with the cards on the player's own turn, and which others a click is meant for."""
         carry = Gesture(Grip.CARRY, (TARGETS[view.phase],))
         # also cards that can't be played, so that dropping one says why
         gestures = {card.uid: carry for card in view.own.hand}
         gestures |= {attack.attacker: Gesture(Grip.AIM, self._attack_targets(attack)) for attack in self._attacks}
         idle = [refusal.uid for refusal in view.actions.reasons if refusal.uid not in gestures]
-        self._interaction.offer(gestures, clickable=(*view.actions.ready_mana, *idle))
+        return gestures, (*view.actions.ready_mana, *idle)
 
     def _attack_targets(self, attack: Attack) -> tuple[Targets, ...]:
         groups = []

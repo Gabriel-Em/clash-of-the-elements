@@ -40,6 +40,10 @@ EARLY_ATTACK_TEXT = (
     "An attack during the Mana or Summon phase skips the rest of them, so the game asks first. “Don't ask again” on "
     "that question turns this off."
 )
+REDUCED_MOTION_TITLE = "Reduced motion"
+REDUCED_MOTION_TEXT = "Cards fade from one place to another instead of flying, and nothing shakes or slides."
+FAST_ANIMATIONS_TITLE = "Fast animations"
+FAST_ANIMATIONS_TEXT = "Everything that happens is shown faster."
 SAFEGUARDS_TITLE = "When a safeguard of yours is broken"
 # the title and the explanation of each way of being asked, by name
 SAFEGUARD_ASKING = {

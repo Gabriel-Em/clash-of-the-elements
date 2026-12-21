@@ -31,6 +31,7 @@ from clash.client.layout import OPPONENT_ZONES, OWN_ZONES, PlacedCard
 from clash.client.match_events import apply_event, describe_event
 from clash.client.painter import Painter
 from clash.client.style import Typeface
+from clash.client.timeline import Part, Timeline, smooth
 from clash.protocol.pacing import (
     ATTACK_TIME,
     BANNER_TIME,
@@ -95,6 +96,8 @@ SHOW_GAP = 24
 # for a broken safeguard to grow from where it lies to where the player looks at it
 REVEAL_TIME = 0.35
 
+# the attacker, what it attacks (none for a player), and whether it is the player's own attack
+type AttackLine = tuple[int, tuple[int, ...], bool]
 # draws a board, with some of its cards drawn by something else in their place
 DrawBoard = Callable[[Board, InPlace], None]
 
@@ -108,13 +111,25 @@ class Step:
         duration: float = 0.0,
         text: str | None = None,
         done: Callable[[], None] | None = None,
+        cue: str | None = None,
+        end_cue: str | None = None,
     ):
         self.after = after
-        self.duration = duration
+        self.timeline = Timeline(Part("play", duration, cue))
+        # named for what happens when it is over
+        self.end_cue = end_cue
+        # with reduced motion, nothing flies, slides or grows
+        self.calm = False
+        # the line of an attack that stays on the board while the step is shown
+        self.attack: AttackLine | None = None
         self.text = text
         self.done = done
         # by uid, powers that the views don't have, such as that of a creature while it blocks
         self.powers: Mapping[int, int] = {}
+
+    @property
+    def duration(self) -> float:
+        return self.timeline.duration
 
     def start(self, before: Board, after: Board) -> None:
         self._before, self._after = before, after
@@ -148,7 +163,8 @@ class Glide(Step):
     """Moves and turns cards to where they lie on the next board."""
 
     def __init__(self, after: MatchView, duration: float, text: str | None = None, moves: Sequence[CardMoved] = ()):
-        super().__init__(after, duration, text)
+        cues = ("card_moved", "card_landed") if moves else ("cards_turned", None)
+        super().__init__(after, duration, text, cue=cues[0], end_cue=cues[1])
         # not by uid, because cards that the player can't follow have none
         self._moves = tuple(moves)
         self._lifted: PlacedCard | None = None
@@ -193,6 +209,34 @@ class Glide(Step):
             if move.new_uid in new:
                 self._arriving.add(move.new_uid)
 
+        self._backs: list[tuple[_Pose, _Pose]] | None = None
+        self._make_room_in_hand(before.view, after.view)
+        self._arrange(before, old, new, states)
+
+    def _make_room_in_hand(self, view: MatchView, after: MatchView) -> None:
+        """The opponent's hand is only backs: those that leave it go from their places, those that come to it go to
+        theirs, and the others move to where they lie afterwards."""
+        player = self.after.player
+        leaving = [i for i, move in enumerate(self._moves) if move.owner != player and move.source is Zone.HAND]
+        arriving = [i for i, move in enumerate(self._moves) if move.owner != player and move.destination is Zone.HAND]
+        if not leaving and not arriving:
+            return
+        old, new = _backs(view.opponent.hand_count), _backs(after.opponent.hand_count)
+        staying = view.opponent.hand_count - len(leaving)
+        for place, index in enumerate(leaving, start=staying):
+            self._travels[index] = old[place], self._travels[index][1]
+        for place, index in enumerate(arriving, start=staying):
+            self._travels[index] = self._travels[index][0], new[place]
+        self._backs = list(zip(old[:staying], new))
+
+    def _arrange(
+        self,
+        before: Board,
+        old: Mapping[int, PlacedCard],
+        new: Mapping[int, PlacedCard],
+        states: Mapping[int, CardState],
+    ) -> None:
+        """What the cards that don't travel do meanwhile."""
         travelling = {uid for move in self._moves for uid in (move.uid, move.new_uid)}
         self._shifts: dict[int, tuple[_Pose, _Pose]] = {}
         # covered by the card that arrives, for example in a graveyard
@@ -204,23 +248,33 @@ class Glide(Step):
                 self._covered.append((start, start))
             elif start != (end := _pose(new[uid], power, states)):
                 self._shifts[uid] = start, end
-                self._in_place[uid] = start, end
+        # mana that changes its row passes over the others, and lies under what covers it only once it is there
+        self._over = [
+            uid
+            for uid in new
+            if uid in self._shifts
+            and new[uid].zone is Zone.MANA
+            and abs(new[uid].rect.centery - old[uid].rect.centery) > old[uid].size[1] / 4
+        ]
 
     def draw(self, painter: Painter, progress: float, draw_board: DrawBoard) -> None:
-        progress = progress * progress * (3 - 2 * progress)
+        progress, opacity = _motion(progress, self.calm)
 
         def between(poses: tuple[_Pose, _Pose]) -> Callable[[], None]:
-            return lambda: _draw_between(painter, *poses, progress)
+            return lambda: _draw_between(painter, *poses, progress, opacity)
 
         # a card that only makes room or turns keeps its depth, so that what lies on top of it stays on top
-        in_place = {uid: between(poses) for uid, poses in self._in_place.items()}
+        in_place = {uid: between(poses) for uid, poses in self._shifts.items()}
         moving = {uid: _rect_between(*poses, progress) for uid, poses in self._shifts.items()}
-        moving |= dict.fromkeys(self._arriving)
+        moving |= dict.fromkeys(move.new_uid for move in self._moves if move.new_uid is not None)
         # the cards that the step is about pass over everything until they are where they arrive
-        in_place |= {uid: lambda: None for uid in self._arriving}
-        draw_board(self._after, InPlace(in_place, [between(poses) for poses in self._covered], moving=moving))
+        in_place |= {uid: lambda: None for uid in (*self._arriving, *self._over)}
+        covered = [between(poses) for poses in self._covered]
+        draw_board(self._after, InPlace(in_place, covered, moving=moving, backs=_backs_between(self._backs, progress)))
+        for uid in self._over:
+            between(self._shifts[uid])()
         for poses in self._travels:
-            _draw_between(painter, *poses, progress)
+            _draw_between(painter, *poses, progress, opacity)
 
 
 class Return(Step):
@@ -228,7 +282,7 @@ class Return(Step):
     played, or a Defender, which blocks from there. It passes over everything on the way."""
 
     def __init__(self, after: MatchView, lifted: PlacedCard):
-        super().__init__(after, RETURN_TIME)
+        super().__init__(after, RETURN_TIME, cue="card_returned")
         self._lifted = lifted
 
     def start(self, before: Board, after: Board) -> None:
@@ -239,11 +293,12 @@ class Return(Step):
         states = _states(before.view, self.after)
         self._poses = _pose(self._lifted, power, states), _pose(place, power, states)
         distance = self._poses[0].center.distance_to(self._poses[1].center)
-        self.duration = min(RETURN_TIME, max(RETURN_LEAST, distance / RETURN_SPEED))
+        seconds = min(RETURN_TIME, max(RETURN_LEAST, distance / RETURN_SPEED))
+        self.timeline = Timeline(Part("play", seconds, "card_returned"))
 
     def draw(self, painter: Painter, progress: float, draw_board: DrawBoard) -> None:
         draw_board(self._after, InPlace({self._lifted.view.uid: lambda: None}))
-        _draw_between(painter, *self._poses, progress * progress * (3 - 2 * progress))
+        _draw_between(painter, *self._poses, *_motion(progress, self.calm))
 
 
 class Show(Glide):
@@ -251,11 +306,22 @@ class Show(Glide):
     then go on to where they lie."""
 
     def __init__(self, after: MatchView, text: str | None, moves: Sequence[CardMoved]):
-        super().__init__(after, SHOW_FLY_TIME + SHOW_HOLD_TIME + MOVE_TIME, text, moves)
+        super().__init__(after, 0.0, text, moves)
+        self.timeline = Timeline(
+            Part("fly", SHOW_FLY_TIME, "cards_shown"),
+            Part("hold", SHOW_HOLD_TIME),
+            Part("land", MOVE_TIME, "card_moved"),
+        )
 
     def start(self, before: Board, after: Board) -> None:
         super().start(before, after)
         middle = _in_the_middle([(end, move.card) for move, (_, end) in zip(self._moves, self._travels)])
+        # the hand makes room for what leaves it as that flies out, and for what comes to it as that lands
+        self._backs_leaving = None
+        if self._backs is not None:
+            between = _backs(len(self._backs))
+            self._backs_leaving = [(start, place) for (start, _), place in zip(self._backs, between)]
+            self._backs = [(place, end) for (_, end), place in zip(self._backs, between)]
         self._to_middle = [(start, shown) for (start, _), shown in zip(self._travels, middle)]
         self._travels = [(shown, end) for shown, (_, end) in zip(middle, self._travels)]
         # the board as it was, without the cards that have left it
@@ -263,17 +329,49 @@ class Show(Glide):
         for move in self._moves:
             view = _without_card(view, move)
         self._taken = Board(view)
+        states = _states(before.view, self.after)
+        old = {placed.view.uid: placed for placed in before.cards}
+        taken = {placed.view.uid: placed for placed in self._taken.cards}
+        # what closes up as the cards leave, and then what makes room as they land
+        self._closing = {
+            uid: (_pose(old[uid], states=states), _pose(taken[uid], states=states))
+            for uid in old.keys() & taken.keys()
+            if _pose(old[uid], states=states) != _pose(taken[uid], states=states)
+        }
+        self._arrange(self._taken, taken, {placed.view.uid: placed for placed in after.cards}, states)
 
     def draw(self, painter: Painter, progress: float, draw_board: DrawBoard) -> None:
-        elapsed = progress * self.duration
-        landing = elapsed - SHOW_FLY_TIME - SHOW_HOLD_TIME
-        if landing >= 0:
-            super().draw(painter, min(1.0, landing / MOVE_TIME), draw_board)
+        part, done = self.timeline.at(progress * self.duration)
+        if part == "land":
+            super().draw(painter, done, draw_board)
             return
-        draw_board(self._taken, InPlace())
-        flown = min(1.0, elapsed / SHOW_FLY_TIME)
+        flown = _motion(done, self.calm) if part == "fly" else (1.0, 1.0)
+        closing = {
+            uid: lambda poses=poses: _draw_between(painter, *poses, *flown) for uid, poses in self._closing.items()
+        }
+        draw_board(self._taken, InPlace(closing, backs=_backs_between(self._backs_leaving, flown[0])))
         for poses in self._to_middle:
-            _draw_between(painter, *poses, flown * flown * (3 - 2 * flown))
+            _draw_between(painter, *poses, *flown)
+
+
+def _backs(count: int) -> list[_Pose]:
+    """The backs of a hand of this many, where the opponent's hangs."""
+    return [
+        _Pose(pygame.Vector2(rect.center), rect.size, angle, None, Face.COMPACT)
+        for rect, angle in layout.opponent_hand(count)
+    ]
+
+
+def _backs_between(
+    backs: Sequence[tuple[_Pose, _Pose]] | None, progress: float
+) -> list[tuple[tuple[float, float], tuple[float, float], float]] | None:
+    """Those that stay in the hand, on their way to where they will lie."""
+    if backs is None:
+        return None
+    return [
+        (tuple(start.center.lerp(end.center, progress)), start.size, start.angle + (end.angle - start.angle) * progress)
+        for start, end in backs
+    ]
 
 
 def _in_the_middle(cards: Sequence[tuple[_Pose, int | None]]) -> list[_Pose]:
@@ -306,7 +404,13 @@ class Look(Step):
     back and turn face down again."""
 
     def __init__(self, after: MatchView, text: str | None, uids: Sequence[int], cards: Sequence[int]):
-        super().__init__(after, SHOW_FLY_TIME + LOOK_HOLD_TIME + SHOW_FLY_TIME + ROTATE_TIME, text)
+        super().__init__(after, 0.0, text)
+        self.timeline = Timeline(
+            Part("there", SHOW_FLY_TIME, "safeguards_looked"),
+            Part("hold", LOOK_HOLD_TIME),
+            Part("back", SHOW_FLY_TIME, "card_moved"),
+            Part("over", ROTATE_TIME, "safeguard_closed"),
+        )
         self._uids, self._cards = tuple(uids), tuple(cards)
 
     def start(self, before: Board, after: Board) -> None:
@@ -324,16 +428,12 @@ class Look(Step):
 
     def draw(self, painter: Painter, progress: float, draw_board: DrawBoard) -> None:
         draw_board(self._before, InPlace({uid: lambda: None for uid in self._uids}))
-        elapsed = progress * self.duration
-        if elapsed < SHOW_FLY_TIME + LOOK_HOLD_TIME:
-            poses, done = self._there, elapsed / SHOW_FLY_TIME
-        elif elapsed < SHOW_FLY_TIME + LOOK_HOLD_TIME + SHOW_FLY_TIME:
-            poses, done = self._back, (elapsed - SHOW_FLY_TIME - LOOK_HOLD_TIME) / SHOW_FLY_TIME
-        else:
-            poses, done = self._over, (elapsed - 2 * SHOW_FLY_TIME - LOOK_HOLD_TIME) / ROTATE_TIME
-        done = min(1.0, done)
+        part, done = self.timeline.at(progress * self.duration)
+        if part == "hold":
+            part, done = "there", 1.0
+        poses = {"there": self._there, "back": self._back, "over": self._over}[part]
         for start, end in poses:
-            _draw_between(painter, start, end, done * done * (3 - 2 * done))
+            _draw_between(painter, start, end, *_motion(done, self.calm))
 
 
 def _rect_between(start: _Pose, end: _Pose, progress: float) -> pygame.Rect:
@@ -390,7 +490,17 @@ def _spot(zone: Zone, own: bool, card: int | None, view: MatchView) -> _Pose:
     return _Pose(pygame.Vector2(center), layout.card_size(width), 0.0, shown, Face.COMPACT)
 
 
-def _draw_between(painter: Painter, start: _Pose, end: _Pose, progress: float) -> None:
+def _motion(progress: float, calm: bool) -> tuple[float, float]:
+    """How far a card is on its way and how strongly it shows. A calm card doesn't fly: it fades out where it was, and
+    in where it goes."""
+    if calm:
+        return (0.0 if progress < 0.5 else 1.0), abs(1 - 2 * progress)
+    return smooth(progress), 1.0
+
+
+def _draw_between(
+    painter: Painter, start: _Pose, end: _Pose, progress: float, opacity: float = 1.0
+) -> None:
     width, height = (a + (b - a) * progress for a, b in zip(start.size, end.size))
     shown = end if progress >= 0.5 else start
     if start.card != end.card:
@@ -402,11 +512,16 @@ def _draw_between(painter: Painter, start: _Pose, end: _Pose, progress: float) -
     made_for = shown.size[0]
     if shown.card is not None:
         printed = collection()[shown.card]
-        painter.card(printed, shown.face, center, size, angle, made_for=made_for, power=shown.power)
+        painter.card(
+            printed, shown.face, center, size, angle, opacity, made_for=made_for, power=shown.power
+        )
     elif shown.safeguard:
-        painter.safeguard(shown.safeguard, center, size, angle, made_for=made_for)
+        painter.safeguard(shown.safeguard, center, size, angle, made_for=made_for, opacity=opacity)
     else:
-        painter.card(None, shown.face, center, size, angle, made_for=made_for)
+        painter.card(None, shown.face, center, size, angle, opacity, made_for=made_for)
+    # what lies on a card would stand out from one that has nearly faded
+    if opacity < 0.5:
+        return
     # only while it stays a creature of the battle zone: on the way there or from there it has none
     if start.creature and end.creature and not shown.dead:
         assert shown.creature is not None
@@ -421,7 +536,7 @@ class Arrow(Step):
     """An attack, a block, or an effect that acts on chosen cards."""
 
     def __init__(self, after: MatchView, text: str | None, source: int, targets: Sequence[int], own_attack: bool):
-        super().__init__(after, ATTACK_TIME, text)
+        super().__init__(after, ATTACK_TIME, text, cue="arrow")
         self._source, self._targets, self._own_attack = source, targets, own_attack
 
     @property
@@ -448,7 +563,7 @@ class Arrow(Step):
         def arrows() -> None:
             start = self._source_card.rect.center
             _draw_highlight(painter, self._source_card, ATTACKER)
-            length = min(1.0, progress * 2.5)
+            length = 1.0 if self.calm else min(1.0, progress * 2.5)
             for target in self._target_cards:
                 if length == 1.0:
                     _draw_highlight(painter, target, ATTACKED)
@@ -493,7 +608,7 @@ class Battle(Step):
     """Shows the power of both creatures."""
 
     def __init__(self, after: MatchView, event: BattleFought, text: str):
-        super().__init__(after, BATTLE_TIME, text)
+        super().__init__(after, BATTLE_TIME, text, cue="battle")
         self._event = event
 
     def start(self, before: Board, after: Board) -> None:
@@ -508,7 +623,7 @@ class Battle(Step):
     def draw(self, painter: Painter, progress: float, draw_board: DrawBoard) -> None:
         draw_board(self._before, InPlace())
         # the numbers jump out and then stay
-        jump = max(0.0, 1 - progress * 4)
+        jump = 0.0 if self.calm else max(0.0, 1 - progress * 4)
         size = round(40 + 24 * jump)
         for rect, power, is_stronger in self._sides:
             color = style.GOLD if is_stronger else style.DANGER
@@ -523,7 +638,7 @@ class Shine(Step):
     """Lights up cards that got an ability."""
 
     def __init__(self, after: MatchView, uids: Sequence[int]):
-        super().__init__(after, SHINE_TIME, "Destroyed creatures now go to the mana zone.")
+        super().__init__(after, SHINE_TIME, "Destroyed creatures now go to the mana zone.", cue="shine")
         self._uids = set(uids)
 
     def draw(self, painter: Painter, progress: float, draw_board: DrawBoard) -> None:
@@ -538,7 +653,7 @@ class Banner(Step):
     """A line of text across the board."""
 
     def __init__(self, after: MatchView, text: str, color: str, duration: float = BANNER_TIME):
-        super().__init__(after, duration, text + ".")
+        super().__init__(after, duration, text + ".", cue="banner")
         self._title, self._color = text, color
 
     def draw(self, painter: Painter, progress: float, draw_board: DrawBoard) -> None:
@@ -571,14 +686,23 @@ def _title_width(title: str, size: int) -> int:
 # turning events into steps
 
 
-def steps_for(view: MatchView, events: Iterable[Event], cards: Mapping[int, Card]) -> list[Step]:
-    """The steps for everything that happened after the view."""
+def steps_for(
+    view: MatchView, events: Iterable[Event], cards: Mapping[int, Card], attack: AttackLine | None = None
+) -> list[Step]:
+    """The steps for everything that happened after the view. The line of an attack stays from its declaration until
+    what it leads to is shown, through the effects that its attacker has on the way and the choices they ask for; one
+    that is already on the board is given."""
     steps = []
     # of the creatures that are fighting, with Bloodthirst or Fortify and whatever else holds during the attack
     fighting: dict[int, int] = {}
     for _, group in groupby(events, key=together):
         group = list(group)
         for event in group:
+            if isinstance(event, AttackDeclared):
+                targets = () if event.target is AttackTarget.PLAYER else event.uids
+                attack = event.attacker, targets, view.active_player == view.player
+            elif attack and _ends_the_attack(event, attack[0]):
+                attack = None
             match event:
                 case AttackDeclared(attacker=attacker, attacker_power=power):
                     fighting[attacker] = power
@@ -597,6 +721,8 @@ def steps_for(view: MatchView, events: Iterable[Event], cards: Mapping[int, Card
                     fighting.update({state.uid: state.power for state in states if state.uid in fighting})
         if isinstance(group[0], CardsEngaged) and len(group[0].uids) > 1:
             payment = _payment_steps(view, group[0].uids, cards)
+            for step in payment:
+                step.attack = attack
             steps += payment
             view = payment[-1].after
             continue
@@ -607,6 +733,7 @@ def steps_for(view: MatchView, events: Iterable[Event], cards: Mapping[int, Card
             after = apply_event(after, event)
         step = _step_for(group, view, after, _join(texts))
         step.powers = dict(fighting)
+        step.attack = attack
         steps.append(step)
         view = after
         for event in group:
@@ -682,6 +809,14 @@ def _step_for(group: Sequence[Event], before: MatchView, after: MatchView, text:
             raise TypeError(f"nothing shows {group[0]!r}")
 
 
+def _ends_the_attack(event: Event, attacker: int) -> bool:
+    """Whether the event is what the attack leads to: a block, a battle or a safeguard that breaks. An attack that wins
+    the match keeps its line."""
+    if isinstance(event, CardMoved):
+        return event.uid == attacker or event.source is Zone.SAFEGUARDS
+    return isinstance(event, Blocked | BattleFought | TurnStarted)
+
+
 def _departure(uid: int, owner: int, view: MatchView) -> CardMoved:
     """The way that a destroyed card takes from where it stayed to where it went."""
     side = view.own if owner == view.player else view.opponent
@@ -749,6 +884,16 @@ class Stage:
         self.text: str | None = None
         self._steps: deque[Step] = deque()
         self._elapsed = 0.0
+        # the preferences of the player: how fast everything is shown, and whether with reduced motion
+        self.speed, self.calm = 1.0, False
+        # the latest ones, which nothing else keeps
+        self._cues: deque[str] = deque(maxlen=64)
+
+    def take_cues(self) -> list[str]:
+        """Those given since the last call."""
+        given = list(self._cues)
+        self._cues.clear()
+        return given
 
     @property
     def is_busy(self) -> bool:
@@ -777,20 +922,28 @@ class Stage:
 
     def _start_next(self) -> None:
         step = self._steps[0]
+        step.calm = self.calm
         step.start(self.board, Board(step.after))
+        self._cues.extend(step.timeline.cues(-1.0, 0.0))
         self._elapsed = 0.0
         self.text = step.text or self.text
 
     def advance(self, seconds: float) -> None:
         waiting = sum(step.duration for step in self._steps) - self._elapsed
-        self._elapsed += seconds * max(1.0, waiting / MAX_WAITING_TIME)
+        before = self._elapsed
+        self._elapsed += seconds * self.speed * max(1.0, waiting / MAX_WAITING_TIME)
+        if self._steps:
+            self._cues.extend(self._steps[0].timeline.cues(before, self._elapsed))
         while self._steps and self._elapsed >= self._steps[0].duration:
             step = self._steps.popleft()
+            if step.end_cue:
+                self._cues.append(step.end_cue)
             left_over = self._elapsed - step.duration
             self.view, self.board = step.after, Board(step.after)
             if self._steps:
                 self._start_next()
                 self._elapsed = left_over
+                self._cues.extend(self._steps[0].timeline.cues(0.0, left_over))
             else:
                 self.text = None
             if step.done:

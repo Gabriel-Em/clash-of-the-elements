@@ -104,9 +104,9 @@ class Painter:
     def background(self, name: str, middle: float = 0.5) -> None:
         """Fills the whole window, also beside the design. What is this far down the image, as a fraction, stays as
         far down the design in windows of every shape."""
-        source = _source(f"backgrounds/{name}.jpg")
-        area = cover(source.get_size(), self._window, middle)
-        texture = self._texture((name, area.size), lambda: pygame.transform.smoothscale(source, area.size))
+        path = f"backgrounds/{name}.jpg"
+        area = cover(_size(path), self._window, middle)
+        texture = self._texture((name, area.size), lambda: pygame.transform.smoothscale(_source(path), area.size))
         self._display.draw(texture, area.center, area.size)
 
     def shade(self, opacity: float) -> None:
@@ -283,6 +283,7 @@ class Painter:
         angle: float = 0.0,
         color: Color = "white",
         made_for: float | None = None,
+        opacity: float = 1.0,
     ) -> None:
         width = self.pixels(made_for or size[0])
         turns = _quarter_turns(angle)
@@ -447,6 +448,12 @@ def _turned_image(image: pygame.Surface, turns: int) -> pygame.Surface:
 
 def _source(name: str) -> pygame.Surface:
     return assets.load_image(name)
+
+
+@functools.cache
+def _size(name: str) -> tuple[int, int]:
+    """Of an image, which is wanted in every frame without the image itself."""
+    return _source(name).get_size()
 
 
 def _portrait(avatar: str, side: int) -> pygame.Surface:

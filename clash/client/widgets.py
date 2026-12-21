@@ -265,7 +265,9 @@ class SettingsPanel(UIWindow):
     """What the player can set during a match. Nothing else can be used until it is closed. What it shows is read from
     the preferences whenever it is drawn."""
 
-    WIDTH, HEIGHT = 760, 750
+    WIDTH, HEIGHT = 1180, 750
+    # of the questions about the match, on the left; what moves is set on the right
+    COLUMN = 700
     CLOSE = pygame.Rect(0, 0, 160, 44)
 
     def __init__(
@@ -274,12 +276,14 @@ class SettingsPanel(UIWindow):
         change_auto_advance: Callable[[], None],
         change_early_attack: Callable[[], None],
         choose_asking: Callable[[SafeguardAsking], None],
+        change_reduced_motion: Callable[[], None],
+        change_fast_animations: Callable[[], None],
         closed: Callable[[], None],
     ):
         rect = pygame.Rect(0, 0, self.WIDTH, self.HEIGHT)
         rect.center = ui.window_resolution[0] // 2, ui.window_resolution[1] // 2
         super().__init__(rect, ui, draggable=False, always_on_top=True)
-        width = self.WIDTH - 60
+        width = self.COLUMN
         self._closed = closed
         # their texts are drawn by the game; the widgets are the places to click
         self.auto_advance = add_button(
@@ -293,6 +297,13 @@ class SettingsPanel(UIWindow):
             title = texts.SAFEGUARD_ASKING[asking][0]
             area = (28, 332 + index * 112, width, 102)
             self.asking[asking] = add_button(ui, area, title, lambda asking=asking: choose_asking(asking), None, self)
+        right = (28 + width + 20, 0, self.WIDTH - width - 80, 112)
+        self.reduced_motion = add_button(
+            ui, (right[0], 70, right[2], right[3]), texts.REDUCED_MOTION_TITLE, change_reduced_motion, None, self
+        )
+        self.fast_animations = add_button(
+            ui, (right[0], 190, right[2], right[3]), texts.FAST_ANIMATIONS_TITLE, change_fast_animations, None, self
+        )
         close = (self.WIDTH - 28 - self.CLOSE.width, self.HEIGHT - 70, self.CLOSE.width, self.CLOSE.height)
         self.close_button = add_button(ui, close, "Close", self.close, "primary", self)
         self.set_blocking(True)
