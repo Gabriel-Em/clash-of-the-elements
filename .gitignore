@@ -24,3 +24,4 @@ preferences.json
 # full-resolution originals and Photoshop working files behind assets/
 /asset_sources/
 .tested_tree
+.failed_tests

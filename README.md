@@ -371,7 +371,7 @@ uv run python -m tools.run_tests --rules      the tests that need no window, und
 uv run python -m tools.run_tests -k flies_back   only the tests that match, in seconds
 uv run python -m tools.run_tests --check      whether the files have passed all the tests as they are now
 ```
-A run of all the tests that passes remembers the files it tested in `.tested_tree`, and `--check` says whether they are still the same. Runs of some of the tests never change it. Each process takes up to 3 GB under the memory guard below, so use fewer when the machine has little free.
+The first failure stops the run, and the tests that failed are run alone first the next time, so that a red run says so within a second or two once it has been seen. `--keep-going` lets every process finish, to see all the failures at once. A run of all the tests that passes remembers the files it tested in `.tested_tree`, and `--check` says whether they are still the same. Runs of some of the tests never change it. Each process takes up to 3 GB under the memory guard below, so use fewer when the machine has little free.
 
 The tests also run [Ruff](https://docs.astral.sh/ruff/), which looks for likely mistakes, and [mypy](https://mypy-lang.org), which checks the types. To run them alone:
 ```
