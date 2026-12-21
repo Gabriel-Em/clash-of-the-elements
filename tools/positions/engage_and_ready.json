@@ -1,0 +1,58 @@
+{
+  "description": "Crosswind Snare, Belfry Squall, Spindle-Wind Duelist and Twin-Gale Binder against ready and engaged creatures of every power, with engaged creatures of yours for Belfry Squall to ready",
+  "active_player": 0,
+  "turn": 9,
+  "phase": "summon",
+  "players": [
+    {
+      "hand": [
+        "Crosswind Snare",
+        "Belfry Squall",
+        "Spindle-Wind Duelist",
+        "Twin-Gale Binder"
+      ],
+      "mana": [
+        "Volta",
+        "Volta",
+        "Volta",
+        "Volta",
+        "Volta",
+        "Volta",
+        "Volta",
+        "Volta",
+        "Volta",
+        "Volta",
+        "Volta",
+        "Volta",
+        "Volta",
+        "Volta",
+        "Volta",
+        "Volta"
+      ],
+      "battle": [
+        {
+          "card": "Zrul",
+          "engaged": true
+        },
+        {
+          "card": "Flux",
+          "engaged": true
+        },
+        "Hulor"
+      ]
+    },
+    {
+      "battle": [
+        "Qroax",
+        "Hulor",
+        "Glynrid",
+        "Aegis Drifter",
+        "Magma Stalker",
+        {
+          "card": "Jugguro, The Protector",
+          "engaged": true
+        }
+      ]
+    }
+  ]
+}

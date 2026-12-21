@@ -12,7 +12,7 @@ It is a Python remake of [Clash of the Elements](https://github.com/Gabriel-Em/C
 
 # About this remake
 
-The turn structure and the first 26 cards come from the original, ten of the cards with revised texts. 19 new cards have joined them so far. The code is new: a `pygame` client and a server that talk over WebSockets. The main differences are:
+The turn structure and the first 26 cards come from the original, ten of the cards with revised texts. 29 new cards have joined them so far. The code is new: a `pygame` client and a server that talk over WebSockets. The main differences are:
 
 - **The server runs the rules.** In the original, each client worked out the results itself. Here the server checks every move and sends each player only what they are allowed to see.
 - **Cards do what they say.** Effects follow the card texts, so "creature" never includes spells. Effects that have a valid card must be used.

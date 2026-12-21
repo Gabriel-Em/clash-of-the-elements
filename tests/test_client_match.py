@@ -1080,6 +1080,54 @@ def test_defender_let_go_away_from_the_guard_flies_back_to_its_place():
     assert not window.screen._stage.is_busy
 
 
+class CardsDrawn(Painter):
+    """A painter that keeps what cards are drawn, and where and how large."""
+
+    def __init__(self, display):
+        super().__init__(display)
+        self.cards = []
+
+    def card(self, card, face, center, size, *arguments, **options):
+        self.cards.append((card.name if card else None, tuple(center), tuple(size)))
+        super().card(card, face, center, size, *arguments, **options)
+
+
+def test_card_that_flies_back_to_the_hand_under_the_mouse_is_drawn_once_and_not_also_raised_in_the_hand():
+    table = Table(Phase.SUMMON, {"hand": ["Flux", "Baraq"], "mana": ["June"]})
+    window = MatchWindow(table)
+    window.watches_animations = True
+    flux = table.mine("Flux")
+    place = rect_of(window, flux).center
+
+    window.drag(window.card_position(flux), place)
+
+    assert isinstance(window.screen._stage.current, Return)
+    assert window.screen._hovered == flux
+    painter = CardsDrawn(NoScreen())
+    window.screen.draw_natively(painter)
+    # not the inspector, which draws it large on the left
+    drawn = [card for card in painter.cards if card[0] == "Flux" and card[2][0] < layout.ENLARGED_WIDTH // 2]
+    assert len(drawn) == 1
+    assert drawn[0][2] == layout.card_size(layout.HAND_WIDTH)
+
+
+def test_card_that_is_let_go_near_its_place_flies_back_faster_than_one_let_go_far_away():
+    table = Table(Phase.SUMMON, {"hand": ["Flux", "Baraq"], "mana": ["June"]})
+    window = MatchWindow(table)
+    window.watches_animations = True
+    flux = table.mine("Flux")
+    place = rect_of(window, flux).center
+    times = []
+
+    for let_go in ((place[0], place[1] - 60), OWN_ZONES[Zone.BATTLE].center):
+        window.drag(window.card_position(flux), let_go)
+        times.append(window.screen._stage.current.duration)
+        window.frames(60)
+
+    assert times[0] < times[1] <= 0.3
+    assert times[0] >= 0.1
+
+
 def test_card_that_cannot_be_played_flies_back_to_the_hand_from_where_it_was_let_go():
     table = Table(Phase.SUMMON, {"hand": ["Baraq"], "mana": ["June"]})
     window = MatchWindow(table)
@@ -1952,6 +2000,25 @@ def test_dropped_card_travels_as_a_card_of_the_hand_to_its_place_and_only_then_t
     assert place.face is face
 
 
+def moves_of(window, uid):
+    """The steps that move the card, in the order they are shown, running or waiting."""
+    stage = window.screen._stage
+    steps = [stage.current, *list(stage._steps)[1:]] if stage.current else []
+    return [step for step in steps if isinstance(step, Glide) and any(uid in (m.uid, m.new_uid) for m in step._moves)]
+
+
+def test_spell_dropped_from_the_hand_flies_to_the_graveyard_from_where_it_lies_and_not_from_where_it_was_let_go():
+    table = Table(mine={"hand": ["Belfry Squall"]}, theirs={"battle": ["Flux", "Hulor"]})
+    window = MatchWindow(table)
+    belfry = table.mine("Belfry Squall")
+
+    dropped_and_played(window, table, belfry, Zone.BATTLE)
+
+    moves = moves_of(window, belfry)
+    # into the battle zone from where it was let go, then into the graveyard from the battle zone
+    assert [move._lifted is not None for move in moves] == [True, False]
+
+
 def test_card_let_go_on_the_battle_zone_is_drawn_once_on_its_way_and_not_left_where_it_was_let_go():
     table = Table(Phase.SUMMON, {"hand": ["Qroax"], "mana": ["Zrul"] * 2, "battle": ["Jollish"]})
     window = MatchWindow(table)
@@ -2340,6 +2407,20 @@ def revealed_window(safeguard="Decadence of Life"):
     table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"safeguards": [safeguard, "Hulor"]})
     table.attack_safeguards("Zrul", 1)
     return table, MatchWindow(table, OPPONENT)
+
+
+def test_settings_are_drawn_over_everything_also_over_a_revealed_safeguard_and_a_held_card(monkeypatch):
+    table, window = revealed_window()
+    window.screen._open_settings()
+    order = []
+    monkeypatch.setattr(match_screen.skin, "draw_settings", lambda *arguments: order.append("settings"))
+    monkeypatch.setattr(match_screen, "_draw_lifted", lambda *arguments, **options: order.append("card"))
+    monkeypatch.setattr(match_screen, "draw_tooltip", lambda *arguments: order.append("tooltip"))
+
+    window.app.draw()
+
+    assert "card" in order
+    assert order.count("settings") == 1 and order[-1] == "settings"
 
 
 def test_revealed_safeguard_lies_large_beside_the_ribbon_and_not_in_its_place():

@@ -1354,3 +1354,259 @@ def test_spell_with_safeguard_active_is_played_for_free_from_a_broken_safeguard(
 
     assert table.names(OPPONENT, "graveyard") == [name]
     assert "Zrul" not in table.names(ME, "battle")
+
+
+# the cards that engage and ready creatures and change power for a turn
+
+
+def power_of(table, player, name):
+    return table.match.power(table.find(player, name))
+
+
+def engaged_names(table, player):
+    return [instance.card.name for instance in table.match.zones[player][Zone.BATTLE] if instance.engaged]
+
+
+def end_the_turn(table):
+    table.match.next_phase(ME)
+    table.match.end_turn(ME)
+
+
+FOE_2000, FOE_3500, FOE_4000, FOE_4500 = (card(f"Foe {power}", power=power) for power in (2000, 3500, 4000, 4500))
+
+
+def test_overdrive_pulse_gives_the_creatures_that_you_have_1500_power_until_the_end_of_the_turn():
+    table = Table(mine={"hand": ["Overdrive Pulse"], "battle": ["Zrul", "Flux"]}, theirs={"battle": [FOE_2000]})
+
+    table.play("Overdrive Pulse")
+
+    assert (power_of(table, ME, "Zrul"), power_of(table, ME, "Flux")) == (4500, 5500)
+    assert power_of(table, OPPONENT, "Foe 2000") == 2000
+    assert table.names(ME, "graveyard") == ["Overdrive Pulse"]
+    end_the_turn(table)
+    assert (power_of(table, ME, "Zrul"), power_of(table, ME, "Flux")) == (3000, 4000)
+
+
+def test_overdrive_pulse_does_not_reach_a_creature_that_comes_later():
+    table = Table(mine={"hand": ["Overdrive Pulse", "Jollish"], "battle": ["Zrul"]})
+
+    table.play("Overdrive Pulse")
+    table.play("Jollish")
+
+    assert (power_of(table, ME, "Zrul"), power_of(table, ME, "Jollish")) == (4500, 1000)
+
+
+def test_overdrive_pulse_played_from_a_safeguard_lasts_until_the_end_of_the_opponents_turn():
+    table = Table(
+        Phase.ATTACK, {"battle": ["Zrul"]}, {"safeguards": ["Overdrive Pulse"], "battle": ["Flux"], "mana": []}
+    )
+
+    table.attack_safeguards("Zrul", 1)
+    table.choose(*table.match.decision.options)
+
+    assert power_of(table, OPPONENT, "Flux") == 5500
+    assert power_of(table, ME, "Zrul") == 3000
+
+
+def test_cryo_veil_keeps_the_chosen_enemy_creature_from_blocking_and_draws_a_card():
+    wall = card("Wall", power=3000, abilities=["defender"])
+    other = card("Other Wall", power=3000, abilities=["defender"])
+    table = Table(mine={"hand": ["Cryo-Veil"], "battle": ["Zrul"]}, theirs={"battle": [wall, other]})
+    hand = len(table.names(ME, "hand"))
+
+    table.play("Cryo-Veil")
+    assert table.option_names() == ["Other Wall", "Wall"]
+    table.choose(table.theirs("Wall"))
+
+    assert len(table.names(ME, "hand")) == hand - 1 + 1
+    table.match.next_phase(ME)
+    table.attack_safeguards("Zrul", 1)
+    assert table.option_names() == ["Other Wall"]
+
+
+def test_cryo_veil_still_draws_when_there_is_no_enemy_creature():
+    table = Table(mine={"hand": ["Cryo-Veil"], "battle": ["Zrul"]})
+    hand = len(table.names(ME, "hand"))
+
+    table.play("Cryo-Veil")
+
+    assert table.match.decision is None
+    assert len(table.names(ME, "hand")) == hand
+
+
+def test_cryo_veil_cannot_choose_one_of_your_own_creatures():
+    table = Table(mine={"hand": ["Cryo-Veil"], "battle": ["Zrul"]}, theirs={"battle": ["Flux"]})
+
+    table.play("Cryo-Veil")
+
+    assert table.option_names() == ["Flux"]
+
+
+@pytest.mark.parametrize(("spell", "drawn"), [(False, 0), (True, 1)])
+def test_current_weaver_draws_when_it_attacks_only_after_a_spell_this_turn(spell, drawn):
+    table = Table(mine={"battle": ["Current Weaver"], "hand": ["Deep Scan"]})
+    if spell:
+        table.play("Deep Scan")
+    table.match.next_phase(ME)
+    before = len(table.names(ME, "hand"))
+
+    table.attack_safeguards("Current Weaver", 1)
+    if table.match.decision:
+        table.choose()
+
+    assert len(table.names(ME, "hand")) - before == drawn
+
+
+@pytest.mark.parametrize(("mana", "power"), [(5, 4000), (6, 6000), (7, 6000)])
+def test_ironbark_crusher_gets_2000_power_when_it_attacks_with_6_or_more_mana(mana, power):
+    table = Table(Phase.ATTACK, {"battle": ["Ironbark Crusher"], "mana": ["Zrul"] * mana})
+
+    table.attack_safeguards("Ironbark Crusher", 1)
+
+    assert power_of(table, ME, "Ironbark Crusher") == power
+
+
+def test_ironbark_crusher_keeps_its_bonus_only_until_the_end_of_the_turn():
+    table = Table(Phase.ATTACK, {"battle": ["Ironbark Crusher"], "mana": ["Zrul"] * 6})
+    table.attack_safeguards("Ironbark Crusher", 1)
+    if table.match.decision:
+        table.choose()
+
+    table.match.end_turn(ME)
+
+    assert power_of(table, ME, "Ironbark Crusher") == 4000
+
+
+@pytest.mark.parametrize(("enemy", "power"), [("Foe 2000", 1500), (engaged("Foe 2000"), 3000)])
+def test_thistledown_swarm_gets_1500_power_when_it_attacks_while_an_enemy_creature_is_engaged(enemy, power):
+    table = Table(Phase.ATTACK, {"battle": ["Thistledown Swarm"]}, {"battle": [enemy_card(enemy)]})
+
+    table.attack_safeguards("Thistledown Swarm", 1)
+
+    assert power_of(table, ME, "Thistledown Swarm") == power
+
+
+def enemy_card(entry):
+    """The creature of the test, ready or engaged."""
+    return (FOE_2000, {"engaged": True}) if isinstance(entry, tuple) else FOE_2000
+
+
+def test_crosswind_snare_engages_two_enemy_creatures_of_the_players_choice():
+    table = Table(
+        mine={"hand": ["Crosswind Snare"]},
+        theirs={"battle": [FOE_2000, FOE_3500, FOE_4500, engaged(card("Tired", power=1000))]},
+    )
+
+    table.play("Crosswind Snare")
+    assert table.option_names() == ["Foe 2000", "Foe 3500", "Foe 4500"]
+    table.choose(table.theirs("Foe 2000"), table.theirs("Foe 4500"))
+
+    assert engaged_names(table, OPPONENT) == ["Foe 2000", "Foe 4500", "Tired"]
+
+
+def test_crosswind_snare_engages_the_only_ready_creature_when_there_is_just_one():
+    table = Table(mine={"hand": ["Crosswind Snare"]}, theirs={"battle": [FOE_2000]})
+
+    table.play("Crosswind Snare")
+    if table.match.decision:
+        table.choose(*table.match.decision.options)
+
+    assert engaged_names(table, OPPONENT) == ["Foe 2000"]
+
+
+def test_belfry_squall_engages_enemy_creatures_up_to_4000_and_readies_all_of_yours():
+    table = Table(
+        mine={"hand": ["Belfry Squall"], "battle": [engaged("Zrul"), "Flux", engaged("Hulor")]},
+        theirs={"battle": [FOE_2000, FOE_4000, FOE_4500]},
+    )
+
+    table.play("Belfry Squall")
+
+    assert table.match.decision is None
+    assert engaged_names(table, OPPONENT) == ["Foe 2000", "Foe 4000"]
+    assert engaged_names(table, ME) == []
+
+
+def test_belfry_squall_without_enemy_creatures_still_readies_yours():
+    table = Table(mine={"hand": ["Belfry Squall"], "battle": [engaged("Zrul")]})
+
+    table.play("Belfry Squall")
+
+    assert engaged_names(table, ME) == []
+
+
+def test_spindle_wind_duelist_engages_an_enemy_creature_when_summoned():
+    table = Table(mine={"hand": ["Spindle-Wind Duelist"]}, theirs={"battle": [FOE_2000, FOE_3500, engaged(FOE_4000)]})
+
+    table.play("Spindle-Wind Duelist")
+    assert table.option_names() == ["Foe 2000", "Foe 3500"]
+    table.choose(table.theirs("Foe 3500"))
+
+    assert engaged_names(table, OPPONENT) == ["Foe 3500", "Foe 4000"]
+
+
+def test_spindle_wind_duelist_returns_to_the_hand_after_it_attacks():
+    table = Table(Phase.ATTACK, {"battle": ["Spindle-Wind Duelist"]})
+
+    table.attack_safeguards("Spindle-Wind Duelist", 1)
+    if table.match.decision:
+        table.choose()
+
+    assert table.names(ME, "hand").count("Spindle-Wind Duelist") == 1
+    assert "Spindle-Wind Duelist" not in table.names(ME, "battle")
+
+
+def test_twin_gale_binder_engages_two_enemy_creatures_when_summoned():
+    table = Table(mine={"hand": ["Twin-Gale Binder"]}, theirs={"battle": [FOE_2000, FOE_3500, FOE_4500]})
+
+    table.play("Twin-Gale Binder")
+    assert table.option_names() == ["Foe 2000", "Foe 3500", "Foe 4500"]
+    table.choose(table.theirs("Foe 3500"), table.theirs("Foe 4500"))
+
+    assert engaged_names(table, OPPONENT) == ["Foe 3500", "Foe 4500"]
+
+
+def test_twin_gale_binder_played_from_a_safeguard_engages_two_creatures_of_the_attacker():
+    table = Table(
+        Phase.ATTACK,
+        {"battle": ["Zrul", "Flux", "Hulor"]},
+        {"safeguards": ["Twin-Gale Binder"], "mana": []},
+    )
+
+    table.attack_safeguards("Zrul", 1)
+    table.choose(*table.match.decision.options)
+    assert table.option_names() == ["Flux", "Hulor"]
+    table.choose(table.mine("Flux"), table.mine("Hulor"))
+
+    assert engaged_names(table, ME) == ["Zrul", "Flux", "Hulor"]
+
+
+def test_iron_vane_weathercock_readies_one_engaged_creature_of_yours_with_lower_power_when_it_attacks():
+    table = Table(
+        Phase.ATTACK,
+        {
+            "battle": [
+                "Iron-Vane Weathercock",
+                engaged("Zrul"),
+                engaged("Flux"),
+                engaged(card("Equal", power=5000)),
+                engaged(card("Higher", power=5500)),
+                "Hulor",
+            ]
+        },
+    )
+
+    table.attack_safeguards("Iron-Vane Weathercock", 1)
+    assert table.option_names() == ["Flux", "Zrul"]
+    table.choose(table.mine("Flux"))
+
+    assert engaged_names(table, ME) == ["Iron-Vane Weathercock", "Zrul", "Equal", "Higher"]
+
+
+def test_iron_vane_weathercock_readies_nothing_when_no_engaged_creature_has_lower_power():
+    table = Table(Phase.ATTACK, {"battle": ["Iron-Vane Weathercock", engaged(card("Higher", power=5500))]})
+
+    table.attack_safeguards("Iron-Vane Weathercock", 1)
+
+    assert table.match.decision is None or table.option_names() == []
+    assert engaged_names(table, ME) == ["Iron-Vane Weathercock", "Higher"]

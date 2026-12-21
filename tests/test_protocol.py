@@ -93,7 +93,7 @@ CONDITIONED = Effect(
     "event",
     [
         ReadiedByEffect((1, 2)),
-        PowerChanged((3,), -1000),
+        PowerChanged((3,), -1000, (2000,)),
         BlockingPrevented((4,)),
         TurnEffectsEnded((3, 4)),
         Revealed(ME, 26),
@@ -192,7 +192,7 @@ def test_version_changes_with_the_messages_and_the_cards():
     current = PROTOCOL_VERSION, hashlib.sha256(described.encode()).hexdigest()[:16]
 
     # if this fails, increase PROTOCOL_VERSION, then put both values here
-    assert current == (9, "03e6c5f61c8bff15")
+    assert current == (10, "43cbcaee84281f05")
 
 
 def test_no_message_can_ask_for_a_position():

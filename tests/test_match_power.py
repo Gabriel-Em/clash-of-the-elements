@@ -7,7 +7,18 @@ import pytest
 from table import ME, OPPONENT, Table, card, engaged, sick
 
 from clash.cards import Ability, Zone
-from clash.rules import AttackDeclared, BattleFought, Blocked, Bonus, DecisionKind, Forecast, Payment, Phase, view_for
+from clash.rules import (
+    AttackDeclared,
+    BattleFought,
+    Blocked,
+    Bonus,
+    DecisionKind,
+    Forecast,
+    Payment,
+    Phase,
+    PowerChanged,
+    view_for,
+)
 from clash.rules.match import Modifier
 
 GOLEM = card("Golem", power=2000)
@@ -675,6 +686,16 @@ def test_guardbreaker_card_can_only_be_blocked_by_more_power_than_its_limit(name
     assert table.option_names() == ["Over"]
 
 
+@pytest.mark.parametrize("name, limit", [("Ironbark Crusher", 2000), ("Iron-Vane Weathercock", 3000)])
+def test_guardbreaker_card_that_breaks_one_safeguard_can_only_be_blocked_by_more_power_than_its_limit(name, limit):
+    walls = [card("At", power=limit, abilities=["defender"]), card("Over", power=limit + 500, abilities=["defender"])]
+    table = Table(Phase.ATTACK, {"battle": [name]}, {"battle": walls})
+
+    table.attack_safeguards(name, 1)
+
+    assert table.option_names() == ["Over"]
+
+
 def test_bastion_cub_can_not_attack():
     table = Table(Phase.ATTACK, {"battle": ["Bastion Cub"]})
 
@@ -698,3 +719,34 @@ def test_attack_is_reported_with_the_power_of_the_attacker():
 
     [declared] = [event for event in events if isinstance(event, AttackDeclared)]
     assert declared.attacker_power == 3000
+
+
+@pytest.mark.parametrize(
+    ("name", "mana", "enemy", "power"),
+    [
+        ("Ironbark Crusher", 5, "Hulor", 4000),
+        ("Ironbark Crusher", 6, "Hulor", 6000),
+        ("Thistledown Swarm", 5, "Hulor", 1500),
+        ("Thistledown Swarm", 5, engaged("Hulor"), 3000),
+    ],
+)
+def test_attack_is_forecast_and_declared_with_the_bonus_that_the_attack_itself_will_give(name, mana, enemy, power):
+    table = Table(Phase.ATTACK, {"battle": [name], "mana": ["Zrul"] * mana}, {"battle": [enemy]})
+
+    [attack] = table.match.actions(ME).attacks
+    events = table.attack_safeguards(name, 1)
+
+    [declared] = [event for event in events if isinstance(event, AttackDeclared)]
+    assert (attack.power, declared.attacker_power) == (power, power)
+
+
+def test_power_changed_carries_the_power_that_each_creature_has_afterwards():
+    table = Table(
+        mine={"hand": ["Overdrive Pulse"], "battle": ["Zrul", "Flux"]},
+        theirs={"battle": [card("Foe", power=2000)]},
+    )
+
+    events = table.play("Overdrive Pulse")
+
+    [changed] = [event for event in events if isinstance(event, PowerChanged)]
+    assert (changed.uids, changed.powers) == ((table.mine("Zrul"), table.mine("Flux")), (4500, 5500))

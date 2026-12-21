@@ -1,0 +1,30 @@
+{
+  "description": "The defending window plays Crosswind Snare, Belfry Squall, Twin-Gale Binder and Overdrive Pulse from broken safeguards, against attackers of different power",
+  "active_player": 0,
+  "turn": 9,
+  "phase": "attack",
+  "players": [
+    {
+      "battle": [
+        "Zrul",
+        "Flux",
+        "Hulor",
+        "Qroax",
+        "Magma Stalker"
+      ]
+    },
+    {
+      "safeguards": [
+        "Crosswind Snare",
+        "Belfry Squall",
+        "Twin-Gale Binder",
+        "Overdrive Pulse",
+        "Qroax"
+      ],
+      "battle": [
+        "Hulor",
+        "Glynrid"
+      ]
+    }
+  ]
+}

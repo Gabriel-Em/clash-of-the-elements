@@ -67,8 +67,10 @@ BANNER_WIDTH, BANNER_MARGIN = 900, 110
 BANNER_TITLE = 46
 # the trail at the tip of an arrow, and how far its brightest point lies ahead of its middle, in widths
 TRAIL_SIZE, TRAIL_HEAD = (170, 86), 0.256
-# for a card that the player let go of to go back where it lies; only shown to that player, so kept short
-RETURN_TIME = 0.3
+# for a card that the player let go of to go back where it lies; only shown to that player, so kept short, and shorter
+# the nearer it was let go: it takes this long at most, at least `RETURN_LEAST`, and otherwise as many seconds as it
+# flies pixels over `RETURN_SPEED`
+RETURN_TIME, RETURN_LEAST, RETURN_SPEED = 0.3, 0.12, 2500
 # for a broken safeguard to grow from where it lies to where the player looks at it
 REVEAL_TIME = 0.35
 
@@ -123,10 +125,13 @@ class Glide(Step):
         self._moves = tuple(moves)
         self._lifted: PlacedCard | None = None
 
-    def start_from(self, lifted: PlacedCard) -> None:
-        """The card doesn't travel from where it lay but from where the player let go of it."""
+    def start_from(self, lifted: PlacedCard) -> bool:
+        """The card doesn't travel from where it lay but from where the player let go of it. Says whether this step
+        moves the card."""
         if any(move.uid == lifted.view.uid for move in self._moves):
             self._lifted = lifted
+            return True
+        return False
 
     def start(self, before: Board, after: Board) -> None:
         super().start(before, after)
@@ -199,6 +204,8 @@ class Return(Step):
         place = next(placed for placed in after.cards if placed.view.uid == uid)
         power = _power_now(place, before.view, self.powers)
         self._poses = _pose(self._lifted, power), _pose(place, power)
+        distance = self._poses[0].center.distance_to(self._poses[1].center)
+        self.duration = min(RETURN_TIME, max(RETURN_LEAST, distance / RETURN_SPEED))
 
     def draw(self, painter: Painter, progress: float, draw_board: DrawBoard) -> None:
         draw_board(self._after, InPlace({self._lifted.view.uid: lambda: None}))
@@ -265,6 +272,9 @@ class Arrow(Step):
     def at_player(self) -> bool:
         """Whether it is an attack on a player, at their portrait."""
         return not self._targets
+
+    def is_between(self, source: int, targets: Sequence[int]) -> bool:
+        return self._source == source and tuple(self._targets) == tuple(targets)
 
     def start(self, before: Board, after: Board) -> None:
         super().start(before, after)
@@ -421,6 +431,11 @@ def steps_for(view: MatchView, events: Iterable[Event], cards: Mapping[int, Card
                 case BattleFought():
                     # what an effect of the attack has changed since
                     fighting[event.attacker], fighting[event.defender] = event.attacker_power, event.defender_power
+                case PowerChanged(uids=uids, powers=powers):
+                    # the view only has it once everything has been shown
+                    fighting.update(zip(uids, powers))
+                case TurnEffectsEnded():
+                    fighting.clear()
         if isinstance(group[0], CardsEngaged) and len(group[0].uids) > 1:
             payment = _payment_steps(view, group[0].uids, cards)
             steps += payment

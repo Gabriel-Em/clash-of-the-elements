@@ -11,7 +11,7 @@ from test_random_matches import play_random_match
 from window import NoScreen
 
 from clash.cards import Zone
-from clash.client import layout, style
+from clash.client import animation, layout, style
 from clash.client.animation import (
     BANNER_MARGIN,
     Arrow,
@@ -31,6 +31,7 @@ from clash.client.match_controls import MatchControls
 from clash.client.match_events import apply_event, describe_event
 from clash.client.painter import Painter
 from clash.client.preferences import SafeguardAsking
+from clash.client.screens import match as match_screen
 from clash.client.screens.result import ResultScreen
 from clash.client.style import Typeface
 from clash.protocol import messages as m
@@ -437,6 +438,137 @@ def test_the_ribbon_stays_while_an_answer_that_the_game_gives_is_on_its_way():
     assert ribbon_texts(window) == []
 
 
+def test_spell_played_free_from_a_safeguard_flies_to_the_graveyard_from_where_it_lies_not_where_it_was_let_go():
+    table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"safeguards": ["Overdrive Pulse", "Hulor"], "battle": ["Flux"]})
+    window = AnimatedWindow(table, OPPONENT)
+    window.happens(table.attack_safeguards("Zrul", 1))
+    window.wait(10)
+    uid = window.screen.controls.view.decision.source
+    window.drag(layout.REVEALED.center, OWN_ZONES[Zone.BATTLE].center)
+    assert window.sent == [m.Answer((uid,), 1)]
+
+    window.happens(table.match.answer(OPPONENT, (uid,)))
+
+    stage = window.stage
+    moves = [
+        step
+        for step in [stage.current, *list(stage._steps)[1:]]
+        if isinstance(step, Glide) and any(uid in (move.uid, move.new_uid) for move in step._moves)
+    ]
+    assert [move._lifted is not None for move in moves] == [True, False]
+
+
+@pytest.mark.parametrize(
+    ("name", "mana", "enemy", "power"),
+    [
+        ("Ironbark Crusher", 6, "Hulor", 6000),
+        ("Thistledown Swarm", 5, engaged("Hulor"), 3000),
+    ],
+)
+def test_attacker_with_a_bonus_for_the_attack_shows_the_power_it_has_for_all_of_the_attack(name, mana, enemy, power):
+    table = Table(Phase.ATTACK, {"battle": [name], "mana": ["Zrul"] * mana}, {"battle": [enemy]})
+    view = view_for(table.match, ME)
+    attacker = table.mine(name)
+
+    steps = steps_for(view, seen(table.attack_safeguards(name, 1), ME), CARDS)
+
+    assert {step.powers[attacker] for step in steps if attacker in step.powers} == {power}
+
+
+def test_every_creature_that_gets_power_for_the_turn_shows_it_from_the_moment_it_gets_it():
+    table = Table(mine={"hand": ["Overdrive Pulse"], "battle": ["Zrul", "Flux"]})
+    view = view_for(table.match, ME)
+
+    steps = steps_for(view, seen(table.play("Overdrive Pulse"), ME), CARDS)
+
+    shown = {uid: power for step in steps for uid, power in step.powers.items()}
+    assert shown == {table.mine("Zrul"): 4500, table.mine("Flux"): 5500}
+
+
+def arrows_of_the_next_frame(window, monkeypatch):
+    drawn = []
+    # the screen draws the arrows that wait, and the steps the ones that are played
+    for module in (match_screen, animation):
+        monkeypatch.setattr(module, "draw_arrow", lambda painter, start, end, length: drawn.append((start, end)))
+    window.app.draw()
+    return drawn
+
+
+def center_of(window, uid):
+    return next(placed.rect.center for placed in window.screen.board.cards if placed.view.uid == uid)
+
+
+def test_attack_stays_drawn_while_the_attacker_asks_for_a_choice_of_its_effect(monkeypatch):
+    table = Table(
+        Phase.ATTACK,
+        {"battle": ["Iron-Vane Weathercock", engaged("Zrul")]},
+        {"battle": ["Hulor"]},
+    )
+    window = AnimatedWindow(table, ME)
+    vane = table.mine("Iron-Vane Weathercock")
+    [safeguard] = table.safeguards(1)
+
+    window.happens(table.attack_safeguards("Iron-Vane Weathercock", 1))
+    window.wait(10)
+
+    assert window.screen.controls.choice
+    assert (center_of(window, vane), center_of(window, safeguard)) in arrows_of_the_next_frame(window, monkeypatch)
+
+
+def test_attack_is_drawn_in_every_frame_from_the_declaration_until_it_is_settled_with_the_effect_arrow_beside_it(
+    monkeypatch,
+):
+    table = Table(Phase.ATTACK, {"battle": ["Iron-Vane Weathercock", engaged("Zrul")]}, {"battle": ["Hulor"]})
+    window = AnimatedWindow(table, ME)
+    vane, zrul = table.mine("Iron-Vane Weathercock"), table.mine("Zrul")
+    [safeguard] = table.safeguards(1)
+    frames = []
+
+    def runs_between(start, end, arrows):
+        """Whether an arrow runs from near the first card to near the second, wherever they lie at the moment."""
+        a, b = pygame.Vector2(center_of(window, start)), pygame.Vector2(center_of(window, end))
+        return any(pygame.Vector2(s).distance_to(a) < 70 and pygame.Vector2(e).distance_to(b) < 70 for s, e in arrows)
+
+    def play(seconds):
+        for _ in range(round(seconds / 0.05)):
+            window.wait(0.05)
+            frames.append(arrows_of_the_next_frame(window, monkeypatch))
+            yield frames[-1]
+
+    window.happens(table.attack_safeguards("Iron-Vane Weathercock", 1))
+    assert all(runs_between(vane, safeguard, frame) for frame in play(2))
+
+
+    window.happens(table.choose(zrul))
+    after_the_choice = list(play(0.3))
+    # while the effect takes the engaged creature, the attack is still there, and so is the arrow of the effect
+    assert all(runs_between(vane, safeguard, frame) for frame in after_the_choice)
+    assert any(runs_between(vane, zrul, frame) for frame in after_the_choice)
+
+    # the opponent decides what to do with the safeguard, and the attack is still there until they have
+    assert runs_between(vane, safeguard, list(play(3))[-1])
+    window.happens(table.choose())
+    assert list(play(3))[-1] == []
+
+
+def test_attack_is_no_longer_drawn_once_the_opponent_has_decided_about_the_broken_safeguard(monkeypatch):
+    table = Table(Phase.ATTACK, {"battle": ["Iron-Vane Weathercock", engaged("Zrul")]}, {"battle": ["Hulor"]})
+    window = AnimatedWindow(table, ME)
+    vane = table.mine("Iron-Vane Weathercock")
+    [safeguard] = table.safeguards(1)
+    window.happens(table.attack_safeguards("Iron-Vane Weathercock", 1))
+    window.wait(10)
+    window.happens(table.choose(table.mine("Zrul")))
+    window.wait(10)
+    attack = (center_of(window, vane), center_of(window, safeguard))
+    assert attack in arrows_of_the_next_frame(window, monkeypatch)
+
+    window.happens(table.choose())
+    window.wait(10)
+
+    assert attack not in arrows_of_the_next_frame(window, monkeypatch)
+
+
 def test_revealed_safeguard_is_first_seen_where_it_lies_and_only_ever_grows_from_there():
     table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"safeguards": ["Decadence of Life", "Hulor"]})
     window = AnimatedWindow(table, OPPONENT)
@@ -809,7 +941,7 @@ def event_samples(table):
         rule_events.CardsReadied((zrul,)),
         rule_events.EngagedByEffect((volta,)),
         rule_events.ReadiedByEffect((volta,)),
-        rule_events.PowerChanged((zrul,), 500),
+        rule_events.PowerChanged((zrul,), 500, (3500,)),
         rule_events.BlockingPrevented((volta,)),
         rule_events.TurnEffectsEnded((zrul,)),
         rule_events.Revealed(ME, BY_NAME["Flux"].id),

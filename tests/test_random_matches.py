@@ -240,8 +240,12 @@ def play_random_match(seed, started=lambda match: None, watch=lambda match, even
     return match
 
 
+# a match that both decks run out in, and nobody can win after: draws are too rare for a hundred seeds to hold one
+DRAWN_SEED = 209
+
+
 def test_random_matches_keep_every_rule():
-    matches = [play_random_match(seed) for seed in range(100)]
+    matches = [play_random_match(seed) for seed in (*range(100), DRAWN_SEED)]
 
     assert all(match.result for match in matches)
     reasons = Counter(match.result.reason for match in matches)

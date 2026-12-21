@@ -199,6 +199,8 @@ class PowerChanged(Event):
 
     uids: tuple[int, ...]
     amount: int
+    # what each of them has now, at the same places
+    powers: tuple[int, ...]
 
 
 @dataclass(frozen=True)

@@ -41,7 +41,7 @@ def uids_of(instances: Iterable[CardInstance]) -> tuple[int, ...]:
 
 def resolve(match: Match, effect: Effect, source: CardInstance, object_number: int) -> Flow:
     """The object number is the one that the source had when the effect triggered."""
-    if not _holds(match, effect, source):
+    if not holds(match, effect, source):
         return
     if effect.action is Action.DRAW:
         assert effect.count is not None, "a draw says how many cards"
@@ -91,7 +91,8 @@ def resolve(match: Match, effect: Effect, source: CardInstance, object_number: i
         case Action.MODIFY_POWER:
             for target in targets:
                 target.modifiers.append(Modifier(source.uid, power=effect.amount))
-            match._events.append(PowerChanged(uids_of(targets), effect.amount))
+            powers = tuple(match.power(target) if target.is_creature else 0 for target in targets)
+            match._events.append(PowerChanged(uids_of(targets), effect.amount, powers))
         case Action.PREVENT_BLOCKING:
             for target in targets:
                 target.modifiers.append(Modifier(source.uid, prevents_blocking=True))
@@ -118,7 +119,8 @@ def _blind(source: CardInstance) -> int | None:
     return players[0] if players else None
 
 
-def _holds(match: Match, effect: Effect, source: CardInstance) -> bool:
+def holds(match: Match, effect: Effect, source: CardInstance) -> bool:
+    """Whether what the effect asks for is true now."""
     player = source.owner
     match effect.condition:
         case None:

@@ -9,6 +9,7 @@ from clash.cards import (
     Action,
     Aura,
     CardType,
+    Condition,
     Effect,
     Element,
     Side,
@@ -67,6 +68,16 @@ PRINTED = [
     (43, "Bone-Weaver Matron", "creature", "Ether", 5, 3500, "Witch"),
     (44, "Grave Snare", "spell", "Ether", 4, None, None),
     (45, "Soul Reclamation", "spell", "Ether", 6, None, None),
+    (46, "Overdrive Pulse", "spell", "Fire", 2, None, None),
+    (47, "Cryo-Veil", "spell", "Water", 2, None, None),
+    (48, "Current Weaver", "creature", "Water", 3, 2500, "Wizard"),
+    (49, "Ironbark Crusher", "creature", "Earth", 4, 4000, "Giant"),
+    (50, "Thistledown Swarm", "creature", "Air", 1, 1500, "Plant"),
+    (51, "Crosswind Snare", "spell", "Air", 2, None, None),
+    (52, "Belfry Squall", "spell", "Air", 4, None, None),
+    (53, "Spindle-Wind Duelist", "creature", "Air", 5, 4500, "Wizard"),
+    (54, "Twin-Gale Binder", "creature", "Air", 5, 2500, "Wizard"),
+    (55, "Iron-Vane Weathercock", "creature", "Air", 6, 5000, "Gargoyle"),
 ]
 
 
@@ -88,7 +99,7 @@ def test_card_has_text(card):
 def test_cards_name_their_entries_in_the_card_list():
     slugs = {card.name: card.slug for card in CARDS.values()}
 
-    assert len(set(slugs.values())) == 45
+    assert len(set(slugs.values())) == 55
     assert slugs["Zrul"] == "fire_zrul"
     assert slugs["Murriephan, The Puny"] == "earth_murriephan_the_puny"
     assert slugs["Siorvys, Forest Aegis"] == "earth_siorvys_forest_aegis"
@@ -118,6 +129,11 @@ def test_abilities():
         "Goliath Breaker": {Ability.DOUBLE_BREAKER},
         "Galewing Drake": {Ability.HUNTER},
         "Grave Snare": {Ability.SAFEGUARD_ACTIVE},
+        "Overdrive Pulse": {Ability.SAFEGUARD_ACTIVE},
+        "Crosswind Snare": {Ability.SAFEGUARD_ACTIVE},
+        "Belfry Squall": {Ability.SAFEGUARD_ACTIVE},
+        "Spindle-Wind Duelist": {Ability.REBOUND},
+        "Twin-Gale Binder": {Ability.SAFEGUARD_ACTIVE},
     }
 
     assert {card.name: set(card.abilities) for card in CARDS.values() if card.abilities} == expected
@@ -133,7 +149,8 @@ def test_fortify_and_guardbreaker_and_no_card_of_the_collection_has_an_aura_yet(
     fortify = {"Siorvys, Forest Aegis": 1500, "Aegis Drifter": 1500, "Bastion Cub": 500, "Aegis-Plate Rhino": 1500}
 
     assert {card.name: card.fortify for card in CARDS.values() if card.fortify} == fortify
-    assert {card.name: card.guardbreaker for card in CARDS.values() if card.guardbreaker} == {"Goliath Breaker": 3000}
+    guardbreaker = {"Goliath Breaker": 3000, "Ironbark Crusher": 2000, "Iron-Vane Weathercock": 3000}
+    assert {card.name: card.guardbreaker for card in CARDS.values() if card.guardbreaker} == guardbreaker
     assert not [card.name for card in CARDS.values() if card.auras]
 
 
@@ -148,6 +165,12 @@ def move(side, zone, destination, count, creatures_only, trigger=Trigger.PLAY, *
     return Effect(
         trigger, Action.MOVE, count=count, side=side, zone=zone,
         destination=destination, card_type=CardType.CREATURE if creatures_only else None, **selection,
+    )
+
+
+def engage(count):
+    return Effect(
+        Trigger.PLAY, Action.ENGAGE, count=count, side=Side.OPPONENT, zone=Zone.BATTLE, card_type=CardType.CREATURE
     )
 
 
@@ -214,6 +237,50 @@ EFFECTS = {
     "Bone-Weaver Matron": [move(Side.OWN, Zone.GRAVEYARD, Zone.BATTLE, 1, creatures_only=True, max_cost=4)],
     "Grave Snare": [destroy(Trigger.PLAY, Side.OPPONENT, 1, max_power=4000)],
     "Soul Reclamation": [move(Side.OWN, Zone.GRAVEYARD, Zone.BATTLE, 1, creatures_only=True)],
+    "Overdrive Pulse": [
+        Effect(
+            Trigger.PLAY, Action.MODIFY_POWER, count=None, side=Side.OWN, zone=Zone.BATTLE,
+            card_type=CardType.CREATURE, amount=1500,
+        )
+    ],
+    "Cryo-Veil": [
+        Effect(
+            Trigger.PLAY, Action.PREVENT_BLOCKING, count=1, side=Side.OPPONENT, zone=Zone.BATTLE,
+            card_type=CardType.CREATURE,
+        ),
+        DRAW_ONE,
+    ],
+    "Current Weaver": [Effect(Trigger.ATTACK, Action.DRAW, count=1, condition=Condition.SPELL_PLAYED)],
+    "Ironbark Crusher": [
+        Effect(
+            Trigger.ATTACK, Action.MODIFY_POWER, count=1, itself=True, amount=2000,
+            condition=Condition.MANA, minimum_mana=6,
+        )
+    ],
+    "Thistledown Swarm": [
+        Effect(
+            Trigger.ATTACK, Action.MODIFY_POWER, count=1, itself=True, amount=1500,
+            condition=Condition.ENEMY_ENGAGED,
+        )
+    ],
+    "Crosswind Snare": [engage(2)],
+    "Belfry Squall": [
+        Effect(
+            Trigger.PLAY, Action.ENGAGE, count=None, side=Side.OPPONENT, zone=Zone.BATTLE,
+            card_type=CardType.CREATURE, max_power=4000,
+        ),
+        Effect(
+            Trigger.PLAY, Action.READY, count=None, side=Side.OWN, zone=Zone.BATTLE, card_type=CardType.CREATURE
+        ),
+    ],
+    "Spindle-Wind Duelist": [engage(1)],
+    "Twin-Gale Binder": [engage(2)],
+    "Iron-Vane Weathercock": [
+        Effect(
+            Trigger.ATTACK, Action.READY, count=1, side=Side.OWN, zone=Zone.BATTLE,
+            card_type=CardType.CREATURE, lower_power=True,
+        )
+    ],
 }
 
 

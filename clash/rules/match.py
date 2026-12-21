@@ -13,7 +13,7 @@ from collections.abc import Generator, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import cast
 
-from clash.cards import Ability, Aura, Card, CardType, Effect, Element, Trigger, Zone
+from clash.cards import Ability, Action, Aura, Card, CardType, Effect, Element, Trigger, Zone
 from clash.rules import effects
 from clash.rules.effects import Modifier, uids_of
 from clash.rules.events import (
@@ -351,7 +351,7 @@ class Match:
 
         if not creatures and not safeguards and not player:
             return None
-        attacking = self.power(attacker) + self.bloodthirst(attacker)
+        attacking = self.power(attacker) + self.bloodthirst(attacker) + self.attack_bonus(attacker)
         forecasts = tuple(
             self._forecast(attacker, attacking, self._find(1 - attacker.owner, Zone.BATTLE, uid), 0)
             for uid in creatures
@@ -555,6 +555,20 @@ class Match:
         if instance is self._blocker:
             power += instance.card.fortify
         return power
+
+    def attack_bonus(self, instance: CardInstance) -> int:
+        """What the effects of its own attack would add to its power if they happened now, such as Ironbark Crusher
+        with enough mana: shown before the attack, so that the number doesn't change when it is made."""
+        if not self._works(instance):
+            return 0
+        return sum(
+            effect.amount
+            for effect in instance.card.effects
+            if effect.trigger is Trigger.ATTACK
+            and effect.action is Action.MODIFY_POWER
+            and effect.itself
+            and effects.holds(self, effect, instance)
+        )
 
     def bonuses(self, instance: CardInstance) -> list[tuple[int, int, bool]]:
         """Power beyond what is printed: the uid of the card it comes from, how much, and whether until end of turn."""
@@ -796,7 +810,8 @@ class Match:
 
     def _attack(self, attacker: CardInstance, target: AttackTarget, targets: list[CardInstance]) -> Flow:
         self._attacker = attacker
-        self._events.append(AttackDeclared(attacker.uid, target, uids_of(targets), self.power(attacker)))
+        power = self.power(attacker) + self.attack_bonus(attacker)
+        self._events.append(AttackDeclared(attacker.uid, target, uids_of(targets), power))
         self._engage([attacker])
         attacking = attacker.object_number
         attacked = [(instance, instance.object_number) for instance in targets]

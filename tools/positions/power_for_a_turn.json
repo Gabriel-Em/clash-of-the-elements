@@ -1,0 +1,59 @@
+{
+  "description": "Overdrive Pulse, Cryo-Veil and Deep Scan, then attacks with Current Weaver, Ironbark Crusher, Thistledown Swarm and Iron-Vane Weathercock: power that lasts a turn, a creature that can't block, and what each attack trigger does",
+  "active_player": 0,
+  "turn": 9,
+  "phase": "summon",
+  "players": [
+    {
+      "hand": [
+        "Overdrive Pulse",
+        "Cryo-Veil",
+        "Deep Scan"
+      ],
+      "mana": [
+        "Zrul",
+        "Zrul",
+        "Zrul",
+        "Jollish",
+        "Jollish",
+        "Jollish",
+        "Jollish",
+        "Jollish",
+        "Volta",
+        "Volta",
+        "Volta",
+        "Volta"
+      ],
+      "battle": [
+        "Current Weaver",
+        "Ironbark Crusher",
+        "Thistledown Swarm",
+        "Iron-Vane Weathercock",
+        {
+          "card": "Zrul",
+          "engaged": true
+        },
+        {
+          "card": "Hulor",
+          "engaged": true
+        },
+        {
+          "card": "Jugguro, The Protector",
+          "engaged": true
+        }
+      ]
+    },
+    {
+      "battle": [
+        "Jugguro, The Protector",
+        "Glynrid",
+        "Aegis Drifter",
+        "Qroax",
+        {
+          "card": "Hulor",
+          "engaged": true
+        }
+      ]
+    }
+  ]
+}

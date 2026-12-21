@@ -609,5 +609,146 @@
     "effects": [
       {"trigger": "play", "action": "move", "count": 1, "side": "own", "zone": "graveyard", "destination": "battle", "card_type": "creature"}
     ]
+  },
+  {
+    "id": 46,
+    "slug": "fire_overdrive_pulse",
+    "name": "Overdrive Pulse",
+    "type": "spell",
+    "element": "Fire",
+    "cost": 2,
+    "text": "**Safeguard Active.** Your creatures get +1500 power until end of turn.",
+    "abilities": ["safeguard_active"],
+    "effects": [
+      {"trigger": "play", "action": "modify_power", "count": "all", "side": "own", "zone": "battle", "card_type": "creature", "amount": 1500}
+    ]
+  },
+  {
+    "id": 47,
+    "slug": "water_cryo_veil",
+    "name": "Cryo-Veil",
+    "type": "spell",
+    "element": "Water",
+    "cost": 2,
+    "text": "Choose an enemy creature. It can't block until end of turn. Draw a card.",
+    "effects": [
+      {"trigger": "play", "action": "prevent_blocking", "count": 1, "side": "opponent", "zone": "battle", "card_type": "creature"},
+      {"trigger": "play", "action": "draw", "count": 1}
+    ]
+  },
+  {
+    "id": 48,
+    "slug": "water_current_weaver",
+    "name": "Current Weaver",
+    "type": "creature",
+    "element": "Water",
+    "cost": 3,
+    "power": 2500,
+    "race": "Wizard",
+    "text": "Whenever this creature attacks, if you played a Spell this turn, draw a card.",
+    "effects": [
+      {"trigger": "attack", "action": "draw", "count": 1, "condition": "spell_played"}
+    ]
+  },
+  {
+    "id": 49,
+    "slug": "earth_ironbark_crusher",
+    "name": "Ironbark Crusher",
+    "type": "creature",
+    "element": "Earth",
+    "cost": 4,
+    "power": 4000,
+    "race": "Giant",
+    "text": "**Guardbreaker 2000** *(Creatures whose power while blocking would be 2000 or less can't block this creature.)* Whenever this creature attacks, if you have 6 or more mana, it gets +2000 power until end of turn.",
+    "guardbreaker": 2000,
+    "effects": [
+      {"trigger": "attack", "action": "modify_power", "count": 1, "itself": true, "amount": 2000, "condition": "mana", "minimum_mana": 6}
+    ]
+  },
+  {
+    "id": 50,
+    "slug": "air_thistledown_swarm",
+    "name": "Thistledown Swarm",
+    "type": "creature",
+    "element": "Air",
+    "cost": 1,
+    "power": 1500,
+    "race": "Plant",
+    "text": "Whenever this creature attacks, if an enemy creature is engaged, it gets +1500 power until end of turn.",
+    "effects": [
+      {"trigger": "attack", "action": "modify_power", "count": 1, "itself": true, "amount": 1500, "condition": "enemy_engaged"}
+    ]
+  },
+  {
+    "id": 51,
+    "slug": "air_crosswind_snare",
+    "name": "Crosswind Snare",
+    "type": "spell",
+    "element": "Air",
+    "cost": 2,
+    "text": "**Safeguard Active.** Engage two enemy creatures.",
+    "abilities": ["safeguard_active"],
+    "effects": [
+      {"trigger": "play", "action": "engage", "count": 2, "side": "opponent", "zone": "battle", "card_type": "creature"}
+    ]
+  },
+  {
+    "id": 52,
+    "slug": "air_belfry_squall",
+    "name": "Belfry Squall",
+    "type": "spell",
+    "element": "Air",
+    "cost": 4,
+    "text": "**Safeguard Active.** Engage all enemy creatures with power 4000 or less. Ready all of your creatures.",
+    "abilities": ["safeguard_active"],
+    "effects": [
+      {"trigger": "play", "action": "engage", "count": "all", "side": "opponent", "zone": "battle", "card_type": "creature", "max_power": 4000},
+      {"trigger": "play", "action": "ready", "count": "all", "side": "own", "zone": "battle", "card_type": "creature"}
+    ]
+  },
+  {
+    "id": 53,
+    "slug": "air_spindle_wind_duelist",
+    "name": "Spindle-Wind Duelist",
+    "type": "creature",
+    "element": "Air",
+    "cost": 5,
+    "power": 4500,
+    "race": "Wizard",
+    "text": "**Rebound** *(After this creature attacks, return it to your hand.)* When you summon this creature, engage an enemy creature.",
+    "abilities": ["rebound"],
+    "effects": [
+      {"trigger": "play", "action": "engage", "count": 1, "side": "opponent", "zone": "battle", "card_type": "creature"}
+    ]
+  },
+  {
+    "id": 54,
+    "slug": "air_twin_gale_binder",
+    "name": "Twin-Gale Binder",
+    "type": "creature",
+    "element": "Air",
+    "cost": 5,
+    "power": 2500,
+    "race": "Wizard",
+    "text": "**Safeguard Active.** When you summon this creature, engage two enemy creatures.",
+    "abilities": ["safeguard_active"],
+    "effects": [
+      {"trigger": "play", "action": "engage", "count": 2, "side": "opponent", "zone": "battle", "card_type": "creature"}
+    ]
+  },
+  {
+    "id": 55,
+    "slug": "air_iron_vane_weathercock",
+    "name": "Iron-Vane Weathercock",
+    "type": "creature",
+    "element": "Air",
+    "cost": 6,
+    "power": 5000,
+    "race": "Gargoyle",
+    "text": "**Guardbreaker 3000** *(Creatures whose power while blocking would be 3000 or less can't block this creature.)* Whenever this creature attacks, ready one of your creatures with lower power.",
+    "guardbreaker": 3000,
+    "effects": [
+      {"trigger": "attack", "action": "ready", "count": 1, "side": "own", "zone": "battle", "card_type": "creature", "lower_power": true}
+    ]
   }
 ]

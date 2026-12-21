@@ -110,7 +110,7 @@ def count(db, table):
 
 
 def test_every_card_is_stored(db):
-    assert count(db, "cards") == 45
+    assert count(db, "cards") == 55
 
     stored = [tuple(row) for row in db.execute("SELECT * FROM cards WHERE id IN (1, 26) ORDER BY id")]
     assert stored == [(1, "Baraq"), (26, "Tsunami")]
@@ -121,7 +121,7 @@ def test_cards_are_saved_to_the_file(tmp_path):
     open_database(path, CARDS).close()
 
     reader = sqlite3.connect(path)
-    assert count(reader, "cards") == 45
+    assert count(reader, "cards") == 55
     reader.close()
 
 
@@ -134,7 +134,7 @@ def test_reopening_keeps_users_and_decks(tmp_path):
 
     db = open_database(path, CARDS)
 
-    assert [count(db, t) for t in ("users", "decks", "deck_cards", "cards")] == [1, 1, 1, 45]
+    assert [count(db, t) for t in ("users", "decks", "deck_cards", "cards")] == [1, 1, 1, 55]
     db.close()
 
 
@@ -163,7 +163,7 @@ def test_removing_a_card_that_a_deck_uses_fails_and_changes_nothing(tmp_path):
         open_database(path, {card_id: card for card_id, card in CARDS.items() if card_id != 1})
 
     db = open_database(path, CARDS)
-    assert (count(db, "cards"), count(db, "deck_cards")) == (45, 1)
+    assert (count(db, "cards"), count(db, "deck_cards")) == (55, 1)
     db.close()
 
 
@@ -191,7 +191,7 @@ def test_deck_needs_an_existing_owner(db):
         add_deck(db, user_id=99)
 
 
-@pytest.mark.parametrize(("card_id", "copies"), [(1, 0), (1, 5), (1, -1), (46, 1)])
+@pytest.mark.parametrize(("card_id", "copies"), [(1, 0), (1, 5), (1, -1), (56, 1)])
 def test_invalid_deck_card_is_rejected(db, card_id, copies):
     deck_id = add_deck(db, add_user(db))
 
@@ -208,7 +208,7 @@ def test_deleting_a_deck_removes_only_its_own_cards(db):
     db.execute("DELETE FROM decks WHERE id = ?", (deleted,))
 
     assert [tuple(row) for row in db.execute("SELECT deck_id, card_id, copies FROM deck_cards")] == [(kept, 2, 3)]
-    assert count(db, "cards") == 45
+    assert count(db, "cards") == 55
 
 
 # migrations

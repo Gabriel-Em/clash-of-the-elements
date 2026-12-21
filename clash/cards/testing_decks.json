@@ -94,5 +94,31 @@
     "Volta": 4,
     "Flux": 4,
     "Jollish": 4
+  },
+  "Engage": {
+    "Crosswind Snare": 2,
+    "Belfry Squall": 1,
+    "Twin-Gale Binder": 2,
+    "Spindle-Wind Duelist": 4,
+    "Thistledown Swarm": 4,
+    "Iron-Vane Weathercock": 4,
+    "Volta": 4,
+    "Flux": 4,
+    "Hulor": 4,
+    "Orkallion": 4,
+    "Jollish": 4,
+    "Qroax": 3
+  },
+  "Turn power": {
+    "Overdrive Pulse": 4,
+    "Cryo-Veil": 4,
+    "Current Weaver": 4,
+    "Ironbark Crusher": 4,
+    "Deep Scan": 4,
+    "Zrul": 4,
+    "Qroax": 4,
+    "Hulor": 4,
+    "Jugguro, The Protector": 4,
+    "Aegis-Plate Rhino": 4
   }
 }

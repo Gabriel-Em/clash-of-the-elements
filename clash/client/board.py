@@ -129,7 +129,12 @@ class Board:
 
         shown = [placed for placed in self.cards if placed.view.uid not in hidden]
         # a card of the hand that the mouse raises comes over everything of the board, the counts too
-        rising = [placed for placed in shown if placed.view.uid == hovered and placed.zone is Zone.HAND]
+        # unless something else draws it, such as the card flying back into the hand under the mouse
+        rising = [
+            placed
+            for placed in shown
+            if placed.view.uid == hovered and placed.zone is Zone.HAND and placed.view.uid not in in_place.cards
+        ]
         for draw in in_place.beneath:
             draw()
         draw_cards(

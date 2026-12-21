@@ -1,6 +1,6 @@
 import time
 from collections import deque
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 
 import pygame
@@ -57,7 +57,20 @@ from clash.client.screens.base import Screen
 from clash.client.style import Typeface
 from clash.client.widgets import Dialog, SettingsPanel, add_button
 from clash.protocol import messages as m
-from clash.rules import AttackTarget, CardState, CardView, MatchView, Phase
+from clash.rules import (
+    AttackDeclared,
+    AttackTarget,
+    BattleFought,
+    Blocked,
+    CardMoved,
+    CardState,
+    CardView,
+    GameOver,
+    MatchView,
+    Phase,
+    TurnStarted,
+)
+from clash.rules.events import Event
 
 # how long the last position stays visible before the result is shown
 FINAL_PAUSE = 0.8
@@ -137,6 +150,9 @@ class MatchScreen(Screen):
         self._question: Dialog | None = None
         # where a card was let go, which it keeps until the match moves it
         self._dropped: PlacedCard | None = None
+        # the attack that its attacker's own effect interrupts with a choice: the attacker, what it attacks (none for a
+        # player) and whether it is the player's own
+        self._attack: tuple[int, tuple[int, ...], bool] | None = None
         # the broken safeguard that is shown large, and for how long it has been
         self._reveal_of: int | None = None
         self._reveal_time = 0.0
@@ -204,15 +220,26 @@ class MatchScreen(Screen):
             steps = [back, *steps]
             self._dropped = None
         elif self._dropped:
+            # only the first move of the card: after that it moves from where it lies
             for step in steps:
-                if isinstance(step, Glide):
-                    step.start_from(self._dropped)
+                if isinstance(step, Glide) and step.start_from(self._dropped):
+                    break
         if self._graveyards and (self._opened_for_choice or chose_in_tray):
             # the choice has been made, and what it does happens on the board
             self._close_graveyards()
         self._direct_attack = self._direct_attack or any(isinstance(step, Arrow) and step.at_player for step in steps)
         self._stage.add([*steps, Step(view, done=lambda: self._settle(view))])
         self._stage.advance(0)
+
+    def _remember_attack(self, events: Sequence[Event], view: MatchView) -> None:
+        """The line of an attack stays on the board from its declaration until what it does has begun: through the
+        effects that its attacker has on the way, and the choices they ask for."""
+        for event in events:
+            if isinstance(event, AttackDeclared):
+                targets = () if event.target is AttackTarget.PLAYER else event.uids
+                self._attack = event.attacker, targets, view.active_player == view.player
+            elif self._attack and _ends_the_attack(event, self._attack[0]):
+                self._attack = None
 
     def _portrait_wanted(self, own: bool) -> bool:
         """Whether a player's portrait is wanted, as the thing that a direct attack meets: the opponent's from the
@@ -240,6 +267,8 @@ class MatchScreen(Screen):
 
     def _settle(self, view: MatchView) -> None:
         if not self._stage.is_busy:
+            if not view.decision:
+                self._attack = None
             self.controls.set_view(view)
             self._direct_attack = False
             phase = view.turn, view.phase
@@ -461,6 +490,7 @@ class MatchScreen(Screen):
             case m.MatchUpdate(events=events, view=view):
                 if view.result:
                     self._time = None
+                self._remember_attack(events, view)
                 self._play(steps_for(self._stage.final_view, events, self._cards), view)
             case m.OpponentDisconnected(seconds_left=seconds_left):
                 self._pause(seconds_left)
@@ -873,6 +903,9 @@ class MatchScreen(Screen):
             for plate in self._plates:
                 if tooltip := plate.tooltip_at(mouse):
                     draw_tooltip(painter, tooltip, mouse)
+        # over whatever is going on
+        if self._settings:
+            skin.draw_settings(painter, self._settings, self.app.preferences, self._asks_early_attack)
         self._prepare(painter)
 
     def _prepare(self, painter: Painter) -> None:
@@ -940,6 +973,17 @@ class MatchScreen(Screen):
             start = placed[decision.source].rect.center
             for end in self._incoming_ends(board):
                 draw_arrow(painter, start, end, 1.0)
+        step = self._stage.current
+        declaring = isinstance(step, Arrow) and self._attack and step.is_between(*self._attack[:2])
+        # the decision to block draws the line of the attack itself
+        if self._attack and not declaring and not (decision and decision.attack_target):
+            attacker, targets, own = self._attack
+            if attacker in placed:
+                for target in targets:
+                    if target in placed:
+                        draw_arrow(painter, placed[attacker].rect.center, placed[target].rect.center, 1.0)
+                if not targets:
+                    draw_arrow(painter, placed[attacker].rect.center, layout.portrait(not own).center, 1.0)
         choice = self.controls.choice
         if choice and choice.chained and not self._stage.is_busy and choice.source in placed:
             for target in self.controls.selected:
@@ -1116,8 +1160,13 @@ class MatchScreen(Screen):
         skin.draw_button(painter, self._tray_confirm, skin.Kind.PRIMARY, calm=calm)
         skin.draw_button(painter, self._surrender_button, skin.Kind.DANGER, "icon_surrender", calm=calm)
         skin.draw_icon_button(painter, self._settings_button, "icon_settings", calm=calm)
-        if self._settings:
-            skin.draw_settings(painter, self._settings, self.app.preferences, self._asks_early_attack)
+
+
+def _ends_the_attack(event: Event, attacker: int) -> bool:
+    """Whether the event is what the attack leads to: a block, a battle, a safeguard that breaks, or the end of it."""
+    if isinstance(event, CardMoved):
+        return event.uid == attacker or event.source is Zone.SAFEGUARDS
+    return isinstance(event, Blocked | BattleFought | TurnStarted | GameOver)
 
 
 def _eased(progress: float) -> float:
