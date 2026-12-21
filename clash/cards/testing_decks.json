@@ -195,5 +195,41 @@
     "Jollish": 4,
     "Crypt Gnat": 4,
     "Araneidae": 3
+  },
+  "Circuit on": {
+    "Arc-Furnace Relay": 4,
+    "Synapse Relay": 4,
+    "Monolith Relay": 4,
+    "Coven Hex-Relay": 4,
+    "Gale-Spur Artificer": 4,
+    "Ember Node": 4,
+    "Cryo-Lens Node": 4,
+    "Thimble-Gale Moth": 4,
+    "Moss-Core Drone": 4,
+    "Pulse Skimmer": 4
+  },
+  "Circuit off": {
+    "Slag-Coil Runner": 4,
+    "Brass-Chime Starling": 4,
+    "Tectonic Node": 4,
+    "Ossuary Wisp": 4,
+    "Flesh-Weaver Acolyte": 4,
+    "Black Plague": 4,
+    "Elemental Burn": 4,
+    "June": 4,
+    "Jollish": 4,
+    "Cryo-Lens Node": 4
+  },
+  "Lords": {
+    "Ignis Core Sovereign": 4,
+    "Apex Vault Titan": 4,
+    "Stormwake Albatross": 4,
+    "Abyssal Necrolord": 4,
+    "Hydro-Glyph Savant": 4,
+    "Deep Scan": 4,
+    "Zrul": 4,
+    "Terrane": 4,
+    "Flux": 4,
+    "Araneidae": 4
   }
 }

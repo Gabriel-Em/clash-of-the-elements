@@ -23,10 +23,12 @@ from clash.rules.events import (
     AttackTarget,
     BattleFought,
     Blocked,
+    Bonus,
     CardDeparted,
     CardMoved,
     CardsEngaged,
     CardsReadied,
+    CardState,
     Decision,
     DecisionKind,
     DecisionNeeded,
@@ -39,6 +41,7 @@ from clash.rules.events import (
     Refusal,
     Result,
     Shuffled,
+    StatesChanged,
     TurnEffectsEnded,
     TurnStarted,
 )
@@ -192,6 +195,8 @@ class Match:
         self._triggered: list[_Pending] = []
         # safeguards that an attack has broken and that haven't been taken or played yet
         self._broken: list[CardInstance] = []
+        # by card number, what the players were last told about each creature of the battle zones
+        self._reported: dict[int, CardState] = {}
         # by player
         self._fallen: tuple[list[Fallen], ...] = tuple([] for _ in decks)
         # the destroyed card whose last effect is resolving
@@ -233,6 +238,7 @@ class Match:
                     match._placed(placement, cards, player, zone, number)
                     for number, placement in enumerate(getattr(side, zone), start=1)
                 ]
+        match.forget_events()
         return match
 
     def _placed(
@@ -691,6 +697,44 @@ class Match:
             cards.append(pending.source)
             self._events.append(CardDeparted(pending.source.uid, pending.source.owner))
 
+    def state(self, instance: CardInstance) -> CardState:
+        """What auras and effects make of the card now."""
+        creature = instance.is_creature
+        return CardState(
+            uid=instance.uid,
+            power=self.power(instance) if creature else None,
+            abilities=tuple(sorted(self.abilities(instance))),
+            bloodthirst=self.bloodthirst(instance),
+            bonuses=tuple(Bonus(*bonus) for bonus in self.bonuses(instance)),
+            cannot_block=any(modifier.prevents_blocking for modifier in instance.modifiers),
+            cost=self.cost(instance),
+            circuit=(
+                instance.zone is Zone.BATTLE and Ability.CIRCUIT in instance.card.abilities and self._works(instance)
+            ),
+            sick=instance.zone is Zone.BATTLE and self.is_sick(instance),
+        )
+
+    def forget_events(self) -> None:
+        """For a match whose cards have been put in place without playing: what holds from the start has nothing to be
+        told about."""
+        self.report_states()
+        self._events.clear()
+
+    def report_states(self) -> None:
+        """Tells what has changed about the creatures of the battle zones, at the step that changed it, so that it can
+        be shown there."""
+        states = {
+            card.uid: self.state(card) for zones in self.zones for card in zones[Zone.BATTLE] if card.is_creature
+        }
+        # of a creature that has just arrived, nothing has to be told while it is as printed
+        cards = {card.uid: card for zones in self.zones for card in zones[Zone.BATTLE]}
+        changed = tuple(
+            state for uid, state in states.items() if state != self._reported.get(uid, _printed_state(cards[uid]))
+        )
+        self._reported = states
+        if changed:
+            self._events.append(StatesChanged(changed))
+
     def _find(self, player: int, zone: Zone, uid: int) -> CardInstance:
         return next(card for card in self.zones[player][zone] if card.uid == uid)
 
@@ -710,12 +754,14 @@ class Match:
         except StopIteration:
             self._flow = None
         else:
+            self.report_states()
             self._decisions_made += 1
             self.decision = replace(decision, number=self._decisions_made)
             self._events.append(DecisionNeeded(self.decision))
 
     def _complete(self) -> list[Event]:
         """Ends a command: returns what happened."""
+        self.report_states()
         events, self._events = self._events, []
         return events
 
@@ -810,6 +856,7 @@ class Match:
         for instance in instances:
             destination = Zone.MANA if instance.mana_on_destroy else Zone.GRAVEYARD
             self._move(instance, destination, fallen_power=fallen_powers.get(instance))
+        self.report_states()
 
     def _queue(self, source: CardInstance, trigger: Trigger, position: int) -> bool:
         """Whether the card does anything about the trigger besides taking cards from the top of its owner's deck. Those
@@ -834,6 +881,7 @@ class Match:
             if pending.effect.trigger is Trigger.DESTROYED and is_last:
                 self._departing = pending
             yield from effects.resolve(self, pending.effect, pending.source, pending.object_number)
+            self.report_states()
             self._depart()
 
     def _draw(self, player: int) -> None:
@@ -879,6 +927,7 @@ class Match:
         """Paid for, played for free from a safeguard, or put there by an effect. A spell leaves once it has
         resolved."""
         self._move(instance, Zone.BATTLE)
+        self.report_states()
         # a card that brought this one back has done its part, before this one does anything
         self._depart()
         if not instance.is_creature:
@@ -896,6 +945,7 @@ class Match:
         for effect in source.card.effects:
             if effect.trigger is trigger:
                 yield from effects.resolve(self, effect, source, object_number)
+                self.report_states()
 
     def _shuffle(self, player: int) -> None:
         """New uids for the whole deck, so that what was seen of it can't be followed."""
@@ -950,6 +1000,7 @@ class Match:
 
         if Ability.REBOUND in self.abilities(attacker) and self._still(attacker, attacking):
             self._move(attacker, Zone.HAND)
+            self.report_states()
         self._attacker = self._blocker = None
 
     def _still(self, instance: CardInstance, object_number: int) -> bool:
@@ -1049,6 +1100,14 @@ class Match:
                 yield from self._enter_battle(safeguard)
             else:
                 self._move(safeguard, Zone.HAND)
+
+
+def _printed_state(instance: CardInstance) -> CardState:
+    """The state of a creature that nothing changes."""
+    card = instance.card
+    abilities = tuple(sorted(card.abilities))
+    sick = instance.summoning_sick and Ability.RUSH not in card.abilities
+    return CardState(instance.uid, card.power, abilities, card.bloodthirst, (), False, card.cost, sick=sick)
 
 
 def _outcome(attacker_power: int, defender_power: int, bane: bool) -> tuple[bool, bool]:

@@ -45,11 +45,7 @@ def keywords_of(card: Card, abilities: Collection[Ability] | None = None) -> lis
     has = card.abilities if abilities is None else abilities
     found = [keyword for ability, keyword in BY_ABILITY.items() if ability in has]
     if card.bloodthirst:
-        found.append(
-            Keyword(
-                f"Bloodthirst +{card.bloodthirst}", "icon_bloodthirst", f"+{card.bloodthirst} power while attacking."
-            )
-        )
+        found.append(_bloodthirst(card.bloodthirst))
     if card.fortify:
         found.append(Keyword(f"Fortify +{card.fortify}", "icon_fortify", f"+{card.fortify} power while blocking."))
     if card.guardbreaker:
@@ -65,6 +61,21 @@ def keywords_of(card: Card, abilities: Collection[Ability] | None = None) -> lis
     return found
 
 
+def _bloodthirst(amount: int) -> Keyword:
+    return Keyword(f"Bloodthirst +{amount}", "icon_bloodthirst", f"+{amount} power while attacking.")
+
+
+def named_by_auras(card: Card) -> list[Keyword]:
+    """Those that the card's text names because it gives them to creatures, which explains them without the card having
+    them."""
+    named = []
+    for aura in card.auras:
+        named += [keyword for ability, keyword in BY_ABILITY.items() if ability in aura.abilities]
+        if aura.bloodthirst:
+            named.append(_bloodthirst(aura.bloodthirst))
+    return named
+
+
 @dataclass(frozen=True)
 class Shown:
     """A keyword as a creature has it now."""
@@ -76,7 +87,9 @@ class Shown:
     cancelled: bool = False
 
 
-def keywords_now(card: Card, abilities: Collection[Ability] | None = None, cannot_block: bool = False) -> list[Shown]:
+def keywords_now(
+    card: Card, abilities: Collection[Ability] | None = None, cannot_block: bool = False, bloodthirst: int | None = None
+) -> list[Shown]:
     """The keywords of a creature as auras have left them. Without abilities, those that are printed."""
     printed = keywords_of(card)
     now = keywords_of(card, abilities)
@@ -84,7 +97,13 @@ def keywords_now(card: Card, abilities: Collection[Ability] | None = None, canno
     defender = BY_ABILITY[Ability.DEFENDER].name
     shown = [Shown(keyword, keyword.name not in names, cannot_block and keyword.name == defender) for keyword in now]
     current = {keyword.name for keyword in now}
-    return shown + [Shown(keyword, cancelled=True) for keyword in printed if keyword.name not in current]
+    gone = [Shown(keyword, cancelled=True) for keyword in printed if keyword.name not in current]
+    if bloodthirst is not None and bloodthirst != card.bloodthirst:
+        # what is granted adds up with what is printed, and is shown as one
+        replaced = _bloodthirst(card.bloodthirst).name
+        shown = [other for other in shown if other.keyword.name != replaced]
+        shown.append(Shown(_bloodthirst(bloodthirst), granted=True))
+    return shown + gone
 
 
 def _revives(effect: Effect) -> bool:

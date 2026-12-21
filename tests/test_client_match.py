@@ -3638,3 +3638,167 @@ def test_reckless_creature_that_has_to_attack_shakes_and_others_keep_still(monke
 
     assert len(drawn_at(window, "Cinder Charger", monkeypatch, 3.0)) > 1
     assert len(drawn_at(window, "Flux", monkeypatch, 3.0)) == 1
+
+
+# circuits and auras
+
+# five relays give a Circuit creature six marks
+RELAYS = ["Monolith Relay", "Arc-Furnace Relay", "Synapse Relay", "Coven Hex-Relay", "Gale-Spur Artificer"]
+MARKS = ["circuit", "defender", "unblockable", "rush", "bane", "bloodthirst"]
+
+
+def marks_drawn(window, uid, monkeypatch):
+    """The icons of the marks on a card of the next frame, in the order drawn, with their places on the card."""
+    rect = next(placed.rect for placed in window.screen.board.cards if placed.view.uid == uid)
+    drawn = []
+    original = Painter.image
+
+    def record(painter, path, area, *arguments, **options):
+        center = pygame.Rect(area).center
+        if path.startswith("icons/") and rect.collidepoint(center):
+            drawn.append((path[len("icons/icon_") : -len(".png")], (center[0] - rect.left, center[1] - rect.top)))
+        return original(painter, path, area, *arguments, **options)
+
+    monkeypatch.setattr(Painter, "image", record)
+    window.app.draw()
+    monkeypatch.undo()
+    return drawn, rect.size
+
+
+def test_every_mark_is_shown_circuit_first_down_the_right_edge_and_then_the_left(monkeypatch):
+    table = Table(mine={"battle": RELAYS})
+    window = MatchWindow(table)
+
+    drawn, (width, height) = marks_drawn(window, table.mine("Monolith Relay"), monkeypatch)
+
+    assert [icon for icon, _ in drawn][0] == "circuit"
+    assert sorted(icon for icon, _ in drawn) == sorted(MARKS)
+    right, left = [at for _, at in drawn[:4]], [at for _, at in drawn[4:]]
+    assert all(x > width / 2 for x, _ in right) and all(x < width / 2 for x, _ in left)
+    assert [y for _, y in right] == sorted(y for _, y in right)
+    assert all(0 < y < height for _, y in right + left)
+
+
+def test_marks_turn_with_an_engaged_card_from_its_sides_to_its_bottom_and_top(monkeypatch):
+    table = Table(mine={"battle": [engaged(name) for name in RELAYS[:1]] + RELAYS[1:]})
+    window = MatchWindow(table)
+
+    drawn, (width, height) = marks_drawn(window, table.mine("Monolith Relay"), monkeypatch)
+
+    bottom, top = [at for _, at in drawn[:4]], [at for _, at in drawn[4:]]
+    assert width > height
+    assert all(y > height / 2 for _, y in bottom) and all(y < height / 2 for _, y in top)
+    # what was at the upper end is now at the right
+    assert [x for x, _ in bottom] == sorted((x for x, _ in bottom), reverse=True)
+
+
+@pytest.mark.parametrize(("partner", "lit"), [("Ember Node", True), ("Zrul", False)])
+def test_circuit_mark_is_lit_only_while_the_circuit_works(monkeypatch, partner, lit):
+    table = Table(mine={"battle": ["Cryo-Lens Node", partner]})
+    window = MatchWindow(table)
+    lights = []
+    original = Painter.disc
+
+    def record(painter, center, *arguments, **options):
+        lights.append(tuple(center))
+        return original(painter, center, *arguments, **options)
+
+    monkeypatch.setattr(Painter, "disc", record)
+    drawn, _ = marks_drawn(window, table.mine("Cryo-Lens Node"), monkeypatch)
+
+    assert [icon for icon, _ in drawn] == ["circuit"]
+    assert bool(lights) is lit
+
+
+def test_granted_bloodthirst_has_its_mark_and_shows_as_granted_in_the_panel():
+    table = Table(mine={"battle": ["Arc-Furnace Relay", "Ember Node"]})
+    window = MatchWindow(table)
+
+    window.hover(window.card_position(table.mine("Ember Node")))
+
+    panel = window.screen._preview
+    [bloodthirst] = [shown for shown in panel._keywords if shown.keyword.name == "Bloodthirst +1500"]
+    assert bloodthirst.granted and not bloodthirst.cancelled
+
+
+def rail_drawn(window, monkeypatch):
+    segments = []
+    monkeypatch.setattr(board_module, "_draw_wire", lambda painter, start, end: segments.append((start, end)))
+    window.app.draw()
+    monkeypatch.undo()
+    return segments
+
+
+@pytest.mark.parametrize("mine", [True, False])
+def test_rail_joins_the_working_circuit_creatures_outside_their_row(monkeypatch, mine):
+    zones = {"battle": ["Cryo-Lens Node", "Zrul", "Ember Node"]}
+    table = Table(mine=zones) if mine else Table(theirs=zones)
+    window = MatchWindow(table)
+    owner = ME if mine else OPPONENT
+    rects = [
+        next(p.rect for p in window.screen.board.cards if p.view.uid == table.find(owner, name, "battle").uid)
+        for name in zones["battle"]
+    ]
+
+    segments = rail_drawn(window, monkeypatch)
+
+    [along] = [(start, end) for start, end in segments if start[1] == end[1]]
+    assert (along[0][0], along[1][0]) == (rects[0].centerx, rects[2].centerx)
+    assert along[0][1] > rects[0].bottom if mine else along[0][1] < rects[0].top
+    stubs = sorted(start[0] for start, end in segments if start[0] == end[0])
+    assert stubs == [rects[0].centerx, rects[2].centerx]
+
+
+def test_no_rail_without_a_working_circuit(monkeypatch):
+    window = MatchWindow(Table(mine={"battle": ["Cryo-Lens Node", "Zrul"]}))
+
+    assert rail_drawn(window, monkeypatch) == []
+
+
+def test_a_cheaper_spell_shows_what_it_costs_now(monkeypatch):
+    table = Table(mine={"battle": ["Hydro-Glyph Savant"], "hand": ["Deep Scan"]})
+    window = MatchWindow(table)
+    costs = []
+    original = Painter.card
+
+    def record(painter, card, *arguments, **options):
+        if card is not None and card.name == "Deep Scan":
+            costs.append(options.get("cost"))
+        return original(painter, card, *arguments, **options)
+
+    monkeypatch.setattr(Painter, "card", record)
+    window.app.draw()
+
+    assert costs and set(costs) == {2}
+
+
+def test_panel_of_a_creature_with_many_keywords_prints_no_text_over_another(monkeypatch):
+    table = Table(mine={"battle": RELAYS + ["Ember Node"]})
+    window = MatchWindow(table)
+    window.hover(window.card_position(table.mine("Ember Node")))
+    titles, areas = [], []
+    text, paragraph = Painter.text, Painter.paragraph
+
+    def record_text(painter, words, position, size, *arguments, **options):
+        if position[0] < layout.INSPECTOR_NOTES.right and words != "+":
+            height = style.font(Typeface.BODY_BOLD, size).get_linesize()
+            titles.append((words, pygame.Rect(position[0], position[1] - height // 2 + 2, 100, height - 4)))
+        return text(painter, words, position, size, *arguments, **options)
+
+    def record_paragraph(painter, words, area, *arguments, **options):
+        if area.left < layout.INSPECTOR_NOTES.right:
+            areas.append((words, pygame.Rect(area)))
+        return paragraph(painter, words, area, *arguments, **options)
+
+    monkeypatch.setattr(Painter, "text", record_text)
+    monkeypatch.setattr(Painter, "paragraph", record_paragraph)
+    window.app.screen._preview.draw(window.app.painter)
+
+    named = {words for words, _ in titles}
+    assert {"Circuit", "Defender", "Unblockable", "Rush", "Bane", "Bloodthirst +1500"} <= named
+    printed = titles + areas
+    pairs = itertools.combinations(printed, 2)
+    over = [(a, first, b, second) for (a, first), (b, second) in pairs if first.colliderect(second)]
+    assert not over
+    assert all(layout.INSPECTOR_NOTES.contains(area) for _, area in areas)
+    assert all(area.height >= style.font(Typeface.BODY, style.SMALL - 2).get_linesize() for _, area in areas)

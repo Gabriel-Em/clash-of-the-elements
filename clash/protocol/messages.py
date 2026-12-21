@@ -25,6 +25,7 @@ from clash.rules import (
     ReadiedByEffect,
     Revealed,
     Shuffled,
+    StatesChanged,
     TurnEffectsEnded,
     TurnStarted,
 )
@@ -49,6 +50,7 @@ MatchEvent = (
     | ReadiedByEffect
     | Revealed
     | Shuffled
+    | StatesChanged
     | TurnEffectsEnded
     | TurnStarted
 )

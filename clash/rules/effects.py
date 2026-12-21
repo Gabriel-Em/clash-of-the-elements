@@ -6,7 +6,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, cast
 
-from clash.cards import Action, CardType, Condition, Effect, Side, State, Trigger, Zone
+from clash.cards import Ability, Action, CardType, Condition, Effect, Side, State, Trigger, Zone
 from clash.rules.events import (
     BlockingPrevented,
     Decision,
@@ -209,6 +209,10 @@ def _search(match: Match, effect: Effect, source: CardInstance) -> Flow:
 
 def lacks_targets(match: Match, card: CardInstance) -> bool:
     """Whether every effect of the card, once played, would find nothing. A creature counts itself."""
+    # a Circuit card that would not work once played is not warned about: its keyword says so
+    battle = match.zones[card.owner][Zone.BATTLE]
+    if Ability.CIRCUIT in card.card.abilities and not any(Ability.CIRCUIT in other.card.abilities for other in battle):
+        return False
     effects = [effect for effect in card.card.effects if effect.trigger is Trigger.PLAY]
     return bool(effects) and not any(_finds_something(match, effect, card) for effect in effects)
 

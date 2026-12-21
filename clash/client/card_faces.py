@@ -205,7 +205,12 @@ RULES_COLORS = {
 
 
 def render(
-    card: Card, face: Face, width: int, focus: tuple[float, float] | None = None, power: int | None = None
+    card: Card,
+    face: Face,
+    width: int,
+    focus: tuple[float, float] | None = None,
+    power: int | None = None,
+    cost: int | None = None,
 ) -> pygame.Surface:
     """The focus is what the artwork is cropped around, instead of the card's focal point. A creature that has more or
     less power than is printed shows its power in green or red."""
@@ -216,7 +221,10 @@ def render(
     _draw_art(image, card.slug, window, focus or focal_points().get(card.slug, (0.5, 0.5)))
     frame = card.type if full else "compact"
     image.blit(_frame(f"{frame}_{element}", width), (0, 0))
-    _centered(image, str(card.cost), Typeface.DISPLAY_HEAVY, _pixels(96 if full else 112, width), _point(COST, width))
+    cost = card.cost if cost is None else cost
+    size = _pixels(96 if full else 112, width)
+    lowered = [style.GOOD] if cost < card.cost else []
+    _centered(image, str(cost), Typeface.DISPLAY_HEAVY, size, _point(COST, width), *lowered)
 
     if full:
         _draw_printing(image, card, width, power)

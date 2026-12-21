@@ -7,7 +7,7 @@ from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import Self
 
-from clash.cards import Effect, Zone
+from clash.cards import Ability, Effect, Zone
 
 # zones whose cards lie face up
 PUBLIC_ZONES = frozenset({Zone.MANA, Zone.BATTLE, Zone.GRAVEYARD})
@@ -64,6 +64,36 @@ class Forecast:
     defender_power: int
     attacker_destroyed: bool
     defender_destroyed: bool
+
+
+@dataclass(frozen=True)
+class Bonus:
+    """Power that a creature has beyond what is printed."""
+
+    # the uid of the card that gives it
+    source: int
+    amount: int
+    # from an effect; otherwise from an aura, for as long as its card stays
+    until_end_of_turn: bool
+
+
+@dataclass(frozen=True)
+class CardState:
+    """What auras and effects make of a card now. The client follows the board with events, but never works this out:
+    it comes with every view."""
+
+    uid: int
+    # None for spells
+    power: int | None
+    abilities: tuple[Ability, ...]
+    bloodthirst: int
+    bonuses: tuple[Bonus, ...]
+    cannot_block: bool
+    cost: int
+    # has Circuit, and another creature with it beside it
+    circuit: bool = False
+    # a creature of the battle zone that summoning sickness keeps from attacking, which granted Rush changes
+    sick: bool = False
 
 
 @dataclass(frozen=True)
@@ -281,6 +311,13 @@ class AttackDeclared(Event):
     uids: tuple[int, ...]
     # as it attacks, Bloodthirst included, which the client shows while the attack is played
     attacker_power: int
+
+
+@dataclass(frozen=True)
+class StatesChanged(Event):
+    """What auras and effects make of these creatures of the battle zones has changed."""
+
+    states: tuple[CardState, ...]
 
 
 @dataclass(frozen=True)

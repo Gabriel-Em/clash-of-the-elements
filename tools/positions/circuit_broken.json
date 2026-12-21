@@ -1,0 +1,79 @@
+{
+  "description": "Attacks into and out of circuits that come apart: removal against relays, and creatures destroyed in the middle of an attack",
+  "active_player": 0,
+  "turn": 6,
+  "phase": "summon",
+  "players": [
+    {
+      "hand": [
+        "Black Plague",
+        "Elemental Burn",
+        "Spiral Surge"
+      ],
+      "battle": [
+        "Arc-Furnace Relay",
+        "Ember Node",
+        "Zrul",
+        "Gale-Spur Artificer"
+      ],
+      "mana": [
+        "Zrul",
+        "Zrul",
+        "Zrul",
+        "Zrul",
+        "June",
+        "June",
+        "June",
+        "June",
+        "Terrane",
+        "Terrane",
+        "Terrane",
+        "Terrane",
+        "Ejzif",
+        "Ejzif",
+        "Ejzif",
+        "Ejzif",
+        "Volta",
+        "Volta",
+        "Volta",
+        "Volta"
+      ]
+    },
+    {
+      "battle": [
+        "Monolith Relay",
+        "Synapse Relay",
+        {
+          "card": "Coven Hex-Relay",
+          "engaged": true
+        },
+        {
+          "card": "Hulor",
+          "engaged": true
+        }
+      ],
+      "mana": [
+        "Zrul",
+        "Zrul",
+        "Zrul",
+        "Zrul",
+        "June",
+        "June",
+        "June",
+        "June",
+        "Terrane",
+        "Terrane",
+        "Terrane",
+        "Terrane",
+        "Ejzif",
+        "Ejzif",
+        "Ejzif",
+        "Ejzif",
+        "Volta",
+        "Volta",
+        "Volta",
+        "Volta"
+      ]
+    }
+  ]
+}

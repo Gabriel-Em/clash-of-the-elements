@@ -236,11 +236,12 @@ class Painter:
         color: Color = "white",
         made_for: float | None = None,
         power: int | None = None,
+        cost: int | None = None,
     ) -> None:
         """Without a card, its back. A moving card keeps the image that was made for one width. A creature that has more
         or less power than is printed shows it."""
         turns = _quarter_turns(angle)
-        texture = self._card_texture(card, face, self.pixels(made_for or size[0]), power, turns)
+        texture = self._card_texture(card, face, self.pixels(made_for or size[0]), power, turns, cost)
         if made_for is None:
             size = self._native(size)
         if turns:
@@ -251,7 +252,15 @@ class Painter:
         """Makes the image now, so that the frame in which the card appears doesn't have to."""
         self._card_texture(card, face, self.pixels(width))
 
-    def _card_texture(self, card: Card | None, face: Face, width: int, power: int | None = None, turns: int = 0) -> Any:
+    def _card_texture(
+        self,
+        card: Card | None,
+        face: Face,
+        width: int,
+        power: int | None = None,
+        turns: int = 0,
+        cost: int | None = None,
+    ) -> Any:
         """Of the card as it lies, or turned clockwise by quarters, which is made by turning the image: a card that
         the graphics card rotates lies on half a pixel whenever its width and height in pixels differ by an odd
         number, which blurs it."""
@@ -260,9 +269,10 @@ class Painter:
         printed = card.slug, card.name, card.cost, card.power, card.text
         # the printed power is the same image as no power at all
         power = None if power == card.power else power
+        cost = None if cost == card.cost else cost
         return self._texture(
-            (printed, face, width, power, turns),
-            lambda: _turned_image(card_faces.render(card, face, width, power=power), turns),
+            (printed, face, width, power, turns, cost),
+            lambda: _turned_image(card_faces.render(card, face, width, power=power, cost=cost), turns),
         )
 
     def safeguard(

@@ -31,6 +31,7 @@ from clash.rules import (
     Revealed,
     Shuffled,
     SideView,
+    StatesChanged,
     TurnEffectsEnded,
     TurnStarted,
     battle_row,
@@ -52,6 +53,14 @@ def apply_event(view: MatchView, event: Event) -> MatchView:
             before = getattr(view, side)
             after = _move_card(before, event, is_own=side == "own")
             return replace(view, **{side: replace(after, fallen=_fallen_after(before, event))})
+        case StatesChanged(states=states):
+            new = {state.uid: state for state in states}
+            kept = tuple(state for state in view.states if state.uid not in new)
+            view = replace(view, states=(*kept, *states))
+            for sick in (True, False):
+                uids = [state.uid for state in states if state.sick is sick]
+                view = _change_cards(view, uids, summoning_sick=sick)
+            return view
         case CardDeparted(uid=uid, owner=owner):
             side = "own" if owner == view.player else "opponent"
             before = getattr(view, side)
@@ -223,6 +232,7 @@ def describe_event(event: Event, view: MatchView, cards: Mapping[int, Card]) -> 
             | CardDeparted()
             | CardsEngaged()
             | CardsReadied()
+            | StatesChanged()
             | EngagedByEffect()
             | ReadiedByEffect()
             | EffectTargeted()

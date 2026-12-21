@@ -31,6 +31,7 @@ from clash.client.board import (
     InPlace,
     collection,
     dims,
+    draw_moving_marks,
     highlights,
     pulse,
 )
@@ -781,8 +782,16 @@ class MatchScreen(Screen):
         state = self.controls.state(uid) if zone is Zone.BATTLE else None
         # what the card on the board is drawn with
         power = {**self._stage.powers, **self._previews()}.get(uid) or (state and state.power)
-        keywords = state and keywords_now(card, state.abilities, state.cannot_block)
-        self._preview.show(card, _describe_state(held), power if state else None, self._describe_auras(state), keywords)
+        keywords = state and keywords_now(card, state.abilities, state.cannot_block, state.bloodthirst)
+        in_hand = self.controls.state(uid) if zone is Zone.HAND else None
+        self._preview.show(
+            card,
+            _describe_state(held),
+            power if state else None,
+            self._describe_auras(state),
+            keywords,
+            cost=in_hand and in_hand.cost,
+        )
 
     @property
     def _revealed_uid(self) -> int | None:
@@ -851,6 +860,17 @@ class MatchScreen(Screen):
         state = self.controls.state(placed.view.uid)
         return self._previews().get(placed.view.uid) or (state and state.power)
 
+    def _cost_of(self, placed: PlacedCard) -> int | None:
+        """What a card of the hand that is held costs now."""
+        state = self.controls.state(placed.view.uid) if placed.zone is Zone.HAND else None
+        return state and state.cost
+
+    def _draw_held_marks(self, painter: Painter, held: PlacedCard) -> None:
+        """A Defender that is held keeps its marks."""
+        if held.zone is Zone.BATTLE:
+            state = self.controls.state(held.view.uid)
+            draw_moving_marks(painter, held.view, held.rect.center, held.size, held.angle, state)
+
     def draw_natively(self, painter: Painter) -> None:
         mouse = self.mouse_position()
         # also over the widgets
@@ -886,7 +906,8 @@ class MatchScreen(Screen):
                 round(_eased(self._portrait[False]) * layout.OPPONENT_HAND_SLIDE),
             )
             if lifted and not carried:
-                _draw_lifted(painter, lifted, self._cards, power=self._power_of(lifted))
+                _draw_lifted(painter, lifted, self._cards, power=self._power_of(lifted), cost=self._cost_of(lifted))
+                self._draw_held_marks(painter, lifted)
             self._draw_arrows(painter, board, mouse)
             self._draw_guard(painter, board)
             # under whatever moves or flashes
@@ -924,7 +945,9 @@ class MatchScreen(Screen):
             # a Defender over a guard glows as the guard does, as it covers most of it
             blocking = self.controls.moves.would_block
             glow, strength = (style.GOOD, 1.0) if blocking else (style.CYAN, 0.7)
-            _draw_lifted(painter, carried, self._cards, glow, strength, self._power_of(carried))
+            power, cost = self._power_of(carried), self._cost_of(carried)
+            _draw_lifted(painter, carried, self._cards, glow, strength, power, cost=cost)
+            self._draw_held_marks(painter, carried)
 
         if self._enlarged:
             painter.shade(0.5)
@@ -1231,15 +1254,15 @@ def _draw_lifted(
     strength: float = 0.7,
     power: int | None = None,
     made_for: int | None = None,
+    cost: int | None = None,
 ) -> None:
     """With `made_for`, one image of that width is scaled to every size on the way, so that none of them is made."""
     center = lifted.rect.center
     painter.halo(center, lifted.size, glow, 18, lifted.angle, strength)
     if strength >= 1.0:
         painter.halo(center, lifted.size, glow, 34, lifted.angle, strength)
-    painter.card(
-        cards[lifted.view.card], lifted.face, center, lifted.size, lifted.angle, power=power, made_for=made_for
-    )
+    card = cards[lifted.view.card]
+    painter.card(card, lifted.face, center, lifted.size, lifted.angle, power=power, made_for=made_for, cost=cost)
 
 
 def _show_button(widget, button: Button | None, disabled: bool) -> None:

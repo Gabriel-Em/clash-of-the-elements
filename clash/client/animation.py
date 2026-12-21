@@ -7,14 +7,25 @@ the way between two boards.
 import math
 from collections import deque
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from itertools import groupby
 
 import pygame
 
 from clash.cards import Card, Zone
 from clash.client import layout, style
-from clash.client.board import ATTACKED, ATTACKER, GRANTED, Board, Highlight, InPlace, collection, draw_eye, draw_skull
+from clash.client.board import (
+    ATTACKED,
+    ATTACKER,
+    GRANTED,
+    Board,
+    Highlight,
+    InPlace,
+    collection,
+    draw_eye,
+    draw_moving_marks,
+    draw_skull,
+)
 from clash.client.card_faces import Face
 from clash.client.layout import OPPONENT_ZONES, OWN_ZONES, PlacedCard
 from clash.client.match_events import apply_event, describe_event
@@ -46,6 +57,8 @@ from clash.rules import (
     CardMoved,
     CardsEngaged,
     CardsReadied,
+    CardState,
+    CardView,
     DecisionNeeded,
     EffectTargeted,
     EngagedByEffect,
@@ -60,6 +73,7 @@ from clash.rules import (
     ReadiedByEffect,
     Revealed,
     Shuffled,
+    StatesChanged,
     TurnEffectsEnded,
     TurnStarted,
 )
@@ -125,6 +139,9 @@ class _Pose:
     dead: bool = False
     # a face-down safeguard that the players know
     seen: bool = False
+    # of a creature of the battle zone, for its marks: the card as it lies and what auras and effects make of it
+    creature: CardView | None = field(default=None, compare=False)
+    state: CardState | None = field(default=None, compare=False)
 
 
 class Glide(Step):
@@ -151,6 +168,7 @@ class Glide(Step):
             old[self._lifted.view.uid] = self._lifted
         new = {placed.view.uid: placed for placed in after.cards}
         player = self.after.player
+        states = _states(before.view, self.after)
 
         self._travels: list[tuple[_Pose, _Pose]] = []
         # by the uid of the card on the board after the step: the cards that only make room or turn
@@ -160,11 +178,13 @@ class Glide(Step):
         for move in self._moves:
             own = move.owner == player
             if move.uid in old:
-                start = _pose(old[move.uid], _power_now(old[move.uid], before.view, self.powers))
+                start = _pose(old[move.uid], _power_now(old[move.uid], before.view, self.powers), states)
             else:
                 start = _spot(move.source, own, move.card, before.view)
             end = (
-                _pose(new[move.new_uid]) if move.new_uid in new else _spot(move.destination, own, move.card, after.view)
+                _pose(new[move.new_uid], states=states)
+                if move.new_uid in new
+                else _spot(move.destination, own, move.card, after.view)
             )
             if self._lifted and move.uid == self._lifted.view.uid:
                 # still the card that was let go when it gets there, and only then what lies in that zone
@@ -179,10 +199,10 @@ class Glide(Step):
         self._covered: list[tuple[_Pose, _Pose]] = []
         for uid in old.keys() - travelling:
             power = _power_now(old[uid], before.view, self.powers)
-            start = _pose(old[uid], power)
+            start = _pose(old[uid], power, states)
             if uid not in new:
                 self._covered.append((start, start))
-            elif start != (end := _pose(new[uid], power)):
+            elif start != (end := _pose(new[uid], power, states)):
                 self._shifts[uid] = start, end
                 self._in_place[uid] = start, end
 
@@ -194,9 +214,11 @@ class Glide(Step):
 
         # a card that only makes room or turns keeps its depth, so that what lies on top of it stays on top
         in_place = {uid: between(poses) for uid, poses in self._in_place.items()}
+        moving = {uid: _rect_between(*poses, progress) for uid, poses in self._shifts.items()}
+        moving |= dict.fromkeys(self._arriving)
         # the cards that the step is about pass over everything until they are where they arrive
         in_place |= {uid: lambda: None for uid in self._arriving}
-        draw_board(self._after, InPlace(in_place, [between(poses) for poses in self._covered]))
+        draw_board(self._after, InPlace(in_place, [between(poses) for poses in self._covered], moving=moving))
         for poses in self._travels:
             _draw_between(painter, *poses, progress)
 
@@ -214,7 +236,8 @@ class Return(Step):
         uid = self._lifted.view.uid
         place = next(placed for placed in after.cards if placed.view.uid == uid)
         power = _power_now(place, before.view, self.powers)
-        self._poses = _pose(self._lifted, power), _pose(place, power)
+        states = _states(before.view, self.after)
+        self._poses = _pose(self._lifted, power, states), _pose(place, power, states)
         distance = self._poses[0].center.distance_to(self._poses[1].center)
         self.duration = min(RETURN_TIME, max(RETURN_LEAST, distance / RETURN_SPEED))
 
@@ -313,14 +336,32 @@ class Look(Step):
             _draw_between(painter, start, end, done * done * (3 - 2 * done))
 
 
-def _pose(placed: PlacedCard, power: int | None = None) -> _Pose:
+def _rect_between(start: _Pose, end: _Pose, progress: float) -> pygame.Rect:
+    """Where a card that moves or turns lies at the moment."""
+    rect = pygame.Rect((0, 0), tuple(round(a + (b - a) * progress) for a, b in zip(start.size, end.size)))
+    if abs(start.angle + (end.angle - start.angle) * progress) > 45:
+        rect.size = rect.height, rect.width
+    rect.center = tuple(round(value) for value in start.center.lerp(end.center, progress))
+    return rect
+
+
+def _states(before: MatchView, after: MatchView) -> Mapping[int, CardState]:
+    """By uid, of the creatures on the board before or after a step."""
+    return {state.uid: state for view in (before, after) for state in view.states}
+
+
+def _pose(placed: PlacedCard, power: int | None = None, states: Mapping[int, CardState] | None = None) -> _Pose:
     view = placed.view
     center = pygame.Vector2(placed.rect.center)
     dead = placed.fallen_power is not None
     # a safeguard in its place lies on its back, whether it is known or not
     face_down = placed.zone is Zone.SAFEGUARDS and placed.face is Face.COMPACT
     card, seen = (None, view.card is not None) if face_down else (view.card, False)
-    return _Pose(center, placed.size, placed.angle, card, placed.face, view.safeguard_number, power, dead, seen)
+    creature = view if placed.zone is Zone.BATTLE else None
+    state = (states or {}).get(view.uid)
+    return _Pose(
+        center, placed.size, placed.angle, card, placed.face, view.safeguard_number, power, dead, seen, creature, state
+    )
 
 
 def _power_now(placed: PlacedCard, view: MatchView, powers: Mapping[int, int]) -> int | None:
@@ -366,6 +407,10 @@ def _draw_between(painter: Painter, start: _Pose, end: _Pose, progress: float) -
         painter.safeguard(shown.safeguard, center, size, angle, made_for=made_for)
     else:
         painter.card(None, shown.face, center, size, angle, made_for=made_for)
+    # only while it stays a creature of the battle zone: on the way there or from there it has none
+    if start.creature and end.creature and not shown.dead:
+        assert shown.creature is not None
+        draw_moving_marks(painter, shown.creature, center, size, angle, shown.state)
     if shown.dead:
         draw_skull(painter, center, size)
     if shown.seen:
@@ -547,6 +592,9 @@ def steps_for(view: MatchView, events: Iterable[Event], cards: Mapping[int, Card
                     fighting.update(zip(uids, powers))
                 case TurnEffectsEnded():
                     fighting.clear()
+                case StatesChanged(states=states):
+                    # an aura can change what a creature that is fighting has
+                    fighting.update({state.uid: state.power for state in states if state.uid in fighting})
         if isinstance(group[0], CardsEngaged) and len(group[0].uids) > 1:
             payment = _payment_steps(view, group[0].uids, cards)
             steps += payment
@@ -625,6 +673,7 @@ def _step_for(group: Sequence[Event], before: MatchView, after: MatchView, text:
             | TurnEffectsEnded()
             | Revealed()
             | Shuffled()
+            | StatesChanged()
             | DecisionNeeded()
             | GameOver()
         ):
@@ -755,8 +804,10 @@ class Stage:
         if self._steps:
             step = self._steps[0]
 
+            states = {state.uid: state for state in step.after.states}
+
             def with_powers(board: Board, in_place: InPlace) -> None:
-                draw_board(board, replace(in_place, powers=step.powers))
+                draw_board(board, replace(in_place, powers=step.powers, states=states))
 
             step.draw(painter, min(1.0, self._elapsed / step.duration) if step.duration else 1.0, with_powers)
         else:

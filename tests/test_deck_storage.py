@@ -68,7 +68,7 @@ def test_invalid_deck_is_not_saved(db):
     deck_id = deck_storage.create_deck(db, OWNER, "Deck")
     deck_storage.save_deck(db, OWNER, deck_id, {1: 1}, CARDS)
 
-    for cards in ({1: 5}, {99: 1}, ANY_DECK | {11: 1}):
+    for cards in ({1: 5}, {101: 1}, ANY_DECK | {11: 1}):
         with pytest.raises(InvalidDeck):
             deck_storage.save_deck(db, OWNER, deck_id, cards, CARDS)
 

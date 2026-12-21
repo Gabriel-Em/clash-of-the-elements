@@ -104,6 +104,26 @@ PRINTED = [
     (78, "Hollow Whisper", "spell", "Ether", 3, None, None),
     (79, "Blight-Fang Stalker", "creature", "Ether", 4, 2500, "Beast"),
     (80, "Dread-Wing Drake", "creature", "Ether", 5, 4500, "Dragon"),
+    (81, "Ember Node", "creature", "Fire", 1, 1000, "Elemental"),
+    (82, "Slag-Coil Runner", "creature", "Fire", 3, 2500, "Hell Guard"),
+    (83, "Arc-Furnace Relay", "creature", "Fire", 4, 3000, "Elemental"),
+    (84, "Ignis Core Sovereign", "creature", "Fire", 7, 6500, "Dragon"),
+    (85, "Pulse Skimmer", "creature", "Water", 1, 1000, "Fish"),
+    (86, "Cryo-Lens Node", "creature", "Water", 3, 2000, "Alien"),
+    (87, "Hydro-Glyph Savant", "creature", "Water", 4, 2500, "Wizard"),
+    (88, "Synapse Relay", "creature", "Water", 5, 3000, "Elemental"),
+    (89, "Moss-Core Drone", "creature", "Earth", 1, 1000, "Elemental"),
+    (90, "Tectonic Node", "creature", "Earth", 3, 2500, "Giant"),
+    (91, "Monolith Relay", "creature", "Earth", 4, 2000, "Elemental"),
+    (92, "Apex Vault Titan", "creature", "Earth", 8, 7500, "Giant"),
+    (93, "Thimble-Gale Moth", "creature", "Air", 1, 1000, "Insect"),
+    (94, "Brass-Chime Starling", "creature", "Air", 3, 2000, "Bird"),
+    (95, "Gale-Spur Artificer", "creature", "Air", 4, 2500, "Wizard"),
+    (96, "Stormwake Albatross", "creature", "Air", 8, 6500, "Bird"),
+    (97, "Ossuary Wisp", "creature", "Ether", 1, 1000, "Spirit"),
+    (98, "Flesh-Weaver Acolyte", "creature", "Ether", 2, 1500, "Wizard"),
+    (99, "Coven Hex-Relay", "creature", "Ether", 4, 2500, "Witch"),
+    (100, "Abyssal Necrolord", "creature", "Ether", 8, 6500, "Wizard"),
 ]
 
 
@@ -125,7 +145,7 @@ def test_card_has_text(card):
 def test_cards_name_their_entries_in_the_card_list():
     slugs = {card.name: card.slug for card in CARDS.values()}
 
-    assert len(set(slugs.values())) == 80
+    assert len(set(slugs.values())) == 100
     assert slugs["Zrul"] == "fire_zrul"
     assert slugs["Murriephan, The Puny"] == "earth_murriephan_the_puny"
     assert slugs["Siorvys, Forest Aegis"] == "earth_siorvys_forest_aegis"
@@ -172,6 +192,25 @@ def test_abilities():
         "Pelagic Arbiter": {Ability.DOUBLE_BREAKER},
         "Hollow Whisper": {Ability.SAFEGUARD_ACTIVE},
         "Blight-Fang Stalker": {Ability.HUNTER},
+        "Ember Node": {Ability.CIRCUIT},
+        "Slag-Coil Runner": {Ability.CIRCUIT},
+        "Arc-Furnace Relay": {Ability.CIRCUIT},
+        "Pulse Skimmer": {Ability.CIRCUIT},
+        "Cryo-Lens Node": {Ability.CIRCUIT},
+        "Synapse Relay": {Ability.CIRCUIT},
+        "Moss-Core Drone": {Ability.CIRCUIT},
+        "Tectonic Node": {Ability.CIRCUIT},
+        "Monolith Relay": {Ability.CIRCUIT},
+        "Thimble-Gale Moth": {Ability.CIRCUIT},
+        "Brass-Chime Starling": {Ability.CIRCUIT},
+        "Gale-Spur Artificer": {Ability.CIRCUIT},
+        "Ossuary Wisp": {Ability.CIRCUIT},
+        "Flesh-Weaver Acolyte": {Ability.CIRCUIT},
+        "Coven Hex-Relay": {Ability.CIRCUIT},
+        "Ignis Core Sovereign": {Ability.DOUBLE_BREAKER},
+        "Apex Vault Titan": {Ability.DOUBLE_BREAKER},
+        "Stormwake Albatross": {Ability.DOUBLE_BREAKER},
+        "Abyssal Necrolord": {Ability.DOUBLE_BREAKER},
     }
 
     assert {card.name: set(card.abilities) for card in CARDS.values() if card.abilities} == expected
@@ -183,15 +222,41 @@ def test_bloodthirst():
     assert {card.name: card.bloodthirst for card in CARDS.values() if card.bloodthirst} == expected
 
 
-def test_fortify_and_guardbreaker_and_no_card_of_the_collection_has_an_aura_yet():
+def test_fortify_and_guardbreaker():
     fortify = {"Siorvys, Forest Aegis": 1500, "Aegis Drifter": 1500, "Bastion Cub": 500, "Aegis-Plate Rhino": 1500}
     fortify["Abyssal Sentinel"] = 1000
 
     assert {card.name: card.fortify for card in CARDS.values() if card.fortify} == fortify
     guardbreaker = {"Goliath Breaker": 3000, "Ironbark Crusher": 2000, "Iron-Vane Weathercock": 3000}
     guardbreaker["Forge-Breaker Titan"] = 3000
+    guardbreaker["Apex Vault Titan"] = 4000
     assert {card.name: card.guardbreaker for card in CARDS.values() if card.guardbreaker} == guardbreaker
-    assert not [card.name for card in CARDS.values() if card.auras]
+
+
+def relay(**given):
+    return [Aura(circuit_only=True, **given)]
+
+
+def lord(element):
+    return [Aura(power=1000, element=element, others_only=True)]
+
+
+AURAS = {
+    "Arc-Furnace Relay": relay(bloodthirst=1500),
+    "Ignis Core Sovereign": lord(Element.FIRE),
+    "Hydro-Glyph Savant": [Aura(cost=-1)],
+    "Synapse Relay": relay(abilities=frozenset({Ability.UNBLOCKABLE})),
+    "Monolith Relay": relay(abilities=frozenset({Ability.DEFENDER}), power=1000),
+    "Apex Vault Titan": lord(Element.EARTH),
+    "Gale-Spur Artificer": relay(abilities=frozenset({Ability.RUSH})),
+    "Stormwake Albatross": lord(Element.AIR),
+    "Coven Hex-Relay": relay(abilities=frozenset({Ability.BANE})),
+    "Abyssal Necrolord": lord(Element.ETHER),
+}
+
+
+def test_auras():
+    assert {card.name: list(card.auras) for card in CARDS.values() if card.auras} == AURAS
 
 
 def destroy(trigger, side, count, max_power=None, others_only=False):
@@ -384,6 +449,26 @@ EFFECTS = {
     "Hollow Whisper": [discard(), from_deck(Zone.GRAVEYARD, 2)],
     "Blight-Fang Stalker": [discard(Trigger.WINS_BATTLE)],
     "Dread-Wing Drake": [discard(Trigger.ATTACK)],
+    "Ember Node": [Effect(Trigger.ATTACK, Action.MODIFY_POWER, count=1, itself=True, amount=1500)],
+    "Slag-Coil Runner": [destroy(Trigger.PLAY, Side.OPPONENT, 1, max_power=2000)],
+    "Pulse Skimmer": [Effect(Trigger.ATTACK, Action.LOOK, count=1, side=Side.BOTH, zone=Zone.SAFEGUARDS)],
+    "Cryo-Lens Node": [DRAW_ONE],
+    "Moss-Core Drone": [from_deck(Zone.MANA, 1)],
+    "Tectonic Node": [from_deck(Zone.SAFEGUARDS, 1, Trigger.DESTROYED)],
+    "Thimble-Gale Moth": [
+        Effect(Trigger.PLAY, Action.ENGAGE, count=1, side=Side.OPPONENT, zone=Zone.BATTLE,
+            card_type=CardType.CREATURE, max_power=3000)
+    ],
+    "Brass-Chime Starling": [
+        move(
+            Side.OPPONENT, Zone.BATTLE, Zone.HAND, 1, creatures_only=True, trigger=Trigger.ATTACK,
+            state=State.ENGAGED,
+        )
+    ],
+    "Stormwake Albatross": [engage(None)],
+    "Ossuary Wisp": [discard(Trigger.DESTROYED)],
+    "Flesh-Weaver Acolyte": [move(Side.OWN, Zone.GRAVEYARD, Zone.BATTLE, 1, creatures_only=True, max_cost=1)],
+    "Abyssal Necrolord": [move(Side.OWN, Zone.GRAVEYARD, Zone.BATTLE, 1, creatures_only=True, max_cost=5)],
 }
 
 

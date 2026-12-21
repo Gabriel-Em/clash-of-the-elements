@@ -13,7 +13,7 @@ from clash.cards import Card, Element
 from clash.client import layout, skin, style, typesetting
 from clash.client.card_faces import Face
 from clash.client.countdown import Countdown
-from clash.client.keywords import Shown, keywords_of
+from clash.client.keywords import Shown, keywords_of, named_by_auras
 from clash.client.painter import Painter
 from clash.client.style import Typeface
 from clash.client.widgets import SentChat, TextField, add_button
@@ -171,6 +171,7 @@ class Inspector:
         self.power: int | None = None
         self._auras: Sequence[Aura] = ()
         self._keywords: Sequence[Shown] | None = None
+        self._cost: int | None = None
 
     def show(
         self,
@@ -179,31 +180,42 @@ class Inspector:
         power: int | None = None,
         auras: Sequence[Aura] = (),
         keywords: Sequence[Shown] | None = None,
+        cost: int | None = None,
     ) -> None:
         """The notes are shown below the card, and the effects that last under the title Aura. A creature with other
         power or other keywords than are printed shows what it has now."""
         self.card, self._notes, self.power, self._auras, self._keywords = card, notes, power, auras, keywords
+        self._cost = cost
 
     def draw(self, painter: Painter) -> None:
         if not self.card:
             return
         area = layout.INSPECTED_CARD
         painter.halo(area.center, area.size, style.ELEMENTS[self.card.element], 16, strength=0.45)
-        painter.card(self.card, Face.FULL, area.center, area.size, power=self.power)
+        painter.card(self.card, Face.FULL, area.center, area.size, power=self.power, cost=self._cost)
 
         keywords = self._keywords
         if keywords is None:
             keywords = [Shown(keyword) for keyword in keywords_of(self.card)]
+        had = {shown.keyword.name for shown in keywords}
+        keywords = [*keywords, *(Shown(keyword) for keyword in named_by_auras(self.card) if keyword.name not in had)]
         if not keywords and not self._notes and not self._auras:
             return
         panel = pygame.Rect(layout.INSPECTOR_NOTES)
         left, width = panel.left + 16, panel.width - 30
         # each note takes the rows that it needs, and the effects of an aura follow each other closely
-        row, gap, indent = 70, 8, 30
+        title_row, gap, indent = 26, 8, 30
         notes = [painter.paragraph_height(note, width, style.SMALL) + gap for note in self._notes]
         lines = [painter.paragraph_height(aura.text, width - indent, style.SMALL - 1) + 2 for aura in self._auras]
         aura = 26 + sum(lines) + gap if self._auras else 0
-        content = row * len(keywords) + sum(notes) + aura
+        # every keyword has its name, and what it means where there is room for it, the first ones first
+        room = panel.height - 22 - sum(notes) - aura - title_row * len(keywords)
+        meanings = []
+        for shown in keywords:
+            height = math.ceil(painter.paragraph_height(shown.keyword.definition, width - indent, style.SMALL - 1)) + 2
+            meanings.append(height if height <= room else 0)
+            room -= meanings[-1]
+        content = title_row * len(keywords) + sum(meanings) + sum(notes) + aura
         panel.height = min(panel.height, 22 + content)
         painter.nine_slice("tooltip_9slice", panel, 14, opacity=0.95)
         # what doesn't fit shrinks evenly
@@ -224,7 +236,7 @@ class Inspector:
                 )
                 top = area.bottom
             top += round(gap * squeeze)
-        for shown in keywords:
+        for shown, meaning in zip(keywords, meanings):
             keyword = shown.keyword
             icon = CANCELLED_ICON if shown.cancelled and keyword.name == "Defender" else keyword.icon
             color = style.GOOD if shown.granted else style.KEYWORD
@@ -233,21 +245,17 @@ class Inspector:
             painter.image(f"icons/{icon}.png", pygame.Rect(left, top + 2, 22, 22), color=color)
             if shown.granted:
                 painter.text("+", (left + 24, top + 4), style.SMALL, style.GOOD, Typeface.DISPLAY, "center")
-            title = left + 30, top + 13
+            title = left + 30, top + 12
             painter.text(keyword.name, title, style.SMALL + 1, color, Typeface.BODY_BOLD, max_width=width - 30)
             if shown.cancelled:
                 # struck through
                 length = style.font(Typeface.BODY_BOLD, style.SMALL + 1).size(keyword.name)[0]
                 painter.fill(pygame.Rect(title[0], title[1] + 1, min(length, width - 30), 2), style.DANGER)
-            area = pygame.Rect(left + 30, top + 26, width - 30, round(row * squeeze) - 26)
-            painter.paragraph(
-                keyword.definition,
-                area,
-                style.SMALL - 1,
-                style.FAINT_TEXT if shown.cancelled else style.SOFT_TEXT,
-                smallest=12,
-            )
-            top += round(row * squeeze)
+            if meaning:
+                area = pygame.Rect(left + indent, top + title_row - 1, width - indent, meaning)
+                color = style.FAINT_TEXT if shown.cancelled else style.SOFT_TEXT
+                painter.paragraph(keyword.definition, area, style.SMALL - 1, color, smallest=12)
+            top += round((title_row + meaning) * squeeze)
 
 
 def draw_turn(painter: Painter, view: MatchView, clock: Countdown | None, clock_text: str) -> None:

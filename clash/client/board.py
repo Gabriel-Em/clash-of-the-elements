@@ -19,9 +19,15 @@ from clash.rules import CardState, CardView, MatchView
 
 # a card that can't be chosen steps back
 DIMMED = "#56606e"
-# icons of keywords on a card in the battle zone
-MARK_SIDE = 30
-MOST_MARKS = 3
+# the icons of a card in the battle zone, on a card of the full width: their side and the room between them, where the
+# first begins below the upper edge and how far they lie from the side edges, and how many an edge holds
+MARK_SIDE, MARK_GAP, MARK_TOP, MARK_INSET = 28, 2, 46, 4
+MARKS_PER_EDGE = 4
+# what a mark of a Circuit that doesn't work is dimmed to
+UNLIT = "#666a72"
+CIRCUIT_ICON = "icon_circuit"
+# between the cards of a row and the line that joins its Circuit creatures
+RAIL_ROOM = 11
 # of the card's width, the mark of a destroyed card
 SKULL_WIDTH = 0.46
 EYE_WIDTH = 0.52
@@ -70,6 +76,10 @@ class InPlace:
     over_cards: Callable[[], None] | None = None
     # by uid, the power to show instead of the one of the board's state
     powers: Mapping[int, int] = field(default_factory=dict)
+    # by uid, what auras and effects make of a card by now, while the match is shown going on
+    states: Mapping[int, CardState] = field(default_factory=dict)
+    # by uid, where a card that is on its way is at the moment; None until it has arrived
+    moving: Mapping[int, pygame.Rect | None] = field(default_factory=dict)
 
 
 def pulse() -> float:
@@ -143,12 +153,51 @@ class Board:
         draw_cards(
             painter, [placed for placed in shown if placed not in rising], controls, hovered, in_place, hand_drop
         )
+        self._draw_rails(painter, shown, controls, in_place)
         for side, zones in ((self.view.opponent, OPPONENT_ZONES), (self.view.own, OWN_ZONES)):
             if pile := layout.pile_of(side):
                 _draw_count(painter, zones[Zone.GRAVEYARD], len(pile), shade)
         draw_cards(painter, rising, controls, hovered)
         if in_place.over_cards:
             in_place.over_cards()
+
+
+    def _draw_rails(
+        self, painter: Painter, shown: Sequence[PlacedCard], controls: MatchControls, in_place: InPlace
+    ) -> None:
+        """Joins the creatures of a side whose Circuit works, along the outer edge of their row, from where each is at
+        the moment."""
+        for side, own in ((self.view.opponent, False), (self.view.own, True)):
+            mine = {card.uid for card in side.battle}
+            joined = []
+            for placed in shown:
+                uid = placed.view.uid
+                state = uid in mine and (in_place.states.get(uid) or controls.state(uid))
+                if state and state.circuit and (rect := in_place.moving.get(uid, placed.rect)):
+                    joined.append(rect)
+            if len(joined) > 1:
+                _draw_rail(painter, joined, own)
+
+
+def _draw_rail(painter: Painter, cards: Sequence[pygame.Rect], own: bool) -> None:
+    level = max(rect.bottom for rect in cards) + RAIL_ROOM if own else min(rect.top for rect in cards) - RAIL_ROOM
+    across = [rect.centerx for rect in cards]
+    _draw_wire(painter, (min(across), level), (max(across), level))
+    for rect in cards:
+        _draw_wire(painter, (rect.centerx, rect.bottom if own else rect.top), (rect.centerx, level))
+
+
+def _draw_wire(painter: Painter, start: tuple[int, int], end: tuple[int, int]) -> None:
+    """A straight line of light, made of short pieces: one image stretched over its length would fade at the ends."""
+    begin, step = pygame.Vector2(start), pygame.Vector2(end) - start
+    if not step.length():
+        return
+    angle = math.degrees(math.atan2(step.y, step.x))
+    count = max(1, round(step.length() / 30))
+    for index in range(count):
+        middle = begin + step * ((index + 0.5) / count)
+        painter.light("glow", middle, (step.length() / count * 3.2, 20), angle, 0.8, style.CYAN)
+        painter.light("glow", middle, (step.length() / count * 2.6, 7), angle, 1.0, "#dffaff")
 
 
 class GraveyardView:
@@ -243,8 +292,10 @@ def draw_cards(
         if draw := in_place.cards.get(placed.view.uid):
             draw()
         else:
-            power = in_place.powers.get(placed.view.uid)
-            _draw_card(painter, placed, controls, lit.get(placed.view.uid), placed.view.uid == hovered, power)
+            uid = placed.view.uid
+            power = in_place.powers.get(uid)
+            state = in_place.states.get(uid) or controls.state(uid)
+            _draw_card(painter, placed, controls, lit.get(uid), uid == hovered, power, state)
 
 
 def glowing_zones(controls: MatchControls) -> set[Zone]:
@@ -341,6 +392,7 @@ def _draw_card(
     highlight: Highlight | None,
     hovered: bool,
     power: int | None = None,
+    state: CardState | None = None,
 ) -> None:
     is_raised = hovered and placed.zone is Zone.HAND
     if placed.fallen_power is not None and controls.choice:
@@ -370,9 +422,11 @@ def _draw_card(
     face_down = card.safeguard_number is not None and not is_revealed
     if shown is not None and not face_down:
         printed = collection()[shown]
-        state = controls.state(card.uid) if placed.zone is Zone.BATTLE else None
+        cost = state.cost if state and placed.zone is Zone.HAND else None
+        # only a creature of the battle zone has a state to show on it
+        state = state if placed.zone is Zone.BATTLE else None
         shown_power = power or (state and state.power) or placed.fallen_power
-        painter.card(printed, placed.face, center, size, placed.angle, color=color, power=shown_power)
+        painter.card(printed, placed.face, center, size, placed.angle, color=color, power=shown_power, cost=cost)
         if placed.zone is Zone.BATTLE:
             _draw_marks(painter, placed, printed, color, state)
     elif card.safeguard_number:
@@ -442,7 +496,7 @@ def _draw_marks(painter: Painter, placed: PlacedCard, printed: Card, shade: str,
     # crossed
     marks = []
     for shown in (
-        keywords_now(printed, state.abilities, state.cannot_block)
+        keywords_now(printed, state.abilities, state.cannot_block, state.bloodthirst)
         if state
         else [Shown(k) for k in keywords_of(printed)]
     ):
@@ -450,21 +504,52 @@ def _draw_marks(painter: Painter, placed: PlacedCard, printed: Card, shade: str,
             marks.append(("icon_cannot_block", style.DANGER))
         elif not shown.cancelled:
             marks.append((shown.keyword.icon, style.GOOD if shown.granted else style.KEYWORD))
-    for index, (icon, color) in enumerate(marks[:MOST_MARKS]):
-        mark = pygame.Rect(0, 0, MARK_SIDE, MARK_SIDE)
-        if card.engaged:
-            mark.bottomleft = rect.left + 14 + index * (MARK_SIDE + 2), rect.bottom - 4
-        else:
-            mark.topright = rect.right - 4, rect.top + 46 + index * (MARK_SIDE + 2)
-        painter.image("ui/icon_button.png", mark, color=shade)
-        painter.image(f"icons/{icon}.png", mark.inflate(-10, -10), color=_shaded(color, shade))
+    if card.mana_on_destroy:
+        marks.append(("icon_mana_on_destroy", style.GOOD))
+    # Circuit first, so that it is found in the same place on every card
+    marks.sort(key=lambda mark: mark[0] != CIRCUIT_ICON)
+    for index, (icon, color) in enumerate(marks):
+        mark = _mark_place(placed, index)
+        if icon == CIRCUIT_ICON and state and state.circuit:
+            painter.disc(mark.center, mark.width // 2 + 1, style.CYAN, fill=1.0, ring=1.0, light=1.0, reach=16)
+            painter.image(f"icons/{icon}.png", mark.inflate(-mark.width // 5, -mark.width // 5))
+            continue
+        unlit = icon == CIRCUIT_ICON
+        painter.image("ui/icon_button.png", mark, color=_shaded(UNLIT, shade) if unlit else shade)
+        tint = _shaded(UNLIT if unlit else color, shade)
+        painter.image(f"icons/{icon}.png", mark.inflate(-mark.width // 3, -mark.width // 3), color=tint)
     if card.summoning_sick:
         sleep = pygame.Rect(0, 0, 54, 54)
         sleep.center = rect.center
         painter.image("ui/icon_button.png", sleep, opacity=0.85, color=shade)
         painter.image("icons/icon_summoning_sickness.png", sleep.inflate(-18, -18), color=_shaded("#c9b8ff", shade))
-    if card.mana_on_destroy:
-        grant = pygame.Rect(0, 0, 38, 38)
-        grant.bottomright = rect.right - 2, rect.bottom - 34
-        painter.image("ui/icon_button.png", grant, color=shade)
-        painter.image("icons/icon_mana_on_destroy.png", grant.inflate(-12, -12), color=_shaded(style.GOOD, shade))
+
+
+def draw_moving_marks(
+    painter: Painter,
+    card: CardView,
+    center: tuple[float, float],
+    size: tuple[float, float],
+    angle: float,
+    state: CardState | None,
+) -> None:
+    """The marks of a creature of the battle zone while it slides, turns or is held, which go with it."""
+    rect = pygame.Rect((0, 0), (round(size[0]), round(size[1])))
+    rect.center = round(center[0]), round(center[1])
+    placed = PlacedCard(card, Zone.BATTLE, rect, rect.size, layout.Face.COMPACT, angle)
+    _draw_marks(painter, placed, collection()[card.card], "white", state)
+
+
+def _mark_place(placed: PlacedCard, index: int) -> pygame.Rect:
+    """Down the right edge and then down the left, smaller on a smaller card. The places turn with the card."""
+    width, height = placed.size
+    scale = min(1.0, width / layout.BATTLE_WIDTH)
+    side, inset = round(MARK_SIDE * scale), round(MARK_INSET * scale)
+    edge, row = divmod(index, MARKS_PER_EDGE)
+    x = width - inset - side / 2 if edge == 0 else inset + side / 2
+    y = round(MARK_TOP * scale) + row * (side + MARK_GAP) + side / 2
+    # from the middle of the card, which is what it turns about
+    offset = pygame.Vector2(x - width / 2, y - height / 2).rotate(placed.angle)
+    mark = pygame.Rect(0, 0, side, side)
+    mark.center = round(placed.rect.centerx + offset.x), round(placed.rect.centery + offset.y)
+    return mark

@@ -1,0 +1,92 @@
+{
+  "description": "The five relays in hand beside two Circuit creatures: marks, the rail and granted keywords, as each relay arrives",
+  "active_player": 0,
+  "turn": 6,
+  "phase": "summon",
+  "players": [
+    {
+      "hand": [
+        "Arc-Furnace Relay",
+        "Synapse Relay",
+        "Monolith Relay",
+        "Coven Hex-Relay",
+        "Gale-Spur Artificer"
+      ],
+      "battle": [
+        "Ember Node",
+        "Zrul",
+        "Cryo-Lens Node"
+      ],
+      "mana": [
+        "Zrul",
+        "Zrul",
+        "Zrul",
+        "Zrul",
+        "June",
+        "June",
+        "June",
+        "June",
+        "Terrane",
+        "Terrane",
+        "Terrane",
+        "Terrane",
+        "Ejzif",
+        "Ejzif",
+        "Ejzif",
+        "Ejzif",
+        "Volta",
+        "Volta",
+        "Volta",
+        "Volta",
+        "Zrul",
+        "Zrul",
+        "Zrul",
+        "Zrul",
+        "June",
+        "June",
+        "June",
+        "June",
+        "Terrane",
+        "Terrane",
+        "Terrane",
+        "Terrane",
+        "Ejzif",
+        "Ejzif",
+        "Ejzif",
+        "Ejzif",
+        "Volta",
+        "Volta",
+        "Volta",
+        "Volta"
+      ]
+    },
+    {
+      "battle": [
+        "Slag-Coil Runner",
+        "Hulor"
+      ],
+      "mana": [
+        "Zrul",
+        "Zrul",
+        "Zrul",
+        "Zrul",
+        "June",
+        "June",
+        "June",
+        "June",
+        "Terrane",
+        "Terrane",
+        "Terrane",
+        "Terrane",
+        "Ejzif",
+        "Ejzif",
+        "Ejzif",
+        "Ejzif",
+        "Volta",
+        "Volta",
+        "Volta",
+        "Volta"
+      ]
+    }
+  ]
+}

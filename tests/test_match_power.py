@@ -4,7 +4,7 @@ import itertools
 import random
 
 import pytest
-from table import ME, OPPONENT, Table, card, engaged, sick
+from table import BY_NAME, ME, OPPONENT, Table, card, engaged, sick
 
 from clash.cards import Ability, Zone
 from clash.rules import (
@@ -12,11 +12,13 @@ from clash.rules import (
     BattleFought,
     Blocked,
     Bonus,
+    CardMoved,
     DecisionKind,
     Forecast,
     Payment,
     Phase,
     PowerChanged,
+    StatesChanged,
     view_for,
 )
 from clash.rules.match import Modifier
@@ -750,3 +752,190 @@ def test_power_changed_carries_the_power_that_each_creature_has_afterwards():
 
     [changed] = [event for event in events if isinstance(event, PowerChanged)]
     assert (changed.uids, changed.powers) == ((table.mine("Zrul"), table.mine("Flux")), (4500, 5500))
+
+
+# the cards with Circuit and auras
+
+
+def beside(*names):
+    """A table with these creatures on my side, summoned earlier."""
+    return Table(Phase.SUMMON, {"battle": list(names)})
+
+
+@pytest.mark.parametrize(
+    ("lord", "kin", "other"),
+    [
+        ("Ignis Core Sovereign", "Zrul", "Jollish"),
+        ("Apex Vault Titan", "Terrane", "Zrul"),
+        ("Stormwake Albatross", "Flux", "Zrul"),
+        ("Abyssal Necrolord", "Araneidae", "Zrul"),
+    ],
+)
+def test_lords_raise_the_other_creatures_of_their_element(lord, kin, other):
+    table = beside(lord, kin, other)
+
+    printed = {name: BY_NAME[name].power for name in (lord, kin, other)}
+    assert power(table, ME, kin) == printed[kin] + 1000
+    assert power(table, ME, other) == printed[other]
+    assert power(table, ME, lord) == printed[lord]
+
+
+@pytest.mark.parametrize(
+    ("relay", "gained"),
+    [("Synapse Relay", Ability.UNBLOCKABLE), ("Coven Hex-Relay", Ability.BANE), ("Gale-Spur Artificer", Ability.RUSH),
+     ("Monolith Relay", Ability.DEFENDER)],
+)  # fmt: skip
+def test_relays_give_their_ability_to_circuit_creatures_only_beside_one(relay, gained):
+    alone = beside(relay, "Zrul")
+    linked = beside(relay, "Ember Node", "Hulor")
+
+    assert gained not in alone.match.abilities(alone.find(ME, relay))
+    assert gained in linked.match.abilities(linked.find(ME, relay))
+    assert gained in linked.match.abilities(linked.find(ME, "Ember Node"))
+    assert gained not in linked.match.abilities(linked.find(ME, "Hulor")) or gained is Ability.DEFENDER
+
+
+def test_arc_furnace_relay_gives_bloodthirst_and_monolith_relay_power():
+    table = beside("Arc-Furnace Relay", "Monolith Relay", "Zrul")
+
+    relay = table.find(ME, "Arc-Furnace Relay")
+    assert (table.match.bloodthirst(relay), power(table, ME, "Arc-Furnace Relay")) == (1500, 4000)
+    assert table.match.bloodthirst(table.find(ME, "Zrul")) == 0
+    assert power(table, ME, "Zrul") == 3000
+
+
+@pytest.mark.parametrize(("partner", "expected"), [("Zrul", 1000), ("Cryo-Lens Node", 2500)])
+def test_ember_node_grows_when_it_attacks_only_beside_a_circuit_creature(partner, expected):
+    table = Table(Phase.ATTACK, {"battle": ["Ember Node", partner]})
+
+    table.attack_safeguards("Ember Node", 1)
+
+    assert power(table, ME, "Ember Node") == expected
+
+
+def summoned(name, *battle, theirs=(), **zones):
+    table = Table(mine={"hand": [name], "battle": list(battle)} | zones, theirs={"battle": list(theirs)})
+    table.play(name)
+    return table
+
+
+@pytest.mark.parametrize(
+    "name", ["Slag-Coil Runner", "Cryo-Lens Node", "Moss-Core Drone", "Thimble-Gale Moth", "Flesh-Weaver Acolyte"]
+)
+def test_summoning_a_circuit_creature_alone_does_nothing_more_and_is_not_warned_about(name):
+    table = Table(mine={"hand": [name], "graveyard": ["Jollish"]})
+    before = len(table.names(ME, "hand")), len(table.names(ME, "mana"))
+
+    [uid] = [table.mine(name, "hand")]
+    assert uid not in table.match.actions(ME).without_targets
+    table.play(name)
+
+    assert table.match.decision is None
+    assert (len(table.names(ME, "hand")), len(table.names(ME, "mana"))) == (before[0] - 1, before[1])
+
+
+def test_slag_coil_runner_destroys_a_creature_of_2000_or_less():
+    table = summoned("Slag-Coil Runner", "Ember Node", theirs=["Qroax", "Zrul"])
+
+    assert table.option_names() == ["Qroax"]
+
+
+def test_cryo_lens_node_draws_and_moss_core_drone_fills_the_mana_zone():
+    drawn = summoned("Cryo-Lens Node", "Ember Node", deck=["Zrul", "Hulor"])
+    filled = summoned("Moss-Core Drone", "Ember Node", deck=["Zrul", "Hulor"])
+
+    assert drawn.names(ME, "hand") == ["Zrul"]
+    assert filled.names(ME, "mana")[-1] == "Zrul"
+
+
+def test_thimble_gale_moth_engages_a_creature_of_3000_or_less():
+    table = summoned("Thimble-Gale Moth", "Ember Node", theirs=["Zrul", "Goliath Breaker"])
+
+    assert table.option_names() == ["Zrul"]
+
+
+def test_flesh_weaver_acolyte_revives_a_creature_of_cost_1():
+    table = summoned("Flesh-Weaver Acolyte", "Ember Node", graveyard=["Jollish", "Zrul"])
+
+    assert table.option_names() == ["Jollish"]
+
+
+@pytest.mark.parametrize(("name", "element"), [("Abyssal Necrolord", "Ether")])
+def test_abyssal_necrolord_revives_a_creature_of_cost_5_or_less(name, element):
+    table = summoned(name, graveyard=["Terrane", "Rockoz"])
+
+    assert table.option_names() == ["Terrane"]
+
+
+def test_pulse_skimmer_looks_at_a_safeguard_when_it_attacks():
+    table = Table(Phase.ATTACK, {"battle": ["Pulse Skimmer", "Ember Node"]})
+
+    table.attack_safeguards("Pulse Skimmer", 1)
+
+    assert (table.match.decision.kind, table.match.decision.maximum) == (DecisionKind.LOOK, 1)
+
+
+def test_brass_chime_starling_returns_an_engaged_creature_when_it_attacks():
+    theirs = {"battle": [engaged("Zrul"), "Qroax"]}
+    table = Table(Phase.ATTACK, {"battle": ["Brass-Chime Starling", "Ember Node"]}, theirs)
+
+    table.attack_safeguards("Brass-Chime Starling", 1)
+
+    assert table.option_names() == ["Zrul"]
+
+
+@pytest.mark.parametrize("partner", ["Ember Node", "Zrul"])
+def test_tectonic_node_and_ossuary_wisp_act_on_their_destruction_only_beside_a_circuit_creature(partner):
+    node = Table(Phase.ATTACK, {"battle": ["Tectonic Node", partner]}, {"battle": [engaged("Goliath Breaker")]})
+    wisp = Table(Phase.ATTACK, {"battle": ["Ossuary Wisp", partner]}, {"battle": [engaged("Zrul")], "hand": ["Flux"]})
+
+    node.attack_creature("Tectonic Node", "Goliath Breaker")
+    wisp.attack_creature("Ossuary Wisp", "Zrul")
+
+    linked = partner == "Ember Node"
+    assert len(node.names(ME, "safeguards")) == 5 + linked
+    assert wisp.names(OPPONENT, "graveyard") == (["Flux"] if linked else [])
+
+
+def test_stormwake_albatross_engages_every_enemy_creature():
+    table = summoned("Stormwake Albatross", theirs=["Zrul", "Goliath Breaker"])
+
+    assert all(card.engaged for card in table.match.zones[OPPONENT][Zone.BATTLE])
+
+
+def test_hydro_glyph_savant_makes_spells_cheaper():
+    table = Table(mine={"battle": ["Hydro-Glyph Savant"], "hand": ["Deep Scan", "Zrul"]})
+
+    assert table.match.cost(table.find(ME, "Deep Scan")) == 2
+    assert table.match.cost(table.find(ME, "Zrul")) == 3
+
+
+# what auras change is told at the step that changes it
+
+
+def told(events):
+    """For each report, the powers by card number."""
+    return [{state.uid: state.power for state in event.states} for event in events if isinstance(event, StatesChanged)]
+
+
+def test_states_are_reported_as_soon_as_the_source_of_an_aura_arrives():
+    table = Table(mine={"hand": ["Ignis Core Sovereign"], "battle": ["Zrul"]})
+    zrul = table.mine("Zrul")
+
+    events = table.play("Ignis Core Sovereign")
+
+    report = next(index for index, event in enumerate(events) if isinstance(event, StatesChanged))
+    arrival = next(index for index, event in enumerate(events) if isinstance(event, CardMoved))
+    assert report == arrival + 1
+    assert told(events)[0][zrul] == 4000
+
+
+def test_states_are_reported_as_soon_as_a_circuit_is_broken():
+    table = Table(Phase.ATTACK, {"battle": ["Ember Node", "Monolith Relay"]}, {"battle": [engaged("Goliath Breaker")]})
+    node = table.mine("Ember Node")
+
+    events = table.attack_creature("Monolith Relay", "Goliath Breaker")
+
+    assert told(events)[-1][node] == 1000
+    report = [event for event in events if isinstance(event, StatesChanged)][-1]
+    assert not next(state for state in report.states if state.uid == node).circuit

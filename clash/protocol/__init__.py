@@ -6,7 +6,7 @@ from clash.protocol.codec import ProtocolError, decode, encode
 DEFAULT_PORT = 8765
 # Increased whenever a client and a server from before and after a change can't play together: other messages, cards or
 # rules. Both sides tell theirs while connecting, in a header, so that this works whatever the messages look like.
-PROTOCOL_VERSION = 12
+PROTOCOL_VERSION = 13
 VERSION_HEADER = "Clash-Protocol"
 # in seconds; a connection that stops answering is noticed after at most the sum of these
 PING_INTERVAL = 10

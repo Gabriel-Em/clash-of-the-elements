@@ -211,10 +211,11 @@ def random_command(match, rng, attack_rate):
 
 def random_payment(match, player, uid, ready_mana, rng):
     mana = {card.uid: card.card for card in match.zones[player][Zone.MANA]}
-    card = next(c.card for c in match.zones[player][Zone.HAND] if c.uid == uid)
+    instance = next(c for c in match.zones[player][Zone.HAND] if c.uid == uid)
+    card = instance.card
     first = rng.choice([m for m in ready_mana if mana[m].element == card.element])
     others = [m for m in ready_mana if m != first]
-    return [first, *rng.sample(others, card.cost - 1)]
+    return [first, *rng.sample(others, match.cost(instance) - 1)]
 
 
 def try_illegal_commands(match, rng):

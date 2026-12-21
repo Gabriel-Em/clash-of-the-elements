@@ -25,6 +25,7 @@ from clash.rules import (
     ReadiedByEffect,
     Revealed,
     Shuffled,
+    StatesChanged,
     TurnEffectsEnded,
     TurnStarted,
 )
@@ -114,6 +115,7 @@ def _seconds(event: Event) -> float:
             | TurnEffectsEnded()
             | Revealed()
             | Shuffled()
+            | StatesChanged()
             | DecisionNeeded()
             | GameOver()
         ):

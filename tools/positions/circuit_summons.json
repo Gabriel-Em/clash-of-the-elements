@@ -1,0 +1,72 @@
+{
+  "description": "Summoning effects that need a circuit: the first one is summoned alone and does nothing, the rest find the partner it left",
+  "active_player": 0,
+  "turn": 6,
+  "phase": "summon",
+  "players": [
+    {
+      "hand": [
+        "Slag-Coil Runner",
+        "Cryo-Lens Node",
+        "Moss-Core Drone",
+        "Thimble-Gale Moth",
+        "Flesh-Weaver Acolyte"
+      ],
+      "graveyard": [
+        "Jollish",
+        "Crypt Gnat"
+      ],
+      "mana": [
+        "Zrul",
+        "Zrul",
+        "Zrul",
+        "Zrul",
+        "June",
+        "June",
+        "June",
+        "June",
+        "Terrane",
+        "Terrane",
+        "Terrane",
+        "Terrane",
+        "Ejzif",
+        "Ejzif",
+        "Ejzif",
+        "Ejzif",
+        "Volta",
+        "Volta",
+        "Volta",
+        "Volta"
+      ]
+    },
+    {
+      "battle": [
+        "Qroax",
+        "Zrul",
+        "Goliath Breaker"
+      ],
+      "mana": [
+        "Zrul",
+        "Zrul",
+        "Zrul",
+        "Zrul",
+        "June",
+        "June",
+        "June",
+        "June",
+        "Terrane",
+        "Terrane",
+        "Terrane",
+        "Terrane",
+        "Ejzif",
+        "Ejzif",
+        "Ejzif",
+        "Ejzif",
+        "Volta",
+        "Volta",
+        "Volta",
+        "Volta"
+      ]
+    }
+  ]
+}

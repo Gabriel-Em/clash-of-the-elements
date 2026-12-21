@@ -1100,5 +1100,311 @@
     "effects": [
       {"trigger": "attack", "action": "move", "count": 1, "side": "opponent", "zone": "hand", "destination": "graveyard", "at_random": true}
     ]
+  },
+  {
+    "id": 81,
+    "slug": "fire_ember_node",
+    "name": "Ember Node",
+    "type": "creature",
+    "element": "Fire",
+    "cost": 1,
+    "power": 1000,
+    "race": "Elemental",
+    "text": "**Circuit** *(Active while you control another Circuit creature)*: Whenever this creature attacks, it gets +1500 power until end of turn.",
+    "abilities": ["circuit"],
+    "effects": [
+      {"trigger": "attack", "action": "modify_power", "count": 1, "itself": true, "amount": 1500}
+    ]
+  },
+  {
+    "id": 82,
+    "slug": "fire_slag_coil_runner",
+    "name": "Slag-Coil Runner",
+    "type": "creature",
+    "element": "Fire",
+    "cost": 3,
+    "power": 2500,
+    "race": "Hell Guard",
+    "text": "**Circuit** *(Active while you control another Circuit creature)*: When you summon this creature, destroy an enemy creature with power 2000 or less.",
+    "abilities": ["circuit"],
+    "effects": [
+      {"trigger": "play", "action": "destroy", "count": 1, "side": "opponent", "zone": "battle", "card_type": "creature", "max_power": 2000}
+    ]
+  },
+  {
+    "id": 83,
+    "slug": "fire_arc_furnace_relay",
+    "name": "Arc-Furnace Relay",
+    "type": "creature",
+    "element": "Fire",
+    "cost": 4,
+    "power": 3000,
+    "race": "Elemental",
+    "text": "**Circuit** *(Active while you control another Circuit creature)*: Your Circuit creatures have **Bloodthirst +1500**.",
+    "abilities": ["circuit"],
+    "auras": [
+      {"bloodthirst": 1500, "circuit_only": true}
+    ]
+  },
+  {
+    "id": 84,
+    "slug": "fire_ignis_core_sovereign",
+    "name": "Ignis Core Sovereign",
+    "type": "creature",
+    "element": "Fire",
+    "cost": 7,
+    "power": 6500,
+    "race": "Dragon",
+    "text": "**Double Breaker.** Your other Fire creatures have +1000 power.",
+    "abilities": ["double_breaker"],
+    "auras": [
+      {"power": 1000, "element": "Fire", "others_only": true}
+    ]
+  },
+  {
+    "id": 85,
+    "slug": "water_pulse_skimmer",
+    "name": "Pulse Skimmer",
+    "type": "creature",
+    "element": "Water",
+    "cost": 1,
+    "power": 1000,
+    "race": "Fish",
+    "text": "**Circuit** *(Active while you control another Circuit creature)*: Whenever this creature attacks, look at a face-down Safeguard.",
+    "abilities": ["circuit"],
+    "effects": [
+      {"trigger": "attack", "action": "look", "count": 1, "side": "both", "zone": "safeguards"}
+    ]
+  },
+  {
+    "id": 86,
+    "slug": "water_cryo_lens_node",
+    "name": "Cryo-Lens Node",
+    "type": "creature",
+    "element": "Water",
+    "cost": 3,
+    "power": 2000,
+    "race": "Alien",
+    "text": "**Circuit** *(Active while you control another Circuit creature)*: When you summon this creature, draw a card.",
+    "abilities": ["circuit"],
+    "effects": [
+      {"trigger": "play", "action": "draw", "count": 1}
+    ]
+  },
+  {
+    "id": 87,
+    "slug": "water_hydro_glyph_savant",
+    "name": "Hydro-Glyph Savant",
+    "type": "creature",
+    "element": "Water",
+    "cost": 4,
+    "power": 2500,
+    "race": "Wizard",
+    "text": "Your Spells cost 1 less to play *(to a minimum of 1)*.",
+    "auras": [
+      {"cost": -1}
+    ]
+  },
+  {
+    "id": 88,
+    "slug": "water_synapse_relay",
+    "name": "Synapse Relay",
+    "type": "creature",
+    "element": "Water",
+    "cost": 5,
+    "power": 3000,
+    "race": "Elemental",
+    "text": "**Circuit** *(Active while you control another Circuit creature)*: Your Circuit creatures are **Unblockable**.",
+    "abilities": ["circuit"],
+    "auras": [
+      {"abilities": ["unblockable"], "circuit_only": true}
+    ]
+  },
+  {
+    "id": 89,
+    "slug": "earth_moss_core_drone",
+    "name": "Moss-Core Drone",
+    "type": "creature",
+    "element": "Earth",
+    "cost": 1,
+    "power": 1000,
+    "race": "Elemental",
+    "text": "**Circuit** *(Active while you control another Circuit creature)*: When you summon this creature, put the top card of your deck into your mana zone.",
+    "abilities": ["circuit"],
+    "effects": [
+      {"trigger": "play", "action": "move", "count": 1, "side": "own", "zone": "deck", "destination": "mana"}
+    ]
+  },
+  {
+    "id": 90,
+    "slug": "earth_tectonic_node",
+    "name": "Tectonic Node",
+    "type": "creature",
+    "element": "Earth",
+    "cost": 3,
+    "power": 2500,
+    "race": "Giant",
+    "text": "**Circuit** *(Active while you control another Circuit creature)*: When this creature is destroyed, add the top card of your deck to your Safeguards face down.",
+    "abilities": ["circuit"],
+    "effects": [
+      {"trigger": "destroyed", "action": "move", "count": 1, "side": "own", "zone": "deck", "destination": "safeguards"}
+    ]
+  },
+  {
+    "id": 91,
+    "slug": "earth_monolith_relay",
+    "name": "Monolith Relay",
+    "type": "creature",
+    "element": "Earth",
+    "cost": 4,
+    "power": 2000,
+    "race": "Elemental",
+    "text": "**Circuit** *(Active while you control another Circuit creature)*: Your Circuit creatures have **Defender** and +1000 power.",
+    "abilities": ["circuit"],
+    "auras": [
+      {"abilities": ["defender"], "power": 1000, "circuit_only": true}
+    ]
+  },
+  {
+    "id": 92,
+    "slug": "earth_apex_vault_titan",
+    "name": "Apex Vault Titan",
+    "type": "creature",
+    "element": "Earth",
+    "cost": 8,
+    "power": 7500,
+    "race": "Giant",
+    "text": "**Double Breaker. Guardbreaker 4000** *(Creatures whose power while blocking would be 4000 or less can't block this creature.)* Your other Earth creatures have +1000 power.",
+    "abilities": ["double_breaker"],
+    "guardbreaker": 4000,
+    "auras": [
+      {"power": 1000, "element": "Earth", "others_only": true}
+    ]
+  },
+  {
+    "id": 93,
+    "slug": "air_thimble_gale_moth",
+    "name": "Thimble-Gale Moth",
+    "type": "creature",
+    "element": "Air",
+    "cost": 1,
+    "power": 1000,
+    "race": "Insect",
+    "text": "**Circuit** *(Active while you control another Circuit creature)*: When you summon this creature, engage an enemy creature with power 3000 or less.",
+    "abilities": ["circuit"],
+    "effects": [
+      {"trigger": "play", "action": "engage", "count": 1, "side": "opponent", "zone": "battle", "card_type": "creature", "max_power": 3000}
+    ]
+  },
+  {
+    "id": 94,
+    "slug": "air_brass_chime_starling",
+    "name": "Brass-Chime Starling",
+    "type": "creature",
+    "element": "Air",
+    "cost": 3,
+    "power": 2000,
+    "race": "Bird",
+    "text": "**Circuit** *(Active while you control another Circuit creature)*: Whenever this creature attacks, return an engaged enemy creature to its owner's hand.",
+    "abilities": ["circuit"],
+    "effects": [
+      {"trigger": "attack", "action": "move", "count": 1, "side": "opponent", "zone": "battle", "card_type": "creature", "destination": "hand", "state": "engaged"}
+    ]
+  },
+  {
+    "id": 95,
+    "slug": "air_gale_spur_artificer",
+    "name": "Gale-Spur Artificer",
+    "type": "creature",
+    "element": "Air",
+    "cost": 4,
+    "power": 2500,
+    "race": "Wizard",
+    "text": "**Circuit** *(Active while you control another Circuit creature)*: Your Circuit creatures have **Rush** *(This creature can attack the turn it is summoned.)*",
+    "abilities": ["circuit"],
+    "auras": [
+      {"abilities": ["rush"], "circuit_only": true}
+    ]
+  },
+  {
+    "id": 96,
+    "slug": "air_stormwake_albatross",
+    "name": "Stormwake Albatross",
+    "type": "creature",
+    "element": "Air",
+    "cost": 8,
+    "power": 6500,
+    "race": "Bird",
+    "text": "**Double Breaker.** When you summon this creature, engage all enemy creatures. Your other Air creatures have +1000 power.",
+    "abilities": ["double_breaker"],
+    "auras": [
+      {"power": 1000, "element": "Air", "others_only": true}
+    ],
+    "effects": [
+      {"trigger": "play", "action": "engage", "count": "all", "side": "opponent", "zone": "battle", "card_type": "creature"}
+    ]
+  },
+  {
+    "id": 97,
+    "slug": "ether_ossuary_wisp",
+    "name": "Ossuary Wisp",
+    "type": "creature",
+    "element": "Ether",
+    "cost": 1,
+    "power": 1000,
+    "race": "Spirit",
+    "text": "**Circuit** *(Active while you control another Circuit creature)*: When this creature is destroyed, your opponent discards a card at random.",
+    "abilities": ["circuit"],
+    "effects": [
+      {"trigger": "destroyed", "action": "move", "count": 1, "side": "opponent", "zone": "hand", "destination": "graveyard", "at_random": true}
+    ]
+  },
+  {
+    "id": 98,
+    "slug": "ether_flesh_weaver_acolyte",
+    "name": "Flesh-Weaver Acolyte",
+    "type": "creature",
+    "element": "Ether",
+    "cost": 2,
+    "power": 1500,
+    "race": "Wizard",
+    "text": "**Circuit** *(Active while you control another Circuit creature)*: When you summon this creature, **Revive** a creature with cost 1.",
+    "abilities": ["circuit"],
+    "effects": [
+      {"trigger": "play", "action": "move", "count": 1, "side": "own", "zone": "graveyard", "destination": "battle", "card_type": "creature", "max_cost": 1}
+    ]
+  },
+  {
+    "id": 99,
+    "slug": "ether_coven_hex_relay",
+    "name": "Coven Hex-Relay",
+    "type": "creature",
+    "element": "Ether",
+    "cost": 4,
+    "power": 2500,
+    "race": "Witch",
+    "text": "**Circuit** *(Active while you control another Circuit creature)*: Your Circuit creatures have **Bane** *(When this creature battles another creature, destroy both.)*",
+    "abilities": ["circuit"],
+    "auras": [
+      {"abilities": ["bane"], "circuit_only": true}
+    ]
+  },
+  {
+    "id": 100,
+    "slug": "ether_abyssal_necrolord",
+    "name": "Abyssal Necrolord",
+    "type": "creature",
+    "element": "Ether",
+    "cost": 8,
+    "power": 6500,
+    "race": "Wizard",
+    "text": "**Double Breaker.** When you summon this creature, **Revive** a creature with cost 5 or less. Your other Ether creatures have +1000 power.",
+    "abilities": ["double_breaker"],
+    "auras": [
+      {"power": 1000, "element": "Ether", "others_only": true}
+    ],
+    "effects": [
+      {"trigger": "play", "action": "move", "count": 1, "side": "own", "zone": "graveyard", "destination": "battle", "card_type": "creature", "max_cost": 5}
+    ]
   }
 ]

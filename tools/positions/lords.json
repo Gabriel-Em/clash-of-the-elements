@@ -1,0 +1,100 @@
+{
+  "description": "The four creatures that raise their element, and Hydro-Glyph Savant making spells cheaper",
+  "active_player": 0,
+  "turn": 6,
+  "phase": "summon",
+  "players": [
+    {
+      "hand": [
+        "Ignis Core Sovereign",
+        "Apex Vault Titan",
+        "Stormwake Albatross",
+        "Abyssal Necrolord",
+        "Hydro-Glyph Savant",
+        "Deep Scan",
+        "Black Plague"
+      ],
+      "battle": [
+        "Zrul",
+        "Terrane",
+        "Flux",
+        "Araneidae"
+      ],
+      "graveyard": [
+        "Ejzif",
+        "Jollish"
+      ],
+      "mana": [
+        "Zrul",
+        "Zrul",
+        "Zrul",
+        "Zrul",
+        "June",
+        "June",
+        "June",
+        "June",
+        "Terrane",
+        "Terrane",
+        "Terrane",
+        "Terrane",
+        "Ejzif",
+        "Ejzif",
+        "Ejzif",
+        "Ejzif",
+        "Volta",
+        "Volta",
+        "Volta",
+        "Volta",
+        "Zrul",
+        "Zrul",
+        "Zrul",
+        "Zrul",
+        "June",
+        "June",
+        "June",
+        "June",
+        "Terrane",
+        "Terrane",
+        "Terrane",
+        "Terrane",
+        "Ejzif",
+        "Ejzif",
+        "Ejzif",
+        "Ejzif",
+        "Volta",
+        "Volta",
+        "Volta",
+        "Volta"
+      ]
+    },
+    {
+      "battle": [
+        "Qroax",
+        "Hulor",
+        "Jugguro, The Protector"
+      ],
+      "mana": [
+        "Zrul",
+        "Zrul",
+        "Zrul",
+        "Zrul",
+        "June",
+        "June",
+        "June",
+        "June",
+        "Terrane",
+        "Terrane",
+        "Terrane",
+        "Terrane",
+        "Ejzif",
+        "Ejzif",
+        "Ejzif",
+        "Ejzif",
+        "Volta",
+        "Volta",
+        "Volta",
+        "Volta"
+      ]
+    }
+  ]
+}

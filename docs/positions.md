@@ -22,6 +22,7 @@ A change that can be played comes with the positions that test it, and they are 
 - [Drawing, mana and the deck](#drawing-mana-and-the-deck)
 - [Broken and added safeguards](#broken-and-added-safeguards)
 - [Searching, looking and discarding](#searching-looking-and-discarding)
+- [Circuits and auras](#circuits-and-auras)
 - [Layout and end of the match](#layout-and-end-of-the-match)
 
 ## Attacking and blocking
@@ -106,6 +107,18 @@ A destroyed creature with something to do about it keeps its place, with a skull
 | `looking` | Sonar Seeker, Pelagic Arbiter, Canopy Bastion | Summon both Seekers and the Arbiter, look at safeguards of both sides. Point at them in both windows. Then break a known one with Zrul | Only safeguards nobody has seen can be picked. They are shown in the middle to both, then lie face down with an eye, and can be read by pointing. The Arbiter also returns a creature |
 | `discarding` | Random discard | Play Hollow Whisper, attack with Dread-Wing Drake, and beat Jollish with Blight-Fang Stalker | Each discarded card is shown in the middle on both screens. Whisper also puts two cards of your deck into the graveyard |
 | `looking_from_safeguards` | A look and a discard from broken safeguards | Attack safeguards 1 and 2 with Zrul and Qroax. Right window: play Sonar Seeker and Hollow Whisper | The defender looks during your turn, and you discard at random |
+
+## Circuits and auras
+
+A Circuit creature's mark is lit and a line joins the working ones of a side while there are two or more of them.
+
+| Position | Tests | Do | Expect |
+|---|---|---|---|
+| `circuit_relays` | Granted keywords, marks and the rail | Summon the relays one at a time. Point at the creatures | Each grant appears as its relay arrives: green marks and power, listed in the inspector. All marks show, down the right edge and then the left, also on engaged cards. The opponent's lone Circuit creature is unlit |
+| `circuit_broken` | Circuits that come apart | Destroy and return relays with your spells, then attack with what has Bloodthirst and Rush from them | Marks, power and the rail go with the source. A creature that attacks with granted Rush finishes its attack if it loses it |
+| `circuit_summons` | Summoning effects that need a circuit | Summon Slag-Coil Runner first, then the others | Alone it does nothing and nothing is asked or warned. The later ones destroy, draw, fill the mana zone, engage and revive |
+| `circuit_attacks` | Circuit effects on attacking and on destruction | Attack with Ember Node, Pulse Skimmer and Brass-Chime Starling. Lose Tectonic Node and Ossuary Wisp against Goliath Breaker | Ember grows, Pulse looks, Brass returns an engaged creature. The Node adds a safeguard, the Wisp keeps its place until the discard |
+| `lords` | Auras of an element, cheaper spells | Summon each, and Hydro-Glyph Savant before the spells | The others of the element show 1000 more as soon as the lord arrives. Stormwake engages all enemies. Spells in hand show their lower cost in green |
 
 ## Layout and end of the match
 

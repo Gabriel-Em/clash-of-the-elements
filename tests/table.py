@@ -48,6 +48,7 @@ class Table:
         self._next_uid = 1000
         self._fill(ME, {"mana": PLENTY_OF_MANA} | (mine or {}))
         self._fill(OPPONENT, theirs or {})
+        self.match.forget_events()
 
     def _fill(self, player, zones):
         zones = {"deck": ["Hulor"] * 5, "safeguards": ["Hulor"] * 5} | zones

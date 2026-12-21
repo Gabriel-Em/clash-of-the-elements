@@ -948,6 +948,7 @@ def event_samples(table):
         rule_events.TurnEffectsEnded((zrul,)),
         rule_events.Revealed(ME, BY_NAME["Flux"].id),
         rule_events.Shuffled(ME),
+        rule_events.StatesChanged(view_for(table.match, ME).states[:1]),
         rule_events.LookedAt(ME, tuple(table.safeguards(1)), (BY_NAME["Hulor"].id,)),
         rule_events.AttackDeclared(zrul, rule_events.AttackTarget.CREATURE, (volta,), 3000),
         rule_events.EffectTargeted(zrul, Zone.BATTLE, (volta,), (OPPONENT,)),
@@ -1737,3 +1738,83 @@ def test_closed_search_is_opened_again_from_the_deck():
     window.click_at(OWN_ZONES[Zone.DECK].center)
 
     assert tray_names(window) == ["Tsunami", "Zrul"]
+
+
+def test_power_from_an_aura_shows_as_soon_as_its_source_has_arrived(monkeypatch):
+    table = Table(mine={"hand": ["Stormwake Albatross"], "battle": ["Flux"]}, theirs={"battle": ["Zrul"]})
+    window = AnimatedWindow(table, ME)
+    window.wait(10)
+    numbers = []
+    original = Painter.card
+
+    def record(painter, card, *arguments, **options):
+        if card is not None and card.name == "Flux":
+            numbers.append(options.get("power"))
+        return original(painter, card, *arguments, **options)
+
+    window.happens(table.play("Stormwake Albatross"))
+    monkeypatch.setattr(Painter, "card", record)
+    # past the eight mana that pay and the flight of the Albatross, while the enemy still turns
+    window.wait(8 * pacing.PAY_TIME + pacing.MOVE_TIME + 0.05)
+
+    assert window.stage.is_busy
+    assert numbers[-1] == 5000
+
+
+# the marks of a card stay with it while it moves
+
+
+def circuit_marks_in_every_frame(window, monkeypatch, seconds):
+    """For each frame of the time that passes, how many Circuit marks are drawn in the battle zones."""
+    battle = OWN_ZONES[Zone.BATTLE].union(OPPONENT_ZONES[Zone.BATTLE])
+    counts = []
+    original = Painter.image
+
+    def record(painter, path, rect, *arguments, **options):
+        if path == "icons/icon_circuit.png" and battle.colliderect(rect):
+            counts[-1] += 1
+        return original(painter, path, rect, *arguments, **options)
+
+    monkeypatch.setattr(Painter, "image", record)
+    for _ in range(round(seconds / 0.05)):
+        counts.append(0)
+        window.wait(0.05)
+    monkeypatch.undo()
+    return counts
+
+
+@pytest.mark.parametrize("command", ["a creature arrives and the row makes room", "a creature turns to attack"])
+def test_marks_stay_on_cards_that_slide_and_turn(monkeypatch, command):
+    table = Table(mine={"hand": ["Zrul"], "battle": ["Cryo-Lens Node", "Ember Node"]})
+    window = AnimatedWindow(table, ME)
+    window.wait(10)
+
+    if command.startswith("a creature arrives"):
+        window.happens(table.play("Zrul"))
+    else:
+        table.match.next_phase(ME)
+        window.happens(table.attack_safeguards("Cryo-Lens Node", 1))
+    counts = circuit_marks_in_every_frame(window, monkeypatch, 3.0)
+
+    assert set(counts) == {2}
+
+
+def test_held_defender_keeps_its_marks(monkeypatch):
+    table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"battle": ["Aegis Drifter", "Cryo-Lens Node", "Monolith Relay"]})
+    window = AnimatedWindow(table, OPPONENT)
+    window.happens(table.attack_safeguards("Zrul", 1))
+    window.wait(10)
+    node = table.theirs("Cryo-Lens Node")
+
+    start = center_of(window, node)
+    pygame.mouse.set_pos(start)
+    window.frames(1)
+    pygame.event.post(pygame.Event(pygame.MOUSEBUTTONDOWN, button=pygame.BUTTON_LEFT, pos=start))
+    window.frames(1)
+    pygame.mouse.set_pos((900, 450))
+    pygame.event.post(pygame.Event(pygame.MOUSEMOTION, pos=(900, 450), rel=(1, 1), buttons=(1, 0, 0)))
+    window.frames(1)
+    counts = circuit_marks_in_every_frame(window, monkeypatch, 0.2)
+
+    assert window.screen.controls.moves.holding == node
+    assert set(counts) == {2}

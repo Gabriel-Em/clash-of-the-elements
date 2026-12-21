@@ -1,0 +1,82 @@
+{
+  "description": "Ember Node, Pulse Skimmer and Brass-Chime Starling attacking, and Tectonic Node and Ossuary Wisp destroyed, beside a circuit",
+  "active_player": 0,
+  "turn": 6,
+  "phase": "attack",
+  "players": [
+    {
+      "battle": [
+        "Ember Node",
+        "Pulse Skimmer",
+        "Brass-Chime Starling",
+        "Tectonic Node",
+        "Ossuary Wisp"
+      ],
+      "mana": [
+        "Zrul",
+        "Zrul",
+        "Zrul",
+        "Zrul",
+        "June",
+        "June",
+        "June",
+        "June",
+        "Terrane",
+        "Terrane",
+        "Terrane",
+        "Terrane",
+        "Ejzif",
+        "Ejzif",
+        "Ejzif",
+        "Ejzif",
+        "Volta",
+        "Volta",
+        "Volta",
+        "Volta"
+      ]
+    },
+    {
+      "battle": [
+        {
+          "card": "Goliath Breaker",
+          "engaged": true
+        },
+        {
+          "card": "Zrul",
+          "engaged": true
+        },
+        {
+          "card": "Qroax",
+          "engaged": true
+        }
+      ],
+      "mana": [
+        "Zrul",
+        "Zrul",
+        "Zrul",
+        "Zrul",
+        "June",
+        "June",
+        "June",
+        "June",
+        "Terrane",
+        "Terrane",
+        "Terrane",
+        "Terrane",
+        "Ejzif",
+        "Ejzif",
+        "Ejzif",
+        "Ejzif",
+        "Volta",
+        "Volta",
+        "Volta",
+        "Volta"
+      ],
+      "hand": [
+        "Flux",
+        "Jollish",
+        "Hulor"
+      ]
+    }
+  ]
+}

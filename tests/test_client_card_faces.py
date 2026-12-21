@@ -499,7 +499,8 @@ def printed_keywords(card):
 
 
 def tooltip_names(card):
-    return {re.sub(r" \+?\d+$", "", keyword.name) for keyword in keywords.keywords_of(card)}
+    explained = [*keywords.keywords_of(card), *keywords.named_by_auras(card)]
+    return {re.sub(r" \+?\d+$", "", keyword.name) for keyword in explained}
 
 
 def test_every_ability_has_a_tooltip():
