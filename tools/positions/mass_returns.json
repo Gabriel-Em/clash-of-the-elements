@@ -1,0 +1,16 @@
+{
+  "description": "June and Tsunami: creatures returned to their owners' hands several at once, reached by a ripple from June, and swept up by Tsunami's wave",
+  "active_player": 0,
+  "turn": 9,
+  "phase": "summon",
+  "players": [
+    {
+      "hand": ["June", "Tsunami"],
+      "mana": ["Jollish", "Jollish", "Jollish", "Jollish", "Jollish", "Jollish", "Zrul", "Zrul", "Zrul", "Zrul", "Zrul", "Zrul"],
+      "battle": ["Spark Skitterer"]
+    },
+    {
+      "battle": ["Qroax", "Zrul", "Hulor", "Flux", "Eliondrox"]
+    }
+  ]
+}

@@ -20,6 +20,7 @@ from clash.client.board import (
     ATTACKED,
     ATTACKER,
     DECK_SHADOW,
+    EMPTIED_SPELL,
     GRANTED,
     Board,
     Highlight,
@@ -39,6 +40,8 @@ from clash.protocol.pacing import (
     ATTACK_TIME,
     BANNER_TIME,
     BATTLE_TIME,
+    BREAK_TIME,
+    CAST_TIME,
     DEAL_TIME,
     DECK_CONDENSE_TIME,
     FIRST_PLAYER_TIME,
@@ -46,18 +49,25 @@ from clash.protocol.pacing import (
     MANA_PLAY_TIME,
     MOVE_TIME,
     PAY_TIME,
+    POWER_STAGGER,
+    POWER_TIME,
     ROTATE_TIME,
     SHINE_TIME,
     SHOW_FLY_TIME,
     SHOW_HOLD_TIME,
     SHUFFLE_TIME,
+    SWEEP_TIME,
     arrival_seconds,
     arrives,
     condenses_from_deck,
     departs,
     departure_seconds,
+    is_cast,
     is_mana_play,
     is_shown,
+    lead,
+    lead_seconds,
+    power_seconds,
     together,
 )
 from clash.rules import (
@@ -72,6 +82,7 @@ from clash.rules import (
     CardsReadied,
     CardState,
     CardView,
+    DecisionKind,
     DecisionNeeded,
     EffectTargeted,
     EngagedByEffect,
@@ -108,6 +119,8 @@ CHARGE_TAIL = 6
 # the nearer it was let go: it takes this long at most, at least `RETURN_LEAST`, and otherwise as many seconds as it
 # flies pixels over `RETURN_SPEED`
 RETURN_TIME, RETURN_LEAST, RETURN_SPEED = 0.3, 0.12, 2500
+# in seconds, for a card that was refused to shake where it was let go before it flies back
+REFUSED_SHAKE = 0.3
 # between cards from a deck that are shown side by side in the middle of the board
 SHOW_GAP = 24
 # for a broken safeguard to grow from where it lies to where the player looks at it
@@ -138,6 +151,28 @@ RECALL_PARTICLES, DRAWN_PARTICLES = 8, 14
 RECALL_RISE, RECALL_GROWTH = 12, 0.08
 RECALL_LIFTED, RECALL_SHADOW_GOES = 0.3, 0.8
 RECALL_STAGGER = 0.2
+# power given or taken: in how many steps its number counts to the new one
+POWER_COUNTS = 5
+# a streak that sweeps across creatures that are engaged or readied: how far it reaches around them, the part of the
+# time in which it crosses, and the part in which a creature turns once it has been reached
+SWEEP_REACH, SWEEP_CROSSES, SWEEP_TURN = 160, 0.7, 0.3
+# a battle: the parts of its time by which the creatures have met, have parted and are back where they lie; and how
+# much of their height they overlap when they meet
+CLASH_MEETS, CLASH_PARTS, CLASH_BACK = 0.2, 0.45, 0.65
+CLASH_OVERLAP = 0.85
+# a spell cast: how wide it is shown over the middle of the board; the parts of its time in which it rises there, is
+# shown and releases its energy, the rest being its way into the battle zone; and how many particles stream to each
+# card it affects, or burst all round
+CAST_WIDTH = 250
+CAST_RISES, CAST_SHOWN, CAST_RELEASED = 0.2, 0.38, 0.24
+RELEASE_STREAM, RELEASE_BURST = 10, 10
+# a creature risen from its graveyard: how far above it, how much larger, how many wisps, and its pale light
+REVIVE_RISE, REVIVE_GROWTH, REVIVE_WISPS = 60, 1.5, 6
+GHOSTLY = "#c9b8ff"
+# a safeguard's shield: the parts of its time by which it has appeared and cracked, how many shards it breaks into, and
+# the colour of its cracks and shards
+BREAK_APPEARS, BREAK_CRACKS, BREAK_SHARDS = 0.3, 0.5, 14
+SHIELD = "#bff4ff"
 # the wave of Tsunami: the part of the time in which it crosses the zone, and the part in which a creature it reaches is
 # swept up; how far it reaches around its front; how high and how tilted it carries a creature; how many drops it
 # throws up at each; and its colours
@@ -256,10 +291,12 @@ class Glide(Step):
         self._moves = tuple(moves)
         self._lifted: PlacedCard | None = None
         self._cards = cards or {}
+        leading = lead_seconds(self._moves, self._cards) if cards else 0.0
         leaving = departure_seconds(self._moves, self._cards) if cards else 0.0
         arriving = arrival_seconds(self._moves, self._cards) if cards else 0.0
-        if leaving or arriving:
+        if leading or leaving or arriving:
             self.timeline = Timeline(
+                *([Part("lead", leading, "card_stirs")] if leading else []),
                 *([Part("leave", leaving, "card_leaves")] if leaving else []),
                 Part("play", duration, cues[0]),
                 *([Part("arrive", arriving, "card_changes")] if arriving else []),
@@ -277,6 +314,9 @@ class Glide(Step):
         self.cause: int | None = None
         # the ripple's middle, how far it reaches, and its colour
         self._ripple: tuple[pygame.Vector2, float, str] | None = None
+        # by the index of the move, for a card that takes its time before it sets off: how, and the card as it lies and
+        # as it sets off
+        self._leads: dict[int, tuple[str, _Pose, _Pose]] = {}
 
     def start_from(self, lifted: PlacedCard) -> bool:
         """The card doesn't travel from where it lay but from where the player let go of it. Says whether this step
@@ -314,6 +354,9 @@ class Glide(Step):
             if self._lifted and move.uid == self._lifted.view.uid:
                 # still the card that was let go when it gets there, and only then what lies in that zone
                 end = replace(end, face=start.face)
+            if self._cards and lead(move, self._cards):
+                lying, start = self._lead(move, start, own)
+                self._leads[len(self._travels)] = _lead_kind(move), lying, start
             if self._cards and departs(move, self._cards) and start.card is not None:
                 # it turns into what it becomes where it lies, and goes as that: a full card, or a mana card
                 face = end.face if end.card is not None else Face.FULL
@@ -377,6 +420,21 @@ class Glide(Step):
         self._make_room_in_hand(before.view, after.view)
         self._arrange(before, old, new, states)
 
+    def _lead(self, move: CardMoved, start: _Pose, own: bool) -> tuple[_Pose, _Pose]:
+        """The card as it lies before it sets off, and as it sets off: a broken safeguard that is played, face up where
+        it is seen (the player's own beside the banner, unless it was let go somewhere); a creature risen larger above
+        its graveyard; and a safeguard that breaks as it lay."""
+        if move.source is Zone.SAFEGUARDS and move.destination is Zone.BATTLE:
+            lying = start
+            if own and self._lifted is None:
+                lying = _Pose(pygame.Vector2(layout.REVEALED.center), layout.REVEALED.size, 0.0, move.card, Face.FULL)
+            return lying, replace(lying, card=move.card, face=Face.FULL, safeguard=None, seen=False)
+        if move.source is Zone.GRAVEYARD:
+            risen = start.center + pygame.Vector2(0, -REVIVE_RISE)
+            size = round(start.size[0] * REVIVE_GROWTH), round(start.size[1] * REVIVE_GROWTH)
+            return start, replace(start, center=risen, size=size)
+        return start, start
+
     def _departure(self, move: CardMoved, lying: _Pose) -> Departure:
         if move.destination is Zone.HAND:
             return self.returned_by or Departure.RECALL
@@ -430,7 +488,9 @@ class Glide(Step):
 
     def draw(self, painter: Painter, progress: float, draw_board: DrawBoard) -> None:
         part, done = self.timeline.at(progress * self.duration)
-        if part == "leave":
+        if part == "lead":
+            self._draw_moves(painter, 0.0, None, draw_board, leading=done)
+        elif part == "leave":
             self._draw_moves(painter, 0.0, None, draw_board, leaving=done)
         elif part == "arrive":
             self._draw_moves(painter, 1.0, done, draw_board)
@@ -447,6 +507,7 @@ class Glide(Step):
         shifted: float | None = None,
         condensing: float | None = None,
         settling: bool = False,
+        leading: float | None = None,
     ) -> None:
         """The cards on their way, and then, once they are there, those that change as they arrive. With reduced motion,
         a card that changes its zone or its row fades out where it was and in where it goes, and the others still slide
@@ -496,6 +557,12 @@ class Glide(Step):
         flown, opacity = travelled, seen
         for index, poses in enumerate(self._travels):
             if settling and self._moves[index].new_uid in at_depth:
+                continue
+            if leading is not None:
+                if index in self._leads:
+                    _draw_lead(painter, *self._leads[index], leading, self.calm, index)
+                else:
+                    _draw_between(painter, *poses, 0.0)
                 continue
             if condensing is not None:
                 _draw_condensing(painter, poses, condensing, self.calm, index)
@@ -612,6 +679,199 @@ def _draw_condensing(painter: Painter, poses: tuple[_Pose, _Pose], progress: flo
         painter.light(image, (x, y), (side, side), math.degrees(turn), min(1.0, 4 * (1 - drawn)), color)
 
 
+def _lead_kind(move: CardMoved) -> str:
+    if move.destination is Zone.BATTLE:
+        return "sprung" if move.source is Zone.SAFEGUARDS else "risen"
+    return "broken"
+
+
+def _draw_lead(
+    painter: Painter, kind: str, lying: _Pose, going: _Pose, progress: float, calm: bool, seed: int
+) -> None:
+    """A card taking its time before it sets off. One played from a broken safeguard is sprung: it turns face up if it
+    was face down, and rays burst behind it while a ring of runes turns around it. A creature revived rises out of its
+    graveyard in a pale light, with wisps. A safeguard whose shield breaks on its way to a graveyard stays where it lies
+    while its shield breaks."""
+    if kind == "broken":
+        _draw_between(painter, lying, lying, 0.0)
+        if not calm:
+            _draw_shield_break(painter, lying.center, lying.size, progress, seed)
+        return
+    if calm:
+        _draw_between(painter, lying, going, progress, 1 - progress if progress < 0.5 else progress)
+        return
+    card = going.card
+    color = style.ELEMENTS[collection()[card].element] if card is not None else style.CYAN
+    if kind == "sprung":
+        burst = math.sin(math.pi * max(0.0, min(1.0, (progress - 0.2) / 0.8)))
+        center, (width, _) = tuple(going.center), going.size
+        painter.light("rays", center, (width * 2.8, width * 2.8), 40 * progress, burst, color)
+        # face up, if it was face down
+        _draw_between(painter, lying, going, min(1.0, progress / 0.35) if lying.card != going.card else 1.0)
+        painter.halo(center, going.size, color, 30, going.angle, burst, hollow=True)
+        painter.light("aura", center, (width * 1.9, width * 1.9), 90 * progress, 0.9 * burst, color)
+        return
+    # risen from its graveyard, pale at first
+    rising = smooth(progress)
+    pale = pygame.Color(GHOSTLY).lerp("white", smooth(max(0.0, (progress - 0.5) / 0.5)))
+    _draw_between(painter, lying, going, rising, 0.4 + 0.6 * rising, color=pale)
+    where = lying.center.lerp(going.center, rising)
+    painter.halo(tuple(where), going.size, GHOSTLY, 24, 0.0, 0.7 * math.sin(math.pi * progress))
+    rng = random.Random(seed)
+    for _ in range(REVIVE_WISPS):
+        x = lying.center.x + rng.uniform(-0.5, 0.5) * lying.size[0]
+        up = rng.uniform(40, 110) * progress
+        fade = math.sin(math.pi * max(0.0, min(1.0, progress * 1.4 - rng.uniform(0, 0.4))))
+        painter.light("wisp", (x, lying.center.y - up), (44, 66), rng.uniform(-20, 20), fade, GHOSTLY)
+
+
+def _draw_shield_break(painter: Painter, center: Point, size: Point, progress: float, seed: int) -> None:
+    """A shield of light appears over a safeguard, cracks, and bursts apart into shards."""
+    side = max(size) * 1.5
+    appear = smooth(min(1.0, progress / BREAK_APPEARS))
+    cracking = smooth(max(0.0, min(1.0, (progress - BREAK_APPEARS) / (BREAK_CRACKS - BREAK_APPEARS))))
+    burst = max(0.0, (progress - BREAK_CRACKS) / (1 - BREAK_CRACKS))
+    if burst <= 0:
+        painter.light("glow", center, (side, side), 0, 0.8 * appear, style.CYAN)
+        painter.halo(center, size, style.CYAN, 18, 0.0, appear)
+        painter.light("cracks", center, (side, side), 0, cracking, SHIELD)
+        return
+    grown = side * (1 + 0.35 * burst)
+    painter.light("shield_break", center, (grown, grown), 0, 1 - burst, "white")
+    painter.light("impact", center, (side, side), 0, 0.6 * (1 - burst), style.CYAN)
+    rng = random.Random(seed)
+    for number in range(BREAK_SHARDS):
+        angle = 2 * math.pi * (number + rng.uniform(-0.4, 0.4)) / BREAK_SHARDS
+        distance = rng.uniform(50, 130) * smooth(burst)
+        where = center[0] + math.cos(angle) * distance, center[1] + math.sin(angle) * distance
+        spin = rng.uniform(-200, 200) * burst + rng.uniform(0, 360)
+        painter.light(SHARDS[number % len(SHARDS)], where, (24, 24), spin, 1 - burst, SHIELD)
+
+
+class Break(Step):
+    """The shield of a broken safeguard breaks where it lies, before its owner is asked about it."""
+
+    def __init__(self, after: MatchView, text: str | None, safeguard: int):
+        super().__init__(after, BREAK_TIME, text, cue="shield_broken")
+        self._safeguard = safeguard
+
+    def start(self, before: Board, after: Board) -> None:
+        super().start(before, after)
+        self._slot = next((placed for placed in before.cards if placed.view.uid == self._safeguard), None)
+
+    def draw(self, painter: Painter, progress: float, draw_board: DrawBoard) -> None:
+        draw_board(self._before, InPlace())
+        if self._slot is not None and not self.calm:
+            _draw_shield_break(painter, self._slot.rect.center, self._slot.size, progress, self._safeguard)
+
+
+class Cast(Glide):
+    """A spell is cast: it rises large over the middle of the board, rays of its element burst behind it and its art
+    glows, so that both players read it; then its energy streams from it to what it affects (or bursts all round, when
+    that is chosen later), and the emptied card settles into the battle zone, from where it goes to the graveyard once
+    it has resolved. Played from a broken safeguard, it is sprung first."""
+
+    def __init__(
+        self,
+        after: MatchView,
+        text: str | None,
+        moves: Sequence[CardMoved],
+        cards: Mapping[int, Card],
+        aims: Sequence[int] = (),
+    ):
+        super().__init__(after, MOVE_TIME, text, moves, cards)
+        self._aims = tuple(aims)
+        total = MOVE_TIME + CAST_TIME
+        sprung = lead_seconds(moves, cards)
+        self.timeline = Timeline(
+            *([Part("lead", sprung, "card_stirs")] if sprung else []),
+            Part("rise", total * CAST_RISES, "card_moved"),
+            Part("shown", total * CAST_SHOWN, "spell_cast"),
+            Part("release", total * CAST_RELEASED, "spell_released"),
+            Part("settle", total * (1 - CAST_RISES - CAST_SHOWN - CAST_RELEASED), "card_landed"),
+        )
+
+    def start(self, before: Board, after: Board) -> None:
+        super().start(before, after)
+        [(start, end)] = self._travels[:1] or [(None, None)]
+        assert start is not None and end is not None
+        card = self._moves[0].card
+        size = layout.card_size(CAST_WIDTH)
+        self._middle = _Pose(pygame.Vector2(layout.RIBBON.center), size, 0.0, card, Face.FULL)
+        self._start, self._end = start, end
+        placed = {placed.view.uid: placed for placed in before.cards}
+        self._targets = [pygame.Vector2(placed[uid].rect.center) for uid in self._aims if uid in placed]
+        self._color = style.ELEMENTS[collection()[card].element] if card is not None else style.CYAN
+
+    def draw(self, painter: Painter, progress: float, draw_board: DrawBoard) -> None:
+        part, done = self.timeline.at(progress * self.duration)
+        if part == "lead":
+            self._draw_moves(painter, 0.0, None, draw_board, leading=done)
+            return
+        if part == "rise":
+            self._travels = [(self._start, self._middle)]
+            self._draw_moves(painter, done, None, draw_board, shifted=0.0)
+            return
+        if part == "settle":
+            self._travels = []
+            self._draw_moves(painter, done, None, draw_board)
+            going = smooth(done) if not self.calm else (0.0 if done < 0.5 else 1.0)
+            seen = 1.0 if not self.calm else abs(1 - 2 * done)
+            _draw_travel(painter, replace(self._middle), self._end, going, seen)
+            return
+        self._travels = []
+        self._draw_moves(painter, 0.0, None, draw_board)
+        center, (width, _) = tuple(self._middle.center), self._middle.size
+        shown = smooth(done) if part == "shown" else 1.0
+        released = done if part == "release" else 0.0
+        if not self.calm:
+            spin = 30 * (progress * self.duration)
+            painter.light("rays", center, (width * 3.0, width * 3.0), spin, shown * (1 - released), self._color)
+        # it empties as its energy leaves it
+        empty = pygame.Color("white").lerp(EMPTIED_SPELL, released)
+        printed = collection()[self._middle.card] if self._middle.card is not None else None
+        if printed is not None:
+            painter.card(printed, Face.FULL, center, self._middle.size, 0.0, 1.0, empty, made_for=width)
+        if self.calm:
+            return
+        # a light around it, and only a little over its art, which is read
+        glow = 0.8 * math.sin(math.pi * shown) + 0.4
+        painter.halo(center, self._middle.size, self._color, 30, 0.0, glow, hollow=True)
+        painter.halo(center, self._middle.size, self._color, 12, 0.0, 0.15 * glow)
+        if released:
+            _draw_released(painter, self._middle.center, self._targets, released, self._color, self._middle.card)
+
+
+def _draw_released(
+    painter: Painter,
+    middle: pygame.Vector2,
+    targets: Sequence[pygame.Vector2],
+    progress: float,
+    color: str,
+    card: int | None,
+) -> None:
+    """The energy of a spell as its element's particles: a stream to each card that it affects, or, when that is chosen
+    later, a burst all round."""
+    image = ELEMENT_PARTICLES[collection()[card].element] if card is not None else "glow"
+    rng = random.Random(card)
+    ends = list(targets) or [
+        middle + pygame.Vector2(260, 0).rotate(360 * number / RELEASE_BURST) for number in range(RELEASE_BURST)
+    ]
+    for end in ends:
+        for number in range(RELEASE_STREAM):
+            # each particle sets off a little after the one before
+            own = max(0.0, min(1.0, (progress - 0.5 * number / RELEASE_STREAM) / 0.5))
+            if own <= 0.0 or own >= 1.0:
+                continue
+            side = (end - middle).rotate(90)
+            bend = side.normalize() * rng.uniform(-30, 30) * math.sin(math.pi * own) if side.length() else side
+            where = middle.lerp(end, smooth(own)) + bend
+            painter.light(image, tuple(where), (42, 42), 360 * own, math.sin(math.pi * own), color)
+        if targets and progress > 0.5:
+            flash = math.sin(math.pi * (progress - 0.5) / 0.5)
+            painter.light("glow", tuple(end), (160, 160), 0, 0.7 * flash, color)
+
+
 def _draw_travel(
     painter: Painter,
     start: _Pose,
@@ -644,9 +904,10 @@ class Return(Step):
     """A card that the player let go of goes back to where it lies on the board: a card of the hand that wasn't
     played, or a Defender, which blocks from there. It passes over everything on the way."""
 
-    def __init__(self, after: MatchView, lifted: PlacedCard):
+    def __init__(self, after: MatchView, lifted: PlacedCard, refused: bool = False):
+        """A card that was refused gives a short red shake where it was let go before it goes back."""
         super().__init__(after, RETURN_TIME, cue="card_returned")
-        self._lifted = lifted
+        self._lifted, self._refused = lifted, refused
 
     def start(self, before: Board, after: Board) -> None:
         super().start(before, after)
@@ -657,11 +918,22 @@ class Return(Step):
         self._poses = _pose(self._lifted, power, states), _pose(place, power, states)
         distance = self._poses[0].center.distance_to(self._poses[1].center)
         seconds = min(RETURN_TIME, max(RETURN_LEAST, distance / RETURN_SPEED))
-        self.timeline = Timeline(Part("play", seconds, "card_returned"))
+        self.timeline = Timeline(
+            *([Part("shake", REFUSED_SHAKE, "card_refused")] if self._refused else []),
+            Part("play", seconds, "card_returned"),
+        )
 
     def draw(self, painter: Painter, progress: float, draw_board: DrawBoard) -> None:
         draw_board(self._after, InPlace({self._lifted.view.uid: lambda: None}))
-        _draw_between(painter, *self._poses, *_motion(progress, self.calm))
+        part, done = self.timeline.at(progress * self.duration)
+        if part == "shake":
+            start = self._poses[0]
+            sway = 0.0 if self.calm else 9 * (1 - done) * math.sin(done * 5 * 2 * math.pi)
+            shaken = replace(start, center=start.center + pygame.Vector2(sway, 0))
+            painter.halo(tuple(shaken.center), shaken.size, style.DANGER, 22, shaken.angle, math.sin(math.pi * done))
+            _draw_between(painter, shaken, shaken, 1.0)
+            return
+        _draw_between(painter, *self._poses, *_motion(done, self.calm))
 
 
 class Show(Glide):
@@ -1409,7 +1681,8 @@ def draw_arrow(painter: Painter, start: Sequence[float], end: Sequence[float], l
 
 
 class Battle(Step):
-    """Shows the power of both creatures."""
+    """Two creatures clash: they lunge towards each other and meet between them with a slash and an impact, both
+    powers flashing, and spring back, the stronger one's power in gold. With reduced motion they stay where they are."""
 
     def __init__(self, after: MatchView, event: BattleFought, text: str):
         super().__init__(after, BATTLE_TIME, text, cue="battle")
@@ -1417,25 +1690,168 @@ class Battle(Step):
 
     def start(self, before: Board, after: Board) -> None:
         super().start(before, after)
-        rects = {placed.view.uid: placed.rect for placed in before.cards}
+        placed = {placed.view.uid: placed for placed in before.cards}
         event = self._event
+        states = _states(before.view, self.after)
         self._sides = [
-            (rects[event.attacker], event.attacker_power, event.attacker_power >= event.defender_power),
-            (rects[event.defender], event.defender_power, event.defender_power >= event.attacker_power),
+            (placed[uid], _pose(placed[uid], power, states), power, power >= other)
+            for uid, power, other in (
+                (event.attacker, event.attacker_power, event.defender_power),
+                (event.defender, event.defender_power, event.attacker_power),
+            )
         ]
+        attacker, defender = (pose.center for _, pose, _, _ in self._sides)
+        self._meeting = attacker.lerp(defender, 0.5)
+        # they go towards each other until they overlap a little
+        apart = attacker.distance_to(defender)
+        along = (self._sides[0][0].rect.height + self._sides[1][0].rect.height) / 2
+        self._reach = max(0.0, (apart - along * CLASH_OVERLAP) / 2) / apart if apart else 0.0
 
     def draw(self, painter: Painter, progress: float, draw_board: DrawBoard) -> None:
-        draw_board(self._before, InPlace())
-        # the numbers jump out and then stay
-        jump = 0.0 if self.calm else max(0.0, 1 - progress * 4)
+        if self.calm:
+            lunge, hit = 0.0, 0.0
+        elif progress < CLASH_MEETS:
+            lunge, hit = (progress / CLASH_MEETS) ** 2, 0.0
+        elif progress < CLASH_PARTS:
+            lunge, hit = 1.0, (progress - CLASH_MEETS) / (CLASH_PARTS - CLASH_MEETS)
+        else:
+            lunge, hit = 1 - smooth(min(1.0, (progress - CLASH_PARTS) / (CLASH_BACK - CLASH_PARTS))), 1.0
+        uids = {placed.view.uid for placed, _, _, _ in self._sides}
+        # drawn over the board, the banner too, so that the clash in the middle is seen
+        draw_board(self._before, InPlace(dict.fromkeys(uids, lambda: None)))
+        centers = []
+        for _, pose, _, _ in reversed(self._sides):
+            moved = replace(pose, center=pose.center.lerp(self._meeting, self._reach * lunge))
+            # a shudder while they are locked together
+            shake = 3 * math.sin(hit * 8 * math.pi) * (1 - hit) if 0 < hit < 1 else 0.0
+            moved = replace(moved, center=moved.center + pygame.Vector2(shake, 0))
+            _draw_between(painter, moved, moved, 1.0)
+            centers.append(moved.center)
+        if 0 < hit < 1:
+            flash = math.sin(math.pi * hit)
+            meeting = tuple(self._meeting)
+            painter.light("impact", meeting, (260 + 120 * hit, 260 + 120 * hit), 0, 0.9 * flash, style.GOLD)
+            painter.light("slash", meeting, (320, 320), -35, flash, "white")
+        # the numbers jump out as they meet, and then stay
+        jump = 0.0 if self.calm else math.sin(math.pi * hit) if 0 < hit < 1 else 0.0
         size = round(40 + 24 * jump)
-        for rect, power, is_stronger in self._sides:
+        for (_, _, power, is_stronger), center in zip(self._sides, reversed(centers)):
             color = style.GOLD if is_stronger else style.DANGER
-            painter.light("glow", rect.center, (size * 7, size * 4), opacity=0.6, color=color)
+            painter.light("glow", tuple(center), (size * 7, size * 4), opacity=0.6, color=color)
             label = pygame.Rect(0, 0, round(size * 3.5), round(size * 1.5))
-            label.center = rect.center
+            label.center = round(center.x), round(center.y)
             painter.nine_slice("tooltip_9slice", label, 14)
             painter.text(str(power), label.center, size, color, Typeface.DISPLAY_HEAVY, "center")
+
+
+class Surge(Step):
+    """Power given to creatures or taken from them: over each, two chevrons rise in green or fall in red, and its number
+    counts to what it has now, one creature after the other from left to right."""
+
+    def __init__(self, after: MatchView, text: str | None, event: PowerChanged):
+        super().__init__(after, power_seconds(len(event.uids)), text, cue="power_changed")
+        self._event = event
+
+    def start(self, before: Board, after: Board) -> None:
+        super().start(before, after)
+        placed = {placed.view.uid: placed for placed in after.cards}
+        had = {state.uid: state.power for state in before.view.states}
+        event = self._event
+        changed = [
+            (placed[uid], had.get(uid, power - event.amount), power)
+            for uid, power in zip(event.uids, event.powers)
+            if uid in placed
+        ]
+        self._changed = sorted(changed, key=lambda change: change[0].rect.centerx)
+        # what the other numbers are while this is shown
+        self._given = dict(self.powers)
+
+    def draw(self, painter: Painter, progress: float, draw_board: DrawBoard) -> None:
+        elapsed = progress * self.duration
+        powers = dict(self._given)
+        shown = []
+        for order, (placed, had, has) in enumerate(self._changed):
+            own = max(0.0, min(1.0, (elapsed - order * POWER_STAGGER) / POWER_TIME))
+            # in a few steps, each a number that is made once
+            counted = smooth(max(0.0, min(1.0, (own - 0.2) / 0.6)))
+            if self.calm:
+                counted = 1.0 if own >= 0.5 else 0.0
+            powers[placed.view.uid] = round(had + (has - had) * round(counted * POWER_COUNTS) / POWER_COUNTS)
+            shown.append((placed, own, has >= had))
+        self.powers = powers
+        draw_board(self._after, InPlace())
+        for placed, own, gained in shown:
+            if not 0.0 < own < 1.0:
+                continue
+            color = style.GOOD if gained else style.DANGER
+            strength = math.sin(math.pi * own)
+            painter.halo(placed.rect.center, placed.size, color, 20, placed.angle, 0.7 * strength, hollow=True)
+            if self.calm:
+                continue
+            width = placed.size[0]
+            travelled = 60 * smooth(own)
+            y = placed.rect.centery - travelled if gained else placed.rect.centery + travelled - 30
+            where = placed.rect.centerx, y
+            painter.light("chevron", where, (width * 0.6, width * 0.6), 0 if gained else 180, strength, color)
+
+
+class Sweep(Step):
+    """Creatures that an effect engages or readies: a streak of the effect's element sweeps across them, and each turns
+    as it passes it, with a puff as it is engaged or a rising glint as it is readied."""
+
+    def __init__(self, after: MatchView, text: str | None, uids: Sequence[int], readying: bool, color: str):
+        super().__init__(after, SWEEP_TIME, text, cue="cards_swept")
+        self._uids, self._readying, self._color = tuple(uids), readying, color
+
+    def start(self, before: Board, after: Board) -> None:
+        super().start(before, after)
+        old = {placed.view.uid: placed for placed in before.cards}
+        new = {placed.view.uid: placed for placed in after.cards}
+        states = _states(before.view, self.after)
+        turning = [uid for uid in self._uids if uid in old and uid in new]
+        self._turns = {}
+        for uid in turning:
+            power = _power_now(old[uid], before.view, self.powers)
+            self._turns[uid] = _pose(old[uid], power, states), _pose(new[uid], power, states)
+        rects = [new[uid].rect for uid in turning] or [layout.RIBBON]
+        self._left = min(rect.left for rect in rects) - SWEEP_REACH
+        self._right = max(rect.right for rect in rects) + SWEEP_REACH
+        self._rows = sorted({rect.centery for rect in rects})
+        self._height = max(rect.height for rect in rects)
+
+    def _turned(self, pose: _Pose, progress: float) -> float:
+        """How far the card has turned: from when the streak reaches it."""
+        if self.calm:
+            return smooth(progress)
+        front = self._left + (self._right - self._left) * progress / SWEEP_CROSSES
+        reached = (pose.center.x - self._left) / (self._right - self._left) * SWEEP_CROSSES
+        return smooth(max(0.0, min(1.0, (progress - reached) / SWEEP_TURN))) if front >= pose.center.x else 0.0
+
+    def draw(self, painter: Painter, progress: float, draw_board: DrawBoard) -> None:
+        in_place = {
+            uid: (lambda poses=poses: _draw_between(painter, *poses, self._turned(poses[0], progress)))
+            for uid, poses in self._turns.items()
+        }
+        draw_board(self._after, InPlace(in_place))
+        if self.calm:
+            return
+        crossing = min(1.0, progress / SWEEP_CROSSES)
+        front = self._left + (self._right - self._left) * crossing
+        strength = min(1.0, progress / 0.1) * (1 - smooth(max(0.0, (progress - SWEEP_CROSSES) / (1 - SWEEP_CROSSES))))
+        for row in self._rows:
+            painter.light("wind", (front - SWEEP_REACH * 0.4, row), (SWEEP_REACH * 1.6, self._height), 0, strength,
+                          self._color)  # fmt: skip
+        for start, _ in self._turns.values():
+            turned = self._turned(start, progress)
+            if not 0.0 < turned < 1.0:
+                continue
+            flash = math.sin(math.pi * turned)
+            center, width = tuple(start.center), start.size[0]
+            if self._readying:
+                glint = center[0], center[1] - 60 * turned
+                painter.light("glow", glint, (width * 0.4, width * 1.2), 0, flash, "white")
+            else:
+                painter.light("dust", center, (width * 1.4, width * 1.4), 0, 0.7 * flash, self._color)
 
 
 class Shine(Step):
@@ -1497,13 +1913,19 @@ def steps_for(
     what it leads to is shown, through the effects that its attacker has on the way and the choices they ask for; one
     that is already on the board is given."""
     steps = []
+    events = list(events)
     # of the creatures that are fighting, with Bloodthirst or Fortify and whatever else holds during the attack
     fighting: dict[int, int] = {}
+    # how many of the events have been shown, to look ahead from
+    shown = 0
     # the card that was played last, and its uid where it lies, whose effects may be shown in a way of their own
     played: int | None = None
     played_uid: int | None = None
+    # the card whose effect acts now, as far as can be told: the one played last, or the attacker
+    acting: int | None = None
     for _, group in groupby(events, key=together):
         group = list(group)
+        shown += len(group)
         for event in group:
             if isinstance(event, AttackDeclared):
                 targets = () if event.target is AttackTarget.PLAYER else event.uids
@@ -1538,7 +1960,8 @@ def steps_for(
         for event in group:
             texts.append(describe_event(event, after, cards))
             after = apply_event(after, event)
-        step = _step_for(group, view, after, _join(texts), cards, played, played_uid)
+        aims = _aims(group, events[shown:], cards)
+        step = _step_for(group, view, after, _join(texts), cards, played, played_uid, aims, acting)
         step.powers = dict(fighting)
         step.attack = attack
         steps.append(step)
@@ -1546,11 +1969,40 @@ def steps_for(
         for event in group:
             if isinstance(event, CardMoved) and event.destination is Zone.BATTLE and event.card is not None:
                 played, played_uid = event.card, event.new_uid
+                acting = event.card
+            if isinstance(event, AttackDeclared):
+                acting = next((card.card for card in _battle_cards(view) if card.uid == event.attacker), acting)
             if isinstance(event, CardMoved) and not event.lingers:
                 fighting.pop(event.uid, None)
             elif isinstance(event, CardDeparted):
                 fighting.pop(event.uid, None)
     return steps
+
+
+def _battle_cards(view: MatchView) -> list[CardView]:
+    return [*view.own.battle, *view.opponent.battle]
+
+
+def _aims(group: Sequence[Event], later: Sequence[Event], cards: Mapping[int, Card]) -> list[int]:
+    """For a spell that is cast, the cards on the board that it affects, as far as what follows already says: until it
+    has resolved, or until something is to be chosen."""
+    spell = next((event for event in group if isinstance(event, CardMoved) and is_cast(event, cards)), None)
+    if spell is None:
+        return []
+    aims: list[int] = []
+    for event in later:
+        match event:
+            case DecisionNeeded():
+                break
+            case CardMoved(uid=uid) if uid == spell.new_uid:
+                break
+            case CardMoved(uid=uid, source=source) if uid is not None and source is not Zone.DECK:
+                aims.append(uid)
+            case EffectTargeted(uids=uids) | EngagedByEffect(uids=uids) | ReadiedByEffect(uids=uids):
+                aims += uids
+            case PowerChanged(uids=uids):
+                aims += uids
+    return list(dict.fromkeys(aims))
 
 
 def _payment_steps(view: MatchView, uids: Sequence[int], cards: Mapping[int, Card]) -> list[Step]:
@@ -1578,6 +2030,8 @@ def _step_for(
     cards: Mapping[int, Card],
     played: int | None = None,
     played_uid: int | None = None,
+    aims: Sequence[int] = (),
+    acting: int | None = None,
 ) -> Step:
     own_turn = after.active_player == after.player
     match group[0]:
@@ -1588,6 +2042,8 @@ def _step_for(
                 return Show(after, text, moves, cards)
             if moves and all(is_mana_play(move) for move in moves):
                 return ManaPlay(after, text, moves, cards)
+            if moves and all(is_cast(move, cards) for move in moves):
+                return Cast(after, text, moves, cards, aims)
             glide = Glide(after, MOVE_TIME if moves else 0.0, text, moves, cards)
             if played is not None and played in cards:
                 glide.returned_by = SIGNATURE_RETURNS.get(cards[played].slug)
@@ -1595,10 +2051,15 @@ def _step_for(
             return glide
         case CardDeparted(uid=uid, owner=owner):
             return Glide(after, MOVE_TIME, text, [_departure(uid, owner, before)], cards)
+        case EngagedByEffect(uids=uids) | ReadiedByEffect(uids=uids) if uids:
+            color = style.ELEMENTS[cards[acting].element] if acting in cards else style.CYAN
+            return Sweep(after, text, uids, isinstance(group[0], ReadiedByEffect), color)
         case (
             CardsEngaged(uids=uids) | CardsReadied(uids=uids) | EngagedByEffect(uids=uids) | ReadiedByEffect(uids=uids)
         ):
             return Glide(after, ROTATE_TIME if uids else 0.0)
+        case PowerChanged() as event if event.uids:
+            return Surge(after, text, event)
         case AttackDeclared(attacker=attacker, target=target, uids=uids):
             return Arrow(after, text, attacker, () if target is AttackTarget.PLAYER else uids, own_turn)
         case Blocked(attacker=attacker, blocker=blocker):
@@ -1614,13 +2075,14 @@ def _step_for(
             return Shine(after, uids)
         case LookedAt(uids=uids, cards=cards):
             return Look(after, text, uids, cards)
+        case DecisionNeeded(decision=decision) if decision.kind is DecisionKind.REVEAL_SAFEGUARD and decision.source:
+            return Break(after, text, decision.source)
         case Shuffled(player=player):
             return Shuffle(after, text, player == after.player)
         case TurnStarted():
             return Banner(after, "Your turn" if own_turn else "Opponent's turn", style.GOLD if own_turn else style.TEXT)
         case (
             PhaseChanged()
-            | PowerChanged()
             | BlockingPrevented()
             | TurnEffectsEnded()
             | Revealed()

@@ -5,6 +5,7 @@ they look like is drawn here.
 """
 
 import functools
+import weakref
 from collections.abc import Callable
 from enum import StrEnum
 
@@ -32,6 +33,27 @@ class Kind(StrEnum):
 GLOWS = {Kind.PRIMARY: style.GOLD, Kind.SECONDARY: style.CYAN, Kind.DANGER: style.DANGER}
 
 
+# in milliseconds, for a button that was pressed to flash
+PRESSED_FLASH = 320
+# the buttons that were held when last drawn, and when each was let go; forgotten with the buttons
+_held: weakref.WeakSet[UIButton] = weakref.WeakSet()
+_let_go: weakref.WeakKeyDictionary[UIButton, int] = weakref.WeakKeyDictionary()
+
+
+def _released(button: UIButton) -> float:
+    """From 1 to 0, how strongly a button that was pressed and let go just now flashes."""
+    now = pygame.time.get_ticks()
+    if button.held:
+        _held.add(button)
+    elif button in _held:
+        _held.discard(button)
+        _let_go[button] = now
+    if button not in _let_go:
+        return 0.0
+    since = now - _let_go[button]
+    return max(0.0, 1 - since / PRESSED_FLASH) if since >= 0 else 0.0
+
+
 def draw_button(
     painter: Painter,
     button: UIButton,
@@ -48,6 +70,7 @@ def draw_button(
     available = button.is_enabled and not waits
     hovered = button.hovered and not calm and not waits
     rect = pygame.Rect(button.rect)
+    flash = _released(button)
     state = ""
     label_color = style.TEXT
     if not available:
@@ -63,6 +86,11 @@ def draw_button(
     opacity = 1.0 if available else 0.45
     border = min(26, rect.height // 2)
     painter.nine_slice(f"btn_{kind}{state}_9slice", rect, border, opacity)
+    if flash:
+        # it was just pressed: a flash that spreads from it and fades
+        spread = round(10 + 26 * (1 - flash))
+        painter.halo(rect.center, rect.size, GLOWS[kind], spread, strength=flash)
+        painter.halo(rect.center, rect.size, "white", 8, strength=0.6 * flash)
 
     size = min(25, round(rect.height * 0.42))
     middle = rect.centery - _label_drop(painter.pixels(size)) / painter.scale

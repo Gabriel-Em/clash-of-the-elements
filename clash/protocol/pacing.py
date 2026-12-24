@@ -13,6 +13,7 @@ from clash.rules import (
     CardMoved,
     CardsEngaged,
     CardsReadied,
+    DecisionKind,
     DecisionNeeded,
     EffectTargeted,
     EngagedByEffect,
@@ -38,7 +39,17 @@ ROTATE_TIME = 0.25
 # for each card, one after the other
 PAY_TIME = 0.16
 ATTACK_TIME = 1.0
-BATTLE_TIME = 1.2
+# of a battle, in which the two creatures clash in the middle
+BATTLE_TIME = 1.5
+# for power given or taken to be shown on one creature, and how much later each next one begins
+POWER_TIME, POWER_STAGGER = 0.7, 0.12
+# for a streak of light to sweep across the creatures that an effect engages or readies, which turn as it passes
+SWEEP_TIME = 0.8
+
+
+def power_seconds(count: int) -> float:
+    """For power given or taken to be shown on this many creatures, one after the other."""
+    return POWER_TIME + POWER_STAGGER * (count - 1) if count else 0.0
 SHINE_TIME = 0.8
 BANNER_TIME = 1.1
 # who goes first is said once, so there is time to read it
@@ -58,6 +69,36 @@ ARRIVAL_TIMES = {Zone.BATTLE: 0.42, Zone.MANA: 0.22}
 # for a card played from a hand into mana to condense into its mana card, besides its way there, and for one from the
 # top of a deck, once it has been shown
 MANA_PLAY_TIME, DECK_CONDENSE_TIME = 0.95, 0.65
+
+
+# for a spell to be cast, besides its way into the battle zone: it is shown large and released; for a card played from a
+# broken safeguard to be sprung; for a creature to rise from a graveyard; and for a safeguard's shield to break
+CAST_TIME, SPRUNG_TIME, REVIVE_TIME, BREAK_TIME = 1.75, 0.6, 0.7, 0.65
+
+
+def is_cast(move: CardMoved, cards: Mapping[int, Card]) -> bool:
+    """A spell played from a hand or a safeguard, which is shown large and released before it lies in the battle
+    zone."""
+    if move.destination is not Zone.BATTLE or move.source not in (Zone.HAND, Zone.SAFEGUARDS) or move.card is None:
+        return False
+    return cards[move.card].type is CardType.SPELL
+
+
+def lead(move: CardMoved, cards: Mapping[int, Card]) -> float:
+    """How long the card takes before it sets off: sprung from a broken safeguard, risen from a graveyard, or a
+    safeguard whose shield breaks on its way to a graveyard."""
+    if move.source is Zone.SAFEGUARDS and move.destination is Zone.BATTLE:
+        return SPRUNG_TIME
+    if move.source is Zone.GRAVEYARD and move.destination is Zone.BATTLE:
+        return REVIVE_TIME if move.card is None or cards[move.card].type is CardType.CREATURE else 0.0
+    if move.source is Zone.SAFEGUARDS and move.destination is Zone.GRAVEYARD:
+        return BREAK_TIME
+    return 0.0
+
+
+def lead_seconds(moves: Iterable[CardMoved], cards: Mapping[int, Card]) -> float:
+    """Of cards that move together, which take their time before they set off at once."""
+    return max((lead(move, cards) for move in moves), default=0.0)
 
 
 def is_mana_play(move: CardMoved) -> bool:
@@ -86,9 +127,12 @@ SHATTER_TIME, RECALL_TIME, INTO_MANA_TIME = 0.45, 0.9, 0.9
 
 
 def departs(move: CardMoved, cards: Mapping[int, Card]) -> bool:
-    """Whether the card is a creature that leaves the battle zone for a graveyard, a mana zone or a hand, and turns into
-    what it becomes there before it goes. A spell only passes through the battle zone, and a card that is shown in the
-    middle of the board goes there first. A card that the player can't see any more can only be a creature."""
+    """Whether the card is a creature that leaves the battle zone for a graveyard, a mana zone or a hand, or a card that
+    leaves a mana zone for a hand, and turns into what it becomes there before it goes. A spell only passes through the
+    battle zone, and a card that is shown in the middle of the board goes there first. A card of the battle zone that
+    the player can't see any more can only be a creature."""
+    if move.source is Zone.MANA and move.destination is Zone.HAND:
+        return not is_shown(move)
     if move.source is not Zone.BATTLE or move.destination not in (Zone.GRAVEYARD, Zone.MANA, Zone.HAND):
         return False
     if move.lingers or is_shown(move):
@@ -134,6 +178,8 @@ def animation_seconds(events: Iterable[Event], cards: Mapping[int, Card]) -> flo
         total += _seconds(_longest(shown)) + departure_seconds(moves, cards) + arrival_seconds(moves, cards)
         total += MANA_PLAY_TIME if any(is_mana_play(move) for move in moves) else 0.0
         total += DECK_CONDENSE_TIME if any(condenses_from_deck(move) for move in moves) else 0.0
+        total += lead_seconds(moves, cards)
+        total += CAST_TIME if any(is_cast(move, cards) for move in moves) else 0.0
     return total
 
 
@@ -161,10 +207,12 @@ def _seconds(event: Event) -> float:
             return SHATTER_TIME + MOVE_TIME
         case CardsEngaged(uids=uids) if len(uids) > 1:
             return len(uids) * PAY_TIME
-        case (
-            CardsEngaged(uids=uids) | CardsReadied(uids=uids) | EngagedByEffect(uids=uids) | ReadiedByEffect(uids=uids)
-        ):
+        case EngagedByEffect(uids=uids) | ReadiedByEffect(uids=uids):
+            return SWEEP_TIME if uids else 0.0
+        case CardsEngaged(uids=uids) | CardsReadied(uids=uids):
             return ROTATE_TIME if uids else 0.0
+        case PowerChanged(uids=uids):
+            return power_seconds(len(uids))
         case AttackDeclared() | Blocked():
             return ATTACK_TIME
         case EffectTargeted(zone=zone):
@@ -179,16 +227,17 @@ def _seconds(event: Event) -> float:
             return SHOW_FLY_TIME + LOOK_HOLD_TIME + SHOW_FLY_TIME + ROTATE_TIME
         case TurnStarted():
             return BANNER_TIME
+        case DecisionNeeded(decision=decision):
+            # a broken safeguard's shield breaks before its owner is asked about it
+            return BREAK_TIME if decision.kind is DecisionKind.REVEAL_SAFEGUARD else 0.0
         case Shuffled():
             return SHUFFLE_TIME
         case (
             PhaseChanged()
-            | PowerChanged()
             | BlockingPrevented()
             | TurnEffectsEnded()
             | Revealed()
             | StatesChanged()
-            | DecisionNeeded()
             | GameOver()
         ):
             return 0.0

@@ -35,6 +35,7 @@ from clash.client.match_events import apply_event, describe_event
 from clash.client.painter import Painter
 from clash.client.particles import Particles
 from clash.client.preferences import SafeguardAsking, Speed
+from clash.client.rails import GROW_TIME, Rails
 from clash.client.screens.result import ResultScreen
 from clash.client.style import Typeface
 from clash.client.timeline import Part, Timeline, smooth
@@ -2857,3 +2858,257 @@ def test_tsunami_sweeps_the_creatures_up_in_a_wave_from_left_to_right(monkeypatc
     assert drawn[first][1] < places[first].center.y - 5
     assert drawn[last][1] == places[last].center.y
     assert {"wind", "trail", "splash"} <= set(lights)
+
+
+# the moments of a turn
+
+
+def lights_and_cards_at(monkeypatch, window, elapsed):
+    """In a frame at this time of the running step: the effects drawn, and the cards drawn by name, with where, how
+    wide and in which colour."""
+    lights, drawn = [], []
+    light, card = Painter.light, Painter.card
+
+    def record_light(painter, image, center, *arguments, **options):
+        lights.append((image, tuple(center)))
+        return light(painter, image, center, *arguments, **options)
+
+    def record_card(painter, printed, face, center, size, angle=0.0, opacity=1.0, color="white", *arguments, **options):
+        if printed is not None:
+            drawn.append((printed.name, tuple(center), size[0], pygame.Color(color)))
+        return card(painter, printed, face, center, size, angle, opacity, color, *arguments, **options)
+
+    monkeypatch.setattr(Painter, "light", record_light)
+    monkeypatch.setattr(Painter, "card", record_card)
+    window.stage._elapsed = elapsed
+    window.app.draw()
+    monkeypatch.undo()
+    return lights, drawn
+
+
+def running(window, kind):
+    for _ in range(3000):
+        if isinstance(window.stage.current, kind):
+            return window.stage.current
+        window.app.step(0.005)
+    raise AssertionError(f"no {kind.__name__}")
+
+
+def time_of(step, part, share):
+    start = 0.0
+    for each in step.timeline.parts:
+        if each.name == part:
+            return start + each.seconds * share
+        start += each.seconds
+    raise AssertionError(part)
+
+
+def test_a_spell_is_shown_large_with_rays_and_streams_its_energy_to_what_it_affects(monkeypatch):
+    table = Table(mine={"hand": ["Tsunami"]}, theirs={"battle": ["Qroax", "Flux"]})
+    window = AnimatedWindow(table, ME)
+    window.wait(10)
+    returned = {table.theirs("Qroax"), table.theirs("Flux")}
+    window.happens(table.play("Tsunami"))
+    cast = running(window, animation.Cast)
+
+    assert [part.name for part in cast.timeline.parts] == ["rise", "shown", "release", "settle"]
+    assert cast.duration == pytest.approx(pacing.MOVE_TIME + pacing.CAST_TIME)
+    assert set(cast._aims) == returned
+    lights, drawn = lights_and_cards_at(monkeypatch, window, time_of(cast, "shown", 0.5))
+    assert "rays" in [image for image, _ in lights]
+    assert ("Tsunami", tuple(layout.RIBBON.center), animation.CAST_WIDTH) in [card[:3] for card in drawn]
+    lights, _ = lights_and_cards_at(monkeypatch, window, time_of(cast, "release", 0.5))
+    assert animation.ELEMENT_PARTICLES[BY_NAME["Tsunami"].element] in [image for image, _ in lights]
+
+
+def test_a_spell_whose_targets_are_chosen_later_bursts_all_round_and_then_lies_emptied(monkeypatch):
+    table = Table(mine={"hand": ["Flare Trap"]}, theirs={"battle": ["Qroax"]})
+    window = AnimatedWindow(table, ME)
+    window.wait(10)
+    window.happens(table.play("Flare Trap"))
+    cast = running(window, animation.Cast)
+    assert cast._aims == ()
+
+    _, drawn = lights_and_cards_at(monkeypatch, window, cast.duration + 0.01)
+    window.wait(5)
+    _, drawn = lights_and_cards_at(monkeypatch, window, 0.0)
+
+    [(_, _, _, color)] = [card for card in drawn if card[0] == "Flare Trap" and card[2] < layout.HAND_WIDTH]
+    assert color == pygame.Color(board_module.EMPTIED_SPELL)
+
+
+@pytest.mark.parametrize("player", [ME, OPPONENT])
+def test_the_shield_of_a_broken_safeguard_breaks_before_its_owner_is_asked_about_it(monkeypatch, player):
+    table = Table(Phase.ATTACK, {"battle": ["Zrul"]})
+    window = AnimatedWindow(table, player)
+    window.wait(10)
+    [safeguard] = table.safeguards(1)
+    slot = rect_of_card(window, safeguard)
+
+    window.happens(table.attack_safeguards("Zrul", 1))
+    crack = running(window, animation.Break)
+    assert crack.duration == pacing.BREAK_TIME
+    lights, _ = lights_and_cards_at(monkeypatch, window, crack.duration * 0.8)
+
+    assert ("shield_break", slot.center) in lights
+
+
+def rect_of_card(window, uid):
+    return next(placed.rect for placed in window.screen.board.cards if placed.view.uid == uid)
+
+
+def test_a_creature_played_from_a_broken_safeguard_is_sprung_with_rays_and_runes(monkeypatch):
+    table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"safeguards": ["Sonar Seeker", "Hulor"]})
+    table.attack_safeguards("Zrul", 1)
+    window = AnimatedWindow(table, OPPONENT)
+    window.wait(10)
+    decision = table.match.decision
+
+    window.happens(table.match.answer(decision.player, list(decision.options)))
+    glide = step_with_moves(window, source=Zone.SAFEGUARDS)
+    lights, drawn = lights_and_cards_at(monkeypatch, window, time_of(glide, "lead", 0.6))
+
+    assert [part.name for part in glide.timeline.parts][0] == "lead"
+    assert {"rays", "aura"} <= {image for image, _ in lights}
+    # the owner sees it where it was shown beside the banner
+    assert ("Sonar Seeker", tuple(layout.REVEALED.center)) in [card[:2] for card in drawn]
+
+
+def test_a_revived_creature_rises_out_of_its_graveyard_with_wisps(monkeypatch):
+    table = Table(mine={"hand": ["Soul Reclamation"], "graveyard": ["Qroax"]})
+    window = AnimatedWindow(table, ME)
+    window.wait(10)
+    table.play("Soul Reclamation")
+    pile = OWN_ZONES[Zone.GRAVEYARD]
+
+    window.happens(table.choose(table.mine("Qroax", "graveyard")))
+    glide = step_with_moves(window, source=Zone.GRAVEYARD)
+    lights, drawn = lights_and_cards_at(monkeypatch, window, time_of(glide, "lead", 0.7))
+
+    assert "wisp" in {image for image, _ in lights}
+    [(_, center, width, _)] = [card for card in drawn if card[0] == "Qroax" and card[2] < layout.HAND_WIDTH * 1.3]
+    assert center[1] < pile.centery - 20 and width > layout.BACK_ROW_WIDTH
+
+
+@pytest.mark.parametrize("calm", [False, True])
+def test_two_creatures_clash_in_the_middle_and_spring_back(monkeypatch, calm):
+    table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"battle": [engaged("Qroax")]})
+    window = AnimatedWindow(table, ME)
+    window.wait(10)
+    window.app.preferences.set_reduced_motion(calm)
+    places = {
+        name: rect_of_card(window, table.find(player, name, "battle").uid).center
+        for name, player in (("Zrul", ME), ("Qroax", OPPONENT))
+    }
+
+    window.happens(table.attack_creature("Zrul", "Qroax"))
+    battle = running(window, animation.Battle)
+    meeting = pygame.Vector2(places["Zrul"]).lerp(places["Qroax"], 0.5)
+    lights, drawn = lights_and_cards_at(monkeypatch, window, battle.duration * 0.3)
+    _, after = lights_and_cards_at(monkeypatch, window, battle.duration * 0.9)
+
+    centers = {name: center for name, center, width, _ in drawn if width < layout.HAND_WIDTH}
+    for name, place in places.items():
+        nearer = pygame.Vector2(centers[name]).distance_to(meeting) < pygame.Vector2(place).distance_to(meeting) - 20
+        assert nearer is not calm
+    assert ("slash" in {image for image, _ in lights}) is not calm
+    back = {name: center for name, center, width, _ in after if width < layout.HAND_WIDTH}
+    assert all(back[name] == pytest.approx(place) for name, place in places.items())
+
+
+# what changes many cards
+
+
+def test_power_given_to_creatures_shows_rising_chevrons_and_counts_one_after_the_other(monkeypatch):
+    table = Table(mine={"hand": ["Overdrive Pulse"], "battle": ["Qroax", "Spark Skitterer", "Hulor"]})
+    window = AnimatedWindow(table, ME)
+    window.wait(10)
+    window.happens(table.play("Overdrive Pulse"))
+    surge = running(window, animation.Surge)
+    assert surge.duration == pytest.approx(pacing.power_seconds(3))
+    first, *_, last = surge._changed
+
+    lights, _ = lights_and_cards_at(monkeypatch, window, pacing.POWER_TIME * 0.5)
+    counting = dict(surge.powers)
+
+    def counted(change):
+        placed, had, has = change
+        return (counting[placed.view.uid] - had) / (has - had)
+
+    # chevrons show, and the first has counted further than the last, which has only begun
+    assert "chevron" in {image for image, _ in lights}
+    assert 0.0 < counted(first) <= 1.0 and counted(last) < counted(first)
+    window.wait(5)
+    now = {state.uid: state.power for state in window.stage.view.states}
+    assert all(now[placed.view.uid] == has for placed, _, has in surge._changed)
+
+
+def test_an_effect_that_engages_creatures_sweeps_across_them_and_each_turns_as_it_is_reached(monkeypatch):
+    table = Table(mine={"hand": ["Belfry Squall"]}, theirs={"battle": ["Qroax", "Spark Skitterer", "Hulor"]})
+    window = AnimatedWindow(table, ME)
+    window.wait(10)
+    window.happens(table.play("Belfry Squall"))
+    sweep = running(window, animation.Sweep)
+    assert sweep.duration == pacing.SWEEP_TIME
+    poses = sorted(sweep._turns.values(), key=lambda poses: poses[0].center.x)
+
+    lights, _ = lights_and_cards_at(monkeypatch, window, sweep.duration * 0.45)
+
+    turned = [sweep._turned(start, 0.45) for start, _ in poses]
+    assert turned[0] > turned[-1]
+    assert "wind" in {image for image, _ in lights}
+
+
+def test_mana_returned_to_a_hand_lifts_off_and_turns_over_into_its_full_card(monkeypatch):
+    table = Table(mine={"hand": ["Terra Reclamation"], "deck": ["Zrul", "Flux"]})
+    table.play("Terra Reclamation")
+    window = AnimatedWindow(table, ME)
+    window.wait(10)
+    chosen = table.match.decision.options[:2]
+
+    frames = leaving_frames(monkeypatch, window, "Volta", table.choose(*chosen))
+
+    leaving = [frame for frame in frames if frame[0] == "leave"]
+    assert leaving
+    assert {face for _, faces, _ in leaving for face in faces} >= {Face.FULL}
+
+
+# the line of the Circuits
+
+
+def test_the_line_of_a_circuit_flashes_a_mark_as_it_reaches_it_and_flickers_out_when_it_breaks():
+    rails = Rails()
+    rails.grown(True, 1)
+    rails.tick(GROW_TIME + 0.05)
+    assert rails.flash(True, 1) > 0.5
+    rails.tick(1.0)
+    assert rails.flash(True, 1) == 0.0
+
+    rails.remember(True, 1, ((10, 10), (10, 40)))
+    rails.forget(True, ())
+
+    [(path, out)] = rails.fading(True)
+    assert path == ((10, 10), (10, 40)) and out == 0.0
+    rails.tick(1.0)
+    assert rails.fading(True) == []
+
+
+def test_a_growing_circuit_line_throws_sparks_at_its_end(monkeypatch):
+    table = Table(mine={"hand": ["Monolith Relay"], "battle": ["Ember Node", "Zrul"]})
+    window = AnimatedWindow(table, ME)
+    window.wait(10)
+    window.happens(table.play("Monolith Relay"))
+    window.wait(10)
+    lights = []
+    original = Painter.light
+    monkeypatch.setattr(
+        Painter, "light", lambda painter, image, *a, **o: lights.append(image) or original(painter, image, *a, **o)
+    )
+    # the line grows from the start again, from when it is first drawn
+    window.screen.controls.rails = Rails()
+    window.app.draw()
+    lights.clear()
+    window.app.step(GROW_TIME / 2)
+    window.app.draw()
+
+    assert "spark" in lights

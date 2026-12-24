@@ -262,7 +262,16 @@ Every change on the board is shown as it happens, for both players, and the cloc
 - **A creature returned to a hand** lifts off the board, leaving its shadow there, and turns over like a card into its full card while its element's particles whirl around it. When a card returns several at once, a ring of light spreads from that card and reaches the nearest first. Tsunami sweeps them up in a wave. A creature put into mana without being destroyed lifts off and is drawn into its mana card.
 - **An attack, a block, or cards chosen for an effect** are lines on the board. One that you drew stays whole when you let go, light runs along it and it flashes where it lands. One that your opponent drew grows and flashes as it reaches its end. While your opponent decides whether to block, light keeps running along your attack, the banner says what they are deciding, and their name glows.
 - **Cards drawn or dealt** lift off the deck, turn face up early and fly in a slight bow, and **a shuffled deck** splits in two and riffles back together.
+- **A spell** rises large over the middle of the board with rays of its element behind it, so that both players read it, then its energy streams to what it affects, or bursts all round when that is still to be chosen, and the emptied card lies in the battle zone until it has resolved.
+- **A broken safeguard**'s shield of light cracks and bursts into shards before its owner is asked about it. A card played free from it with Safeguard Active bursts with rays inside a turning ring of runes first.
+- **A revived creature** rises out of its graveyard in a pale light, with wisps, before it flies to the battle zone.
+- **Two creatures that battle** lunge at each other, meet in the middle with a slash and both powers flashing, and spring back before the loser is destroyed.
+- **Power given or taken** shows as chevrons rising in green or falling in red over each creature, one after the other, while its number counts to the new one.
+- **Creatures that an effect engages or readies** are swept by a streak of the effect's element, and each turns as it is reached.
+- **Mana returned to a hand** lifts off and turns over into its full card before it goes.
+- **The line of the Circuits** throws sparks at its end while it grows, flashes each mark that it reaches, and flickers out where a Circuit stops working.
 - **A Reckless creature** that still has to attack rocks and glows red every few seconds.
+- **Your own moves:** a card that you let go to play pulses while the server answers, a button flashes when you press it, and a card that can't go where you let it go shakes red before it flies back.
 
 # Building and running
 

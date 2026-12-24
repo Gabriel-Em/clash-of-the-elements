@@ -180,6 +180,33 @@ SCENARIOS = (
         setup=lambda play: play.summon("Decadence of Life"),
         act=lambda play: play.choose(),
     ),
+    Scenario(
+        "Cast a spell with a choice",
+        sides({"hand": ["Flare Trap"]}, {"battle": ["Qroax", "Zrul"]}),
+        act=lambda play: play.summon("Flare Trap"),
+    ),
+    Scenario(
+        "Safeguard Active creature",
+        sides({"battle": ["Zrul"]}, {"safeguards": ["Sonar Seeker", "Hulor"]}),
+        "attack",
+        setup=lambda play: play.strike("Zrul", 1),
+        act=lambda play: play.choose(1),
+        viewer=1,
+    ),
+    Scenario(
+        "Safeguard Active spell",
+        sides({"battle": ["Zrul"]}, {"safeguards": ["Decadence of Life", "Hulor"]}),
+        "attack",
+        setup=lambda play: play.strike("Zrul", 1),
+        act=lambda play: play.choose(1),
+        viewer=1,
+    ),
+    Scenario(
+        "Mana back to a hand",
+        sides({"hand": ["Trade-Wind Toll"]}),
+        setup=lambda play: play.summon("Trade-Wind Toll"),
+        act=lambda play: play.choose(2),
+    ),
     Scenario("Draw cards", sides({"hand": ["Deep Scan"]}), act=lambda play: play.summon("Deep Scan")),
     Scenario(
         "Engage creatures",

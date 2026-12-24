@@ -80,6 +80,8 @@ RIBBON_OPACITY = 0.95
 # a creature that has to attack rocks, again and again: how often, for how long, by how many degrees at first, and how
 # many times a second it swings to each side and back
 SHAKE_EVERY, SHAKE_TIME = 4.0, 0.9
+# how fast a card that was let go to be played pulses while the server's answer is awaited
+WAITING_PULSE = 110
 SHAKE_REACH, SHAKES_A_SECOND = 8.0, 3.0
 # how much faster everything is shown with fast animations
 FAST_SPEED = 1.6
@@ -510,7 +512,7 @@ class MatchScreen(Screen):
             case m.Rejected():
                 self.controls.refused()
                 dropped, self._dropped = self._dropped, None
-                self._fly_back(dropped)
+                self._fly_back(dropped, refused=True)
                 super().handle_update(update)
             case _:
                 super().handle_update(update)
@@ -604,14 +606,15 @@ class MatchScreen(Screen):
             # a click that picks a card up leaves it held
             self._fly_back(carried)
 
-    def _fly_back(self, lifted: PlacedCard | None) -> None:
+    def _fly_back(self, lifted: PlacedCard | None, refused: bool = False) -> None:
         """A card of the hand or a Defender that was let go and not played goes back to where it lies, instead of
-        jumping there. A revealed safeguard has no such place, as it is answered."""
+        jumping there; one that was refused shakes first. A revealed safeguard has no such place, as it is answered."""
+        refused = self.controls.moves.take_refused() or refused
         if lifted is None or lifted.zone not in (Zone.HAND, Zone.BATTLE):
             return
         view = self._stage.final_view
         if lifted.view.uid in {card.uid for card in (*view.own.hand, *view.own.battle)}:
-            back = Return(view, lifted)
+            back = Return(view, lifted, refused)
             back.attack = self.overlays.attack
             self._stage.add([back])
 
@@ -863,7 +866,12 @@ class MatchScreen(Screen):
                 round(smooth(self.overlays.portrait[False]) * layout.OPPONENT_HAND_SLIDE),
             )
             if lifted and not carried:
-                _draw_lifted(painter, lifted, self._cards, power=self._power_of(lifted), cost=self._cost_of(lifted))
+                strength = 0.7
+                if lifted is self._dropped and self.controls.waiting:
+                    # it waits for the server's answer, and shows that it is being dealt with
+                    strength = 0.45 + 0.55 * (0.5 + 0.5 * math.sin(pygame.time.get_ticks() / WAITING_PULSE))
+                power, cost = self._power_of(lifted), self._cost_of(lifted)
+                _draw_lifted(painter, lifted, self._cards, style.CYAN, strength, power, cost=cost)
                 self._draw_held_marks(painter, lifted)
             self.overlays.draw_arrows(painter, board, mouse)
             self.overlays.draw_guard(painter, board)

@@ -6,7 +6,7 @@ from table import ANY_DECK, BY_NAME, CARDS, ME, OPPONENT, Table, engaged, sick
 from window import NoScreen, Window
 
 from clash.cards import Ability, Element, Zone
-from clash.client import board, layout, match_overlays, match_panels, style
+from clash.client import board, layout, match_overlays, match_panels, skin, style
 from clash.client import board as board_module
 from clash.client.animation import REVEAL_TIME, Glide, Return
 from clash.client.board import (
@@ -1124,13 +1124,19 @@ def test_card_that_is_let_go_near_its_place_flies_back_faster_than_one_let_go_fa
     place = rect_of(window, flux).center
     times = []
 
+    parts = []
     for let_go in ((place[0], place[1] - 60), OWN_ZONES[Zone.BATTLE].center):
         window.drag(window.card_position(flux), let_go)
-        times.append(window.screen._stage.current.duration)
+        timeline = window.screen._stage.current.timeline
+        # the flight alone: a card that is refused shakes first
+        times.append(timeline.parts[-1].seconds)
+        parts.append([part.name for part in timeline.parts])
         window.frames(60)
 
     assert times[0] < times[1] <= 0.3
     assert times[0] >= 0.1
+    # let go over the hand, and refused for want of mana
+    assert parts == [["play"], ["shake", "play"]]
 
 
 def test_card_that_cannot_be_played_flies_back_to_the_hand_from_where_it_was_let_go():
@@ -3960,3 +3966,39 @@ def test_the_portrait_goes_a_little_past_its_place_as_it_comes_in_and_settles_ba
 
     turns = sum(1 for a, b, c in zip(places, places[1:], places[2:]) if (b - a) * (c - b) < 0)
     assert 1.0 < max(places) < 1.1 and places[-1] == 1.0 and turns == 1
+
+
+# answers to the player's own actions
+
+
+def test_a_card_that_waits_for_the_servers_answer_pulses_where_it_was_let_go(monkeypatch):
+    table = Table(Phase.SUMMON, {"hand": ["Qroax"], "mana": ["Zrul"] * 2})
+    window = MatchWindow(table)
+    window.app.notices.hide(Notice.AUTOMATIC_PAYMENT)
+    window.drag(window.card_position(table.mine("Qroax")), OWN_ZONES[Zone.BATTLE].center)
+    assert window.sent and window.screen.controls.waiting
+    strengths = []
+    monkeypatch.setattr(
+        match_screen, "_draw_lifted", lambda painter, lifted, cards, glow, strength, *a, **o: strengths.append(strength)
+    )
+
+    for ticks in (0, 170, 340):
+        monkeypatch.setattr(pygame.time, "get_ticks", lambda ticks=ticks: ticks)
+        window.app.draw()
+
+    assert len(set(strengths)) == 3
+
+
+def test_a_button_flashes_once_it_is_let_go(monkeypatch):
+    class Pressed:
+        held = True
+
+    button = Pressed()
+    monkeypatch.setattr(pygame.time, "get_ticks", lambda: 1000)
+    assert skin._released(button) == 0.0
+    button.held = False
+    assert skin._released(button) == 1.0
+    monkeypatch.setattr(pygame.time, "get_ticks", lambda: 1000 + skin.PRESSED_FLASH // 2)
+    assert 0.0 < skin._released(button) < 1.0
+    monkeypatch.setattr(pygame.time, "get_ticks", lambda: 1000 + skin.PRESSED_FLASH)
+    assert skin._released(button) == 0.0

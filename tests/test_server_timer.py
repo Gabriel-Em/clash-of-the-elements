@@ -293,8 +293,8 @@ async def test_own_decisions_are_made_at_once_when_the_turn_runs_out():
         await server.ask(server.active, m.PlayCard(table.mine("Cataclysm", "hand"), tuple(table.payment("Cataclysm"))))
         assert server.match.decision
 
-        # six mana turn, the card moves, and the turn runs out
-        server.time.advance(6 * 0.16 + 0.5 + 90)
+        # six mana turn, the spell is cast, and the turn runs out
+        server.time.advance(6 * 0.16 + 0.5 + pacing.CAST_TIME + 90)
 
         assert (server.match.turn, server.match.decision) == (2, None)
         # the first two effects each returned a card, and the new turn drew one
@@ -326,7 +326,8 @@ async def test_answer_to_a_decision_that_is_over_is_not_taken_for_the_next_one()
         order = server.match.decision
         await server.ask(server.waiting, m.Answer(order.options, order.number))
         first = server.match.decision
-        server.time.advance(1.25 + 20)
+        # the shield of the first breaks before it is asked about
+        server.time.advance(1.25 + pacing.BREAK_TIME + 20)
         second = server.match.decision
         assert (second.kind, second.source) == (DecisionKind.REVEAL_SAFEGUARD, order.options[1])
 

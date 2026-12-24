@@ -89,6 +89,8 @@ class MatchMoves:
         # an attack on the opponent has been let go on their portrait, and was not sent yet or is not settled
         self.aimed_at_player = False
         self._refusal_left = 0.0
+        # a move was refused, and the card that was let go has not yet been sent back for it
+        self._just_refused = False
         self._advanced: MatchView | None = None
         # the number of the creature that was let go on what it attacks, or on the guard, and was not settled yet
         self.committed: dict[int, int] = {}
@@ -396,6 +398,12 @@ class MatchMoves:
 
     def refuse(self, reason: str | None) -> None:
         self.refusal, self._refusal_left = reason, REFUSAL_TIME
+        self._just_refused = reason is not None
+
+    def take_refused(self) -> bool:
+        """Whether the last move was refused since this was last asked."""
+        refused, self._just_refused = self._just_refused, False
+        return refused
 
     def _attack(self, attacker: int, on: tuple[Hashable, ...]) -> None:
         self.aimed_at_player = on == (Area.OPPONENT,)

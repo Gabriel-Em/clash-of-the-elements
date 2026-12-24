@@ -7,7 +7,7 @@ from dataclasses import dataclass, field, replace
 
 import pygame
 
-from clash.cards import Card, Zone, load_cards
+from clash.cards import Card, CardType, Zone, load_cards
 from clash.client import layout, style
 from clash.client.keywords import Shown, keywords_now, keywords_of
 from clash.client.layout import OPPONENT_ZONES, OWN_ZONES, PlacedCard
@@ -88,6 +88,8 @@ class InPlace:
 
 # of the cards under the top one of a deck's pile
 DECK_SHADOW = "#606a78"
+# a spell that has been cast, which lies in the battle zone until it has resolved
+EMPTIED_SPELL = "#8d929c"
 
 def pulse() -> float:
     """From 0 to 1 and back."""
@@ -189,11 +191,29 @@ class Board:
                 if placed.view.uid in lit and (rect := in_place.moving.get(placed.view.uid, placed.rect))
             ]
             if len(joined) > 1:
-                _draw_rail(painter, [(rect, controls.rails.grown(own, uid)) for uid, rect in joined], own)
+                rails = controls.rails
+                cards = [(rect, rails.grown(own, uid)) for uid, rect in joined]
+                level = _draw_rail(painter, cards, own)
+                for uid, rect in joined:
+                    edge = rect.centerx, rect.bottom if own else rect.top
+                    rails.remember(own, uid, (edge, (rect.centerx, level)))
+                    if flash := rails.flash(own, uid):
+                        # its mark flashes as the line reaches it
+                        placed = next(placed for placed in shown if placed.view.uid == uid)
+                        moved = replace(placed, rect=rect)
+                        mark = _mark_place(moved, 0).center
+                        painter.light("glow", mark, (70, 70), 0, flash, style.CYAN)
+                        painter.light("spark", mark, (56, 56), 45 * flash, flash, "white")
+            for path, out in controls.rails.fading(own):
+                # on and off as it goes out
+                if int(out * 14) % 3:
+                    for start, end in zip(path, path[1:]):
+                        _draw_wire(painter, start, end, 1 - out)
 
 
-def _draw_rail(painter: Painter, cards: Sequence[tuple[pygame.Rect, float]], own: bool) -> None:
-    """Each card with how far the line to it has grown: from a card that is on it, down, across and up into it."""
+def _draw_rail(painter: Painter, cards: Sequence[tuple[pygame.Rect, float]], own: bool) -> int:
+    """Each card with how far the line to it has grown: from a card that is on it, down, across and up into it.
+    Returns the height of the line along the row."""
     level = (
         max(rect.bottom for rect, _ in cards) + RAIL_ROOM if own else min(rect.top for rect, _ in cards) - RAIL_ROOM
     )
@@ -216,22 +236,29 @@ def _draw_rail(painter: Painter, cards: Sequence[tuple[pygame.Rect, float]], own
         start = min(there or [root], key=lambda other: abs(other.centerx - rect.centerx))
         path = [(start.centerx, level), (rect.centerx, level), edge(rect)]
         _draw_path(painter, path if there else [edge(start), *path], grown)
+    return level
 
 
 def _draw_path(painter: Painter, points: Sequence[tuple[int, int]], share: float) -> None:
-    """This much of the way along the points."""
+    """This much of the way along the points, with sparks at its end while it grows."""
     legs = [(pygame.Vector2(start), pygame.Vector2(end)) for start, end in zip(points, points[1:])]
     left = share * sum(start.distance_to(end) for start, end in legs)
+    tip = None
     for start, end in legs:
         length = start.distance_to(end)
         if left <= 0 or not length:
             continue
         reached = start.lerp(end, min(1.0, left / length))
         _draw_wire(painter, (round(start.x), round(start.y)), (round(reached.x), round(reached.y)))
+        tip = reached
         left -= length
+    if tip is not None and 0.0 < share < 1.0:
+        turn = pygame.time.get_ticks() / 4
+        painter.light("spark", tuple(tip), (46, 46), turn, 1.0, "white")
+        painter.light("glow", tuple(tip), (60, 60), 0, 0.9, style.CYAN)
 
 
-def _draw_wire(painter: Painter, start: tuple[int, int], end: tuple[int, int]) -> None:
+def _draw_wire(painter: Painter, start: tuple[int, int], end: tuple[int, int], strength: float = 1.0) -> None:
     """A straight line of light, made of short pieces: one image stretched over its length would fade at the ends."""
     begin, step = pygame.Vector2(start), pygame.Vector2(end) - start
     if not step.length():
@@ -240,8 +267,8 @@ def _draw_wire(painter: Painter, start: tuple[int, int], end: tuple[int, int]) -
     count = max(1, round(step.length() / 30))
     for index in range(count):
         middle = begin + step * ((index + 0.5) / count)
-        painter.light("glow", middle, (step.length() / count * 3.2, 20), angle, 0.8, style.CYAN)
-        painter.light("glow", middle, (step.length() / count * 2.6, 7), angle, 1.0, "#dffaff")
+        painter.light("glow", middle, (step.length() / count * 3.2, 20), angle, 0.8 * strength, style.CYAN)
+        painter.light("glow", middle, (step.length() / count * 2.6, 7), angle, strength, "#dffaff")
 
 
 class GraveyardView:
@@ -474,6 +501,9 @@ def _draw_card(
     face_down = card.safeguard_number is not None and not is_revealed
     if shown is not None and not face_down:
         printed = collection()[shown]
+        if placed.zone is Zone.BATTLE and printed.type is CardType.SPELL and color == "white":
+            # a spell that has been cast lies there emptied until it has resolved
+            color = EMPTIED_SPELL
         cost = state.cost if state and placed.zone is Zone.HAND else None
         # only a creature of the battle zone has a state to show on it
         state = state if placed.zone is Zone.BATTLE else None

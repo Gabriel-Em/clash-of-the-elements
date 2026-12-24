@@ -24,6 +24,7 @@ A change that can be played comes with the positions that test it, and they are 
 - [Searching, looking and discarding](#searching-looking-and-discarding)
 - [Circuits and auras](#circuits-and-auras)
 - [Layout and end of the match](#layout-and-end-of-the-match)
+- [Animations](#animations)
 
 ## Attacking and blocking
 
@@ -54,6 +55,7 @@ A change that can be played comes with the positions that test it, and they are 
 | `lydia_with_three` | Returning two of three creatures | Summon Lydia Von Stein | Choose 2 with the counter, then `Confirm` |
 | `lydia_with_one` | Fewer creatures than asked for | Summon Lydia Von Stein | The one creature is taken with `Confirm` |
 | `lydia_with_none` | No creature to return | Summon Lydia Von Stein | No choice, she is just summoned |
+| `mass_returns` | Several creatures returned at once | Summon June, then play Tsunami | June returns the other creatures of 3000 or less on both sides, Spark Skitterer of yours too: a ring of light spreads from June and each is lifted, turned over into its full card and sent as the ring reaches it, the nearest first. Tsunami then sweeps what is left up in a wave from left to right. Flux and Eliondrox stay for June |
 | `revive_chain` | Choices in a row | Summon Ejzif, revive Ejzif, then Murriephan, then return a mana card | The graveyard tray opens and closes for each, and a choice on the board follows those in the tray |
 
 ## Engaging and readying
@@ -125,3 +127,31 @@ A Circuit creature's mark is lit and a line joins the working ones of a side whi
 | Position | Tests | Do | Expect |
 |---|---|---|---|
 | `crowded_board` | 12 creatures a side, 20 cards in hand, 25 mana, 9 safeguards, 40 cards in each graveyard | Point at, pick and attack in crowded zones, open the graveyards, resize the window | Everything can be reached and reads well at every size |
+
+## Animations
+
+Where each animation of a match can be seen played for real. The viewer (`tools/gpu.sh tools.animations`) plays each of them alone, over and over; these positions show them in play, where something may bother that the viewer doesn't show.
+
+| Animation | Positions |
+|---|---|
+| A creature summoned, flashing into its card of the battle zone | any with a creature in hand, e.g. `big_attackers` |
+| A card played into mana, condensing | any in the mana phase, e.g. `reckless` after the turn passes |
+| A card from the top of a deck into mana, shown and condensing | `top_of_deck` |
+| A spell cast, shown large and released | `removal_spells`, `mass_returns`, `power_for_a_turn` |
+| An attack, block or effect's line, with the light that runs along it | `blocking`, `removal_spells` |
+| The shield of a broken safeguard breaking | `safeguard_active`, `double_breaker_order`, `big_attackers` (Crush) |
+| A card played free from a broken safeguard, sprung | `safeguard_active`, `spells_from_safeguards`, `engage_from_safeguards` |
+| Two creatures clashing in a battle | `wins_battles`, `blocking` |
+| A destroyed creature shattering into a ghost | `destroyed_in_turn`, `removal_spells` |
+| A creature returned to a hand, lifted and turned over | `revive_and_return` (Spiral Surge) |
+| Several returned at once, reached by a ripple; Tsunami's wave | `mass_returns` |
+| A creature put into mana without being destroyed, drawn into it | `safeguard_active` (Decadence of Life) |
+| Mana returned to a hand | `draw_and_mana_denial` (Trade-Wind Toll) |
+| A creature revived from a graveyard, rising | `revive_and_return`, `rockoz_dies`, `revive_chain` |
+| Power given or taken, with chevrons and a count | `power_for_a_turn`, `lords` |
+| Creatures engaged or readied by an effect, swept | `engage_and_ready` |
+| A Circuit's line, with sparks, flashes and flickering out | `circuit_relays`, `circuit_broken` |
+| Cards drawn, dealt and shuffled | `searching` (shuffle), `draw_and_mana_denial` (draws) |
+| A Reckless creature rocking | `reckless` |
+| The portraits of a direct attack sliding in | `direct_attack` |
+| A card that waits for the server, a pressed button, a refused card shaking | any; a refusal in `live_numbers` by dropping a card where it can't go |
