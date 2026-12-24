@@ -224,7 +224,7 @@ def test_faces_follow_the_zones():
         Zone.HAND: Face.FULL,
         Zone.BATTLE: Face.COMPACT,
         Zone.MANA: Face.MANA,
-        Zone.GRAVEYARD: Face.COMPACT,
+        Zone.GRAVEYARD: Face.FULL,
     }
 
 

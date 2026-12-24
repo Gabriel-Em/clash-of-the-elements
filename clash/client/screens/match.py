@@ -1,7 +1,7 @@
 import math
 import time
 from collections import deque
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 
 import pygame
@@ -77,8 +77,10 @@ QUESTION_HOLD = 0.4
 # what lies behind the ribbon, such as the middle line of the arena, hardly shows through it
 RIBBON_OPACITY = 0.95
 # in seconds: how often a creature that has to attack shakes and for how long, then how far in pixels and how fast
-SHAKE_EVERY, SHAKE_TIME = 2.0, 0.5
-SHAKE_REACH, SHAKES_A_SECOND = 7, 9
+# a creature that has to attack rocks, again and again: how often, for how long, by how many degrees at first, and how
+# many times a second it swings to each side and back
+SHAKE_EVERY, SHAKE_TIME = 4.0, 0.9
+SHAKE_REACH, SHAKES_A_SECOND = 8.0, 3.0
 # how much faster everything is shown with fast animations
 FAST_SPEED = 1.6
 # of every frame, for making images of cards before they appear
@@ -194,6 +196,7 @@ class MatchScreen(Screen):
     def _play(self, steps: list[Step], view: MatchView) -> None:
         """Shows the steps, after the ones that are still running. The view is the one that the server sent."""
         chose_in_tray = bool(self.controls.choice and self.controls.choice.in_tray)
+        self._take_over_arrows(steps)
         self.controls.start_animations()
         self._end_question()
         self._apply_motion()
@@ -221,6 +224,19 @@ class MatchScreen(Screen):
 
 
 
+
+    def _take_over_arrows(self, steps: Sequence[Step]) -> None:
+        """The arrows that the player let go of stay whole until the step that shows them, which doesn't grow them
+        again. If no step shows them, they are gone."""
+        committed, self.controls.committed_arrows = self.controls.committed_arrows, ()
+        for source, targets, waiting in committed:
+            shown = next((s for s in steps if isinstance(s, Arrow) and s.shows(source, targets)), None)
+            if shown is None:
+                continue
+            shown.whole = True
+            if waiting:
+                for step in steps[: steps.index(shown)]:
+                    step.committed += ((source, targets),)
 
     def _apply_motion(self) -> None:
         """How what happens is shown follows the preferences, which can change at any time."""
@@ -617,7 +633,9 @@ class MatchScreen(Screen):
         self.controls.shaking_for += seconds
         # with reduced motion the lines of the Circuits are whole at once
         self.controls.rails.tick(GROW_TIME if self._stage.calm else shown_seconds)
-        self.controls.shake = 0 if self._stage.calm else _shake(self.controls.shaking_for)
+        turned, glow = _shake(self.controls.shaking_for)
+        # with reduced motion it only glows
+        self.controls.shake, self.controls.shake_glow = 0.0 if self._stage.calm else turned, glow
         shown = self._stage.view
         self._stage.advance(seconds)
         self.overlays.slide_portraits(shown_seconds)
@@ -707,7 +725,7 @@ class MatchScreen(Screen):
         revealed = self.revealed_card()
         if revealed is None:
             return None
-        progress = 1.0 if self._stage.calm else smooth(min(1.0, self._reveal_time / REVEAL_TIME))
+        progress = self._reveal_progress()
         if progress >= 1.0:
             return revealed
         slot = next(placed for placed in self.board.cards if placed.view.uid == revealed.view.uid)
@@ -718,6 +736,24 @@ class MatchScreen(Screen):
         rect = pygame.Rect((0, 0), size)
         rect.center = tuple(round(a + (b - a) * progress) for a, b in zip(slot.rect.center, revealed.rect.center))
         return PlacedCard(revealed.view, Zone.SAFEGUARDS, rect, size, Face.FULL, slot.angle * (1 - progress))
+
+    def _turned(self, painter: Painter, shown: PlacedCard | None, revealed: PlacedCard) -> PlacedCard | None:
+        """A revealed safeguard turns over on its way: its back narrows to an edge in the first half, which is drawn
+        here, and its face widens from there, which is returned to be drawn."""
+        progress = self._reveal_progress()
+        if shown is None or progress >= 1.0:
+            return shown
+        size = max(1, round(shown.size[0] * abs(math.cos(math.pi * progress)))), shown.size[1]
+        if progress < 0.5:
+            number = revealed.view.safeguard_number or 0
+            painter.safeguard(number, shown.rect.center, size, shown.angle, made_for=revealed.size[0])
+            return None
+        rect = pygame.Rect((0, 0), size)
+        rect.center = shown.rect.center
+        return PlacedCard(shown.view, shown.zone, rect, size, shown.face, shown.angle)
+
+    def _reveal_progress(self) -> float:
+        return 1.0 if self._stage.calm else smooth(min(1.0, self._reveal_time / REVEAL_TIME))
 
     # drawing
 
@@ -860,8 +896,9 @@ class MatchScreen(Screen):
                 if self._dropped and self._dropped.view.uid == revealed.view.uid:
                     shown, made_for = self._dropped, None
                 else:
-                    shown, made_for = self._reveal_flight(), revealed.size[0]
-                _draw_lifted(painter, shown, self._cards, style.GOLD, 0.6 + 0.4 * pulse(), made_for=made_for)
+                    shown, made_for = self._turned(painter, self._reveal_flight(), revealed), revealed.size[0]
+                if shown:
+                    _draw_lifted(painter, shown, self._cards, style.GOLD, 0.6 + 0.4 * pulse(), made_for=made_for)
         if carried:
             # a Defender over a guard glows as the guard does, as it covers most of it
             blocking = self.controls.moves.would_block
@@ -989,13 +1026,14 @@ class MatchScreen(Screen):
 
 
 
-def _shake(seconds: float) -> int:
-    """How far to the side a creature that has to attack is, this long after it began to shake: a short shake that dies
-    down, again and again."""
+def _shake(seconds: float) -> tuple[float, float]:
+    """How far a creature that has to attack is turned, in degrees, this long after it began to rock, and how strongly
+    it glows red: a short rocking that dies down, with a glow that swells and fades, again and again."""
     since = seconds % SHAKE_EVERY
     if since >= SHAKE_TIME:
-        return 0
-    return round(SHAKE_REACH * (1 - since / SHAKE_TIME) * math.sin(since * SHAKES_A_SECOND * 2 * math.pi))
+        return 0.0, 0.0
+    share = since / SHAKE_TIME
+    return SHAKE_REACH * (1 - share) * math.sin(since * SHAKES_A_SECOND * 2 * math.pi), math.sin(math.pi * share)
 
 
 

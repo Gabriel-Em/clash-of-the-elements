@@ -212,7 +212,7 @@ def place_side(side: SideView, own: bool, cards: Mapping[int, Card]) -> list[Pla
             replace(placed, fallen_power=fallen.get(placed.view.uid))
             for placed in _place_battle(battle_row(side), zones[Zone.BATTLE])
         ),
-        *_row(pile, Zone.GRAVEYARD, zones[Zone.GRAVEYARD], BACK_ROW_WIDTH, Face.COMPACT, 0, True),
+        *_row(pile, Zone.GRAVEYARD, zones[Zone.GRAVEYARD], BACK_ROW_WIDTH, Face.FULL, 0, True),
     ]
 
 

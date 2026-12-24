@@ -65,6 +65,11 @@ class Button:
     waits: bool = False
 
 
+# an arrow that the player has let go of: the card it starts from, what it points at (nothing for the opponent), and
+# whether it stays drawn while the answer of the server is awaited
+type CommittedArrow = tuple[int, tuple[int, ...], bool]
+
+
 class MatchControls:
     def __init__(
         self, cards: Mapping[int, Card], view: MatchView, send: Callable[[m.Request], None], confirm: Confirm
@@ -76,10 +81,13 @@ class MatchControls:
         self.paused = False
         # what was sent last
         self.last_request: m.Request | None = None
+        # the arrows of what was sent last, until the step that shows them takes them over
+        self.committed_arrows: tuple[CommittedArrow, ...] = ()
         # while animations are running
         self.busy = False
-        # how far to the side the creatures that have to attack are at the moment, as they shake
-        self.shake = 0
+        # how far the creatures that have to attack are turned at the moment, in degrees, as they rock, and how strongly
+        # they glow red meanwhile
+        self.shake, self.shake_glow = 0.0, 0.0
         # in seconds, since they last began to
         self.shaking_for = 0.0
         # the lines of the Circuits, whole for what is joined already
@@ -124,6 +132,7 @@ class MatchControls:
     def refused(self) -> None:
         """The server refused the last request, so nothing has changed."""
         self.waiting = False
+        self.committed_arrows = ()
         if self.choice and self.choice.chained:
             self.selected = []
         if not self.choice and not self.busy:
@@ -292,7 +301,27 @@ class MatchControls:
     def send(self, request: m.Request) -> None:
         self.waiting = True
         self.last_request = request
+        self.committed_arrows = self._arrows_of(request)
         self._send_request(request)
+
+    def _arrows_of(self, request: m.Request) -> tuple[CommittedArrow, ...]:
+        """What the player aimed at for the request. A Defender that blocks is no arrow while it is dropped, so its line
+        to the attacker only comes with the block."""
+        decision = self.view.decision
+        match request:
+            case m.AttackCreature(attacker=attacker, target=target):
+                return ((attacker, (target,), True),)
+            case m.AttackSafeguards(attacker=attacker, safeguards=safeguards):
+                return ((attacker, tuple(safeguards), True),)
+            case m.AttackPlayer(attacker=attacker):
+                return ((attacker, (), True),)
+            case m.Answer(chosen=(blocker,)) if (
+                decision and decision.attack_target is not None and decision.player == self.view.player
+            ):
+                return ((blocker, (decision.source,), False),)
+            case m.Answer(chosen=chosen) if self.choice and self.choice.aimed and not self.choice.in_tray and chosen:
+                return ((self.choice.source, tuple(chosen), True),)
+        return ()
 
     # choices that the player starts
 

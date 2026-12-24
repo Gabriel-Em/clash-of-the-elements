@@ -558,7 +558,7 @@ class GameServer:
                 ongoing.clock.ask(event.decision.player)
         if not ongoing.match.decision:
             ongoing.clock.ask(None)
-        ongoing.clock.hold(pacing.animation_seconds(events))
+        ongoing.clock.hold(pacing.animation_seconds(events, self.cards))
         self._send_clock(ongoing)
 
     def _end_match(self, ongoing: OngoingMatch) -> None:

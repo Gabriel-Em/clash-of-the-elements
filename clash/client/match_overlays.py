@@ -3,15 +3,17 @@ the guards that a Defender is dragged to, the portraits that a direct attack mee
 
 from __future__ import annotations
 
+import math
+from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, cast
 
 import pygame
 
 from clash.client import layout, style
 from clash.client import match_texts as texts
-from clash.client.animation import Arrow, AttackLine, draw_arrow
-from clash.client.board import DEFENDED, TARGET, Board, pulse
-from clash.client.layout import round_at
+from clash.client.animation import Arrow, AttackLine, draw_arrow, draw_charge
+from clash.client.board import ATTACKER, DEFENDED, TARGET, Board, pulse
+from clash.client.layout import PlacedCard, round_at
 from clash.client.match_moves import Area
 from clash.client.painter import Painter
 from clash.client.style import Typeface
@@ -22,8 +24,12 @@ from clash.rules import AttackTarget
 if TYPE_CHECKING:
     from clash.client.screens.match import MatchScreen
 
-# in seconds, for the portrait to come in and go out
-PORTRAIT_TIME = 0.25
+# in seconds, how often light runs along an attack while the opponent decides whether to block
+WAITING_PULSE = 1.4
+# in seconds, for the portrait to come in and go out; long enough for it to be seen settling back
+PORTRAIT_TIME = 0.35
+# how far the portrait goes past its place as it comes in: the larger, the farther (about 5 percent of its way)
+PORTRAIT_PAST = 1.2
 # how far the light around a guard and around a portrait reaches, as for cards: a soft one and a tight one
 GUARD_LIGHT, GUARD_EDGE_LIGHT = 22, 8
 # the light around the opponent's portrait while the arrow is on it, as reach and strength: wide and not at full
@@ -38,6 +44,8 @@ class Overlays:
         self._screen = screen
         # by whether it is the player's own: how far the portrait has come, from 0 out of view to 1 at rest
         self.portrait = {False: 0.0, True: 0.0}
+        # and whether it is coming in, rather than going out
+        self._coming = {False: False, True: False}
         # a direct attack is being shown or settled
         self.direct_attack = False
         # the line of an attack that stays once everything has been shown, such as while its attacker's effect asks
@@ -58,9 +66,18 @@ class Overlays:
         aiming = moves.aiming and Area.OPPONENT in moves.open_targets
         return attacking and (direct or sent or asked or aiming)
 
+    def portrait_place(self, own: bool) -> float:
+        """Where the portrait is on its way, from 0 out of view to 1 at rest: coming in, it goes a little past its place
+        and settles back once; going out, it starts and ends gently."""
+        come = self.portrait[own]
+        if not self._coming[own]:
+            return smooth(come)
+        return 1 + (PORTRAIT_PAST + 1) * (come - 1) ** 3 + PORTRAIT_PAST * (come - 1) ** 2
+
     def slide_portraits(self, seconds: float) -> None:
         for own in (False, True):
             goal = 1.0 if self.portrait_wanted(own) else 0.0
+            self._coming[own] = bool(goal)
             step = seconds / PORTRAIT_TIME
             come = self.portrait[own]
             if self._screen.app.preferences.reduced_motion:
@@ -84,9 +101,19 @@ class Overlays:
         decision = board.view.decision
         if decision and decision.attack_target and not self._screen.is_showing_events and decision.source in placed:
             start = placed[decision.source].rect.center
+            # while the opponent decides, light keeps running along the attack, which is still going on
+            undecided = decision.player != board.view.player and not self._screen.app.preferences.reduced_motion
             for end in self.incoming_ends(board):
                 draw_arrow(painter, start, end, 1.0)
+                if undecided:
+                    at = pygame.time.get_ticks() / 1000 / WAITING_PULSE % 1
+                    draw_charge(painter, start, end, smooth(at), ATTACKER.color, 0.6 * math.sin(math.pi * at))
         step = self._screen.stage.current
+        controls = self._screen.controls
+        # what the player let go of, until the step that shows it
+        waiting = [(s, t) for s, t, drawn in controls.committed_arrows if drawn] if controls.waiting else []
+        for source, targets in (*waiting, *(step.committed if step else ())):
+            self._draw_whole(painter, placed, source, targets)
         line = step.attack if step else self.attack
         declaring = isinstance(step, Arrow) and line and step.is_between(*line[:2])
         # the decision to block draws the line of the attack itself
@@ -106,6 +133,20 @@ class Overlays:
                 draw_arrow(painter, placed[choice.source].rect.center, placed[target].rect.center, 1.0)
         if aimed := self.choice_arrow(board, mouse):
             draw_arrow(painter, *aimed, 1.0)
+
+    @staticmethod
+    def _draw_whole(
+        painter: Painter, placed: Mapping[int, PlacedCard], source: int, targets: Sequence[int]
+    ) -> None:
+        """An arrow of the player's, from a card to others, or to the opponent."""
+        if source not in placed:
+            return
+        start = placed[source].rect.center
+        for target in targets:
+            if target in placed:
+                draw_arrow(painter, start, placed[target].rect.center, 1.0)
+        if not targets:
+            draw_arrow(painter, start, layout.portrait(False).center, 1.0)
 
     def choice_arrow(
         self, board: Board, mouse: tuple[int, int] | None
@@ -151,7 +192,7 @@ class Overlays:
         for guard in self.guards(board):
             if isinstance(guard, layout.Round):
                 # a circle over the portrait, which is where it is now, and looks as the other guards do
-                center = layout.portrait(True, smooth(self.portrait[True])).center
+                center = layout.portrait(True, self.portrait_place(True)).center
                 guard = round_at(center, guard.width)
                 self.draw_round_guard(painter, guard, color)
             else:
@@ -179,7 +220,7 @@ class Overlays:
         for own in (False, True):
             if self.portrait[own] <= 0:
                 continue
-            rect = layout.portrait(own, smooth(self.portrait[own]))
+            rect = layout.portrait(own, self.portrait_place(own))
             reachable = not own and moves.aiming and Area.OPPONENT in moves.open_targets
             if reachable and moves.over is not Area.OPPONENT:
                 under = rect.radius - AIMED_LIGHT_UNDER

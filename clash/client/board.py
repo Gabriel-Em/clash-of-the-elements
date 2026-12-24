@@ -82,7 +82,12 @@ class InPlace:
     moving: Mapping[int, pygame.Rect | None] = field(default_factory=dict)
     # the backs of the opponent's hand, as center, size and angle, while cards leave it or come to it
     backs: Sequence[tuple[tuple[float, float], tuple[float, float], float]] | None = None
+    # by whether it is the player's own: what draws the pile of a deck instead of the board, such as a shuffle
+    decks: Mapping[bool, Callable[[], None]] = field(default_factory=dict)
 
+
+# of the cards under the top one of a deck's pile
+DECK_SHADOW = "#606a78"
 
 def pulse() -> float:
     """From 0 to 1 and back."""
@@ -139,9 +144,9 @@ class Board:
         for (x, y), size, angle in backs:
             painter.card(None, layout.Face.COMPACT, (x, y - hand_lift), size, angle, color=shade)
         _draw_zone_lights(painter, controls)
-        for side, zones in ((self.view.opponent, OPPONENT_ZONES), (self.view.own, OWN_ZONES)):
+        for own, side, zones in ((False, self.view.opponent, OPPONENT_ZONES), (True, self.view.own, OWN_ZONES)):
             _draw_places(painter, zones)
-            _draw_deck(painter, zones[Zone.DECK], side.deck_count, shade)
+            _draw_deck(painter, zones[Zone.DECK], side.deck_count, shade, in_place.decks.get(own))
 
         shown = [placed for placed in self.cards if placed.view.uid not in hidden]
         # a card of the hand that the mouse raises comes over everything of the board, the counts too
@@ -298,12 +303,17 @@ def _draw_places(painter: Painter, zones: Mapping[Zone, pygame.Rect]) -> None:
         painter.image(f"icons/{icon}.png", mark, opacity=0.18)
 
 
-def _draw_deck(painter: Painter, rect: pygame.Rect, count: int, shade: str) -> None:
+def _draw_deck(
+    painter: Painter, rect: pygame.Rect, count: int, shade: str, pile: Callable[[], None] | None = None
+) -> None:
+    """The pile is drawn by something else if given, and the count lies over it."""
     size = layout.card_size(layout.BACK_ROW_WIDTH)
     top_card = layout.deck_top(rect, count)
-    for card in layout.deck_pile(rect, count):
+    if pile:
+        pile()
+    for card in () if pile else layout.deck_pile(rect, count):
         # the bottom of the pile is darker
-        color = "white" if card == top_card else "#606a78"
+        color = "white" if card == top_card else DECK_SHADOW
         painter.card(None, layout.Face.COMPACT, card.center, size, color=_shaded(color, shade))
     _draw_count(painter, top_card, count, shade)
 
@@ -439,9 +449,12 @@ def _draw_card(
         highlight = ATTACKER if placed.view.uid == controls.choice.source else None
     if is_raised:
         placed = layout.raised(placed)
-    if placed.view.uid in controls.must_attack:
-        placed = replace(placed, rect=placed.rect.move(controls.shake, 0))
+    restless = placed.view.uid in controls.must_attack
+    if restless:
+        placed = replace(placed, angle=placed.angle + controls.shake)
     card, center, size = placed.view, placed.rect.center, placed.size
+    if restless and controls.shake_glow:
+        painter.halo(center, size, style.DANGER, 22, placed.angle, 0.8 * controls.shake_glow)
 
     if highlight:
         strength = highlight.strength * (0.6 + 0.4 * pulse() if highlight.pulses else 1.0)

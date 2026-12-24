@@ -200,6 +200,16 @@ class Painter:
         rect.center = round(center[0]), round(center[1])
         self._draw(texture, rect, angle, strength, color)
 
+    def shadow(self, center: Point, size: Point, reach: int, angle: float = 0.0, strength: float = 1.0) -> None:
+        """A soft dark patch the shape of a rectangle, as a card casts on the board when it is lifted off it: it darkens
+        what is below instead of adding light to it."""
+        inner = max(1, round(size[0] / HALO_DETAIL)), max(1, round(size[1] / HALO_DETAIL))
+        soft = max(1, round(reach / HALO_DETAIL))
+        texture = self._texture(("halo", inner, soft, False), lambda: _halo(inner, soft, False))
+        rect = pygame.Rect(0, 0, round(size[0] + 2 * reach), round(size[1] + 2 * reach))
+        rect.center = round(center[0]), round(center[1])
+        self._draw(texture, rect, angle, strength, style.SHADE)
+
     def nine_slice(
         self, name: str, rect: pygame.Rect, border: int, opacity: float = 1.0, color: Color = "white"
     ) -> None:

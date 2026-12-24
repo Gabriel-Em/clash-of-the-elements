@@ -5,18 +5,21 @@ the way between two boards.
 """
 
 import math
+import random
 from collections import deque
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from enum import StrEnum
 from itertools import groupby
 
 import pygame
 
-from clash.cards import Card, Zone
+from clash.cards import Card, Element, Zone
 from clash.client import layout, style
 from clash.client.board import (
     ATTACKED,
     ATTACKER,
+    DECK_SHADOW,
     GRANTED,
     Board,
     Highlight,
@@ -29,7 +32,7 @@ from clash.client.board import (
 from clash.client.card_faces import Face
 from clash.client.layout import OPPONENT_ZONES, OWN_ZONES, PlacedCard
 from clash.client.match_events import apply_event, describe_event
-from clash.client.painter import Painter
+from clash.client.painter import Painter, Point
 from clash.client.style import Typeface
 from clash.client.timeline import Part, Timeline, smooth
 from clash.protocol.pacing import (
@@ -37,14 +40,23 @@ from clash.protocol.pacing import (
     BANNER_TIME,
     BATTLE_TIME,
     DEAL_TIME,
+    DECK_CONDENSE_TIME,
     FIRST_PLAYER_TIME,
     LOOK_HOLD_TIME,
+    MANA_PLAY_TIME,
     MOVE_TIME,
     PAY_TIME,
     ROTATE_TIME,
     SHINE_TIME,
     SHOW_FLY_TIME,
     SHOW_HOLD_TIME,
+    SHUFFLE_TIME,
+    arrival_seconds,
+    arrives,
+    condenses_from_deck,
+    departs,
+    departure_seconds,
+    is_mana_play,
     is_shown,
     together,
 )
@@ -87,6 +99,11 @@ BANNER_WIDTH, BANNER_MARGIN = 900, 110
 BANNER_TITLE = 46
 # the trail at the tip of an arrow, and how far its brightest point lies ahead of its middle, in widths
 TRAIL_SIZE, TRAIL_HEAD = (170, 86), 0.256
+# the parts of the step of an arrow by which light has run along it to its tip, or it has grown to it, and by which
+# the flash where it arrives is over: for one that the player drew, which is whole at once, and for one that grows
+ARROW_CHARGED, ARROW_GROWN = (0.5, 0.8), (0.4, 0.7)
+# how many pieces of the line light up behind the pulse
+CHARGE_TAIL = 6
 # for a card that the player let go of to go back where it lies; only shown to that player, so kept short, and shorter
 # the nearer it was let go: it takes this long at most, at least `RETURN_LEAST`, and otherwise as many seconds as it
 # flies pixels over `RETURN_SPEED`
@@ -95,6 +112,66 @@ RETURN_TIME, RETURN_LEAST, RETURN_SPEED = 0.3, 0.12, 2500
 SHOW_GAP = 24
 # for a broken safeguard to grow from where it lies to where the player looks at it
 REVEAL_TIME = 0.35
+# the particles of each element that a creature gives off as it arrives
+ELEMENT_PARTICLES = {
+    Element.FIRE: "ember",
+    Element.WATER: "droplet",
+    Element.EARTH: "leaf",
+    Element.AIR: "swirl",
+    Element.ETHER: "wisp",
+}
+ARRIVAL_PARTICLES = 12
+# a destroyed creature: the part of its shattering in which it cracks before it breaks, how many shards it breaks into,
+# the images of the shards and the colour of its smoke
+SHATTER_BREAK, SHATTER_SHARDS = 0.45, 16
+SHARDS = ("shard", "shard_2", "shard_3", "shard_4")
+SMOKE = "#9aa4b2"
+# what a cracking card darkens to, and the hot middle of its cracks
+CRACKED, CRACK_CORE = "#6a5a58", "#ffd2a0"
+# the ghost of the card that a shattered creature leaves: its colour, how strongly it shows at first, and the part of
+# its way to the graveyard by which it has become solid
+GHOST, GHOST_OPACITY, GHOST_SOLID = "#3a4456", 0.45, 0.6
+# a creature that lifts off the board as it leaves: how many of its element's particles whirl around it, or are drawn
+# into it; how far it rises and how much larger it grows; the parts of its time by which it has lifted off and after
+# which its shadow goes; and how much later the last of several begins than the first
+RECALL_PARTICLES, DRAWN_PARTICLES = 8, 14
+RECALL_RISE, RECALL_GROWTH = 12, 0.08
+RECALL_LIFTED, RECALL_SHADOW_GOES = 0.3, 0.8
+RECALL_STAGGER = 0.2
+# the wave of Tsunami: the part of the time in which it crosses the zone, and the part in which a creature it reaches is
+# swept up; how far it reaches around its front; how high and how tilted it carries a creature; how many drops it
+# throws up at each; and its colours
+WAVE_CROSSES, WAVE_HIT = 0.7, 0.3
+WAVE_REACH = 220
+WAVE_RISE, WAVE_TILT = 22, 8.0
+WAVE_SPRAY = 10
+WATER, FOAM = style.ELEMENTS[Element.WATER], "#d8f0ff"
+# a ripple from the card that returns several creatures: the part of the time in which it reaches its farthest, how
+# far beyond that creature it goes, and the part in which a creature it reaches is called back
+RIPPLE_CROSSES, RIPPLE_BEYOND, RIPPLE_HIT = 0.55, 80, 0.45
+# of its way, the part after which it fades, which is beyond the farthest creature
+RIPPLE_FADES = 0.85
+# a card played into mana: the part of its condensing before it begins to change, while the particles come; for the
+# opponent's, the parts of the time in which it comes out of their hand and condenses, and how far in front of their
+# mana it stops
+CONDENSE_LEAD = 0.15
+# of its way into its place, the part after which it lies at its depth among the other mana
+MANA_SETTLES = 0.75
+SHOWN_GAP = 12
+# of the whole time of a card played into mana: the parts in which it comes to where it condenses, and condenses, for
+# the player's own let go over the mana, for one clicked into mana, and for the opponent's; the rest is its way in
+MANA_DROPPED, MANA_CLICKED, MANA_SHOWN = (0.0, 0.62), (0.22, 0.5), (0.3, 0.48)
+# of the way of a card that changes its face as it lifts off, the part during which it does
+LIFT_SHARE = 0.25
+# of the way of a card that leaves a deck: the part in which it turns over, how much larger it grows as it lifts off,
+# and how far its bow takes it off the straight line, as a share of the way and at most
+DECK_TURN_SHARE, LIFT_GROWTH = 0.35, 0.1
+BOW_SHARE, BOW_MOST = 0.12, 70
+# of a shuffle: how many cards of the top of the pile move, the part of it in which they split into two halves, and
+# the part by which they have all come back together
+SHUFFLED_CARDS = 8
+SHUFFLE_SPLIT, SHUFFLE_RIFFLE = 0.3, 0.85
+
 
 # the attacker, what it attacks (none for a player), and whether it is the player's own attack
 type AttackLine = tuple[int, tuple[int, ...], bool]
@@ -126,6 +203,8 @@ class Step:
         self.done = done
         # by uid, powers that the views don't have, such as that of a creature while it blocks
         self.powers: Mapping[int, int] = {}
+        # arrows that the player has let go of and that a later step shows: they stay drawn whole until then
+        self.committed: tuple[tuple[int, tuple[int, ...]], ...] = ()
 
     @property
     def duration(self) -> float:
@@ -162,12 +241,42 @@ class _Pose:
 class Glide(Step):
     """Moves and turns cards to where they lie on the next board."""
 
-    def __init__(self, after: MatchView, duration: float, text: str | None = None, moves: Sequence[CardMoved] = ()):
+    def __init__(
+        self,
+        after: MatchView,
+        duration: float,
+        text: str | None = None,
+        moves: Sequence[CardMoved] = (),
+        cards: Mapping[int, Card] | None = None,
+    ):
+        """Without the cards, none of them changes as it leaves or arrives."""
         cues = ("card_moved", "card_landed") if moves else ("cards_turned", None)
         super().__init__(after, duration, text, cue=cues[0], end_cue=cues[1])
         # not by uid, because cards that the player can't follow have none
         self._moves = tuple(moves)
         self._lifted: PlacedCard | None = None
+        self._cards = cards or {}
+        leaving = departure_seconds(self._moves, self._cards) if cards else 0.0
+        arriving = arrival_seconds(self._moves, self._cards) if cards else 0.0
+        if leaving or arriving:
+            self.timeline = Timeline(
+                *([Part("leave", leaving, "card_leaves")] if leaving else []),
+                Part("play", duration, cues[0]),
+                *([Part("arrive", arriving, "card_changes")] if arriving else []),
+            )
+        # by the index of the move, for a creature that leaves the battle zone: the card as it lay and as it goes,
+        # how it turns, how late it begins and what share of the time is its own
+        self._departures: dict[int, tuple[_Pose, _Pose, Departure, float, float]] = {}
+        # by the index of the move: the card as it has arrived, and as it lies there
+        self._arrivals: dict[int, tuple[_Pose, _Pose]] = {}
+        # the way of their own, if any, in which the card that was played last returns creatures to a hand
+        self.returned_by: Departure | None = None
+        # the battle zone that a wave sweeps across
+        self._swept: pygame.Rect | None = None
+        # the uid of the card whose effect this is, where it lies, from which a ripple spreads to what it returns
+        self.cause: int | None = None
+        # the ripple's middle, how far it reaches, and its colour
+        self._ripple: tuple[pygame.Vector2, float, str] | None = None
 
     def start_from(self, lifted: PlacedCard) -> bool:
         """The card doesn't travel from where it lay but from where the player let go of it. Says whether this step
@@ -205,13 +314,75 @@ class Glide(Step):
             if self._lifted and move.uid == self._lifted.view.uid:
                 # still the card that was let go when it gets there, and only then what lies in that zone
                 end = replace(end, face=start.face)
+            if self._cards and departs(move, self._cards) and start.card is not None:
+                # it turns into what it becomes where it lies, and goes as that: a full card, or a mana card
+                face = end.face if end.card is not None else Face.FULL
+                going = replace(start, face=face, creature=None, dead=False, power=None)
+                kind = self._departure(move, start)
+                if kind is not Departure.SHATTER and not self.calm:
+                    # it has been lifted off the board, and flies from up there; the wave carries it higher, tilted
+                    rise = WAVE_RISE if kind is Departure.WAVE else RECALL_RISE
+                    lifted = start.center + pygame.Vector2(0, -rise)
+                    grown = round(start.size[0] * (1 + RECALL_GROWTH)), round(start.size[1] * (1 + RECALL_GROWTH))
+                    tilt = start.angle + (WAVE_TILT if kind is Departure.WAVE else 0.0)
+                    going = replace(going, center=lifted, size=grown, angle=tilt)
+                self._departures[len(self._travels)] = start, going, kind, 0.0, 1.0
+                start = going
+            if self._cards and arrives(move, self._cards) and end.card is not None:
+                # it flies as a full card, a back turning over into it, and changes once it is there
+                landed = replace(end, face=Face.FULL, creature=None)
+                self._arrivals[len(self._travels)] = landed, end
+                end = landed
             self._travels.append((start, end))
             if move.new_uid in new:
                 self._arriving.add(move.new_uid)
 
+        # a wave reaches the creatures as it sweeps across their zone
+        swept = [index for index, poses in self._departures.items() if poses[2] is Departure.WAVE]
+        if swept:
+            owner = self._moves[swept[0]].owner
+            self._swept = (OWN_ZONES if owner == self.after.player else OPPONENT_ZONES)[Zone.BATTLE]
+            for index in swept:
+                lying, going, kind, _, _ = self._departures[index]
+                # when the front of the wave is where it lies
+                reach = (lying.center.x - self._swept.left + WAVE_REACH) / (self._swept.width + 2 * WAVE_REACH)
+                self._departures[index] = lying, going, kind, WAVE_CROSSES * reach, WAVE_HIT
+        # several called back at once are reached by a ripple from the card whose effect it is, the nearest first
+        recalled = [index for index, poses in self._departures.items() if poses[2] is Departure.RECALL]
+        cause = old.get(self.cause) if self.cause is not None else None
+        if len(recalled) > 1 and cause is not None and cause.view.card is not None and not self.calm:
+            middle = pygame.Vector2(cause.rect.center)
+            reach = max(middle.distance_to(self._departures[index][0].center) for index in recalled) + RIPPLE_BEYOND
+            color = style.ELEMENTS[collection()[cause.view.card].element]
+            self._ripple = middle, reach, color
+            for index in recalled:
+                lying, going, kind, _, _ = self._departures[index]
+                reached = RIPPLE_CROSSES * middle.distance_to(lying.center) / reach
+                self._departures[index] = lying, going, kind, reached, min(RIPPLE_HIT, 1 - reached)
+        # creatures that lift off together do so one after the other, from left to right
+        lifted = sorted(
+            (poses[0].center.x, index)
+            for index, poses in self._departures.items()
+            if poses[2] not in (Departure.SHATTER, Departure.WAVE) and self._ripple is None
+        )
+        # one alone has the whole time to itself
+        stagger = RECALL_STAGGER if len(lifted) > 1 else 0.0
+        for rank, (_, index) in enumerate(lifted):
+            lying, going, kind, _, _ = self._departures[index]
+            delay = stagger * rank / max(1, len(lifted) - 1)
+            self._departures[index] = lying, going, kind, delay, 1 - stagger
+        # the cards that leave a deck, by the index of their move
+        self._from_deck = {index for index, move in enumerate(self._moves) if move.source is Zone.DECK}
         self._backs: list[tuple[_Pose, _Pose]] | None = None
         self._make_room_in_hand(before.view, after.view)
         self._arrange(before, old, new, states)
+
+    def _departure(self, move: CardMoved, lying: _Pose) -> Departure:
+        if move.destination is Zone.HAND:
+            return self.returned_by or Departure.RECALL
+        if move.destination is Zone.MANA and not move.destroyed:
+            return Departure.DRAWN
+        return Departure.SHATTER
 
     def _make_room_in_hand(self, view: MatchView, after: MatchView) -> None:
         """The opponent's hand is only backs: those that leave it go from their places, those that come to it go to
@@ -258,23 +429,215 @@ class Glide(Step):
         ]
 
     def draw(self, painter: Painter, progress: float, draw_board: DrawBoard) -> None:
-        progress, opacity = _motion(progress, self.calm)
+        part, done = self.timeline.at(progress * self.duration)
+        if part == "leave":
+            self._draw_moves(painter, 0.0, None, draw_board, leaving=done)
+        elif part == "arrive":
+            self._draw_moves(painter, 1.0, done, draw_board)
+        else:
+            self._draw_moves(painter, done, None, draw_board)
 
-        def between(poses: tuple[_Pose, _Pose]) -> Callable[[], None]:
-            return lambda: _draw_between(painter, *poses, progress, opacity)
+    def _draw_moves(
+        self,
+        painter: Painter,
+        progress: float,
+        arrival: float | None,
+        draw_board: DrawBoard,
+        leaving: float | None = None,
+        shifted: float | None = None,
+        condensing: float | None = None,
+        settling: bool = False,
+    ) -> None:
+        """The cards on their way, and then, once they are there, those that change as they arrive. With reduced motion,
+        a card that changes its zone or its row fades out where it was and in where it goes, and the others still slide
+        to make room, which is a small movement. The cards that make room can be further on their way than those that
+        travel; cards played into mana can be shown condensing where they are; and cards that settle are nearly there,
+        and already lie at their depth, under what covers them."""
+        # how far the travelling cards are, and those that make room, one of which may change its row
+        travelled, seen = _motion(progress, self.calm)
+        flown, opacity = _motion(progress if shifted is None else shifted, self.calm)
+        slid = smooth(progress if shifted is None else shifted)
+
+        def shift(uid: int) -> Callable[[], None]:
+            poses = self._shifts[uid]
+            if uid in self._over:
+                return lambda: _draw_between(painter, *poses, flown, opacity)
+            return lambda: _draw_between(painter, *poses, slid)
 
         # a card that only makes room or turns keeps its depth, so that what lies on top of it stays on top
-        in_place = {uid: between(poses) for uid, poses in self._shifts.items()}
-        moving = {uid: _rect_between(*poses, progress) for uid, poses in self._shifts.items()}
+        in_place = {uid: shift(uid) for uid in self._shifts}
+        moving = {
+            uid: _rect_between(*poses, flown if uid in self._over else slid) for uid, poses in self._shifts.items()
+        }
         moving |= dict.fromkeys(move.new_uid for move in self._moves if move.new_uid is not None)
-        # the cards that the step is about pass over everything until they are where they arrive
-        in_place |= {uid: lambda: None for uid in (*self._arriving, *self._over)}
-        covered = [between(poses) for poses in self._covered]
-        draw_board(self._after, InPlace(in_place, covered, moving=moving, backs=_backs_between(self._backs, progress)))
-        for uid in self._over:
-            between(self._shifts[uid])()
-        for poses in self._travels:
-            _draw_between(painter, *poses, progress, opacity)
+        landed = arrival is not None
+        # the board draws the cards that lie on it once they are there, so that they lie under what covers them
+        travelling = {self._moves[index].new_uid for index in range(len(self._travels))}
+        at_depth = travelling & self._arriving if landed else set()
+        if landed:
+            for index in self._arrivals:
+                uid = self._moves[index].new_uid
+                if uid in at_depth:
+                    in_place[uid] = self._arrival_at(painter, index, arrival)
+        else:
+            # the cards that the step is about pass over everything until they are where they arrive
+            in_place |= {uid: lambda: None for uid in (*self._arriving, *self._over)}
+        if settling:
+            for index, poses in enumerate(self._travels):
+                uid = self._moves[index].new_uid
+                if uid in self._arriving:
+                    at_depth.add(uid)
+                    in_place[uid] = lambda poses=poses: _draw_between(painter, *poses, travelled, seen)
+        covered = [lambda poses=poses: _draw_between(painter, *poses, travelled, seen) for poses in self._covered]
+        draw_board(self._after, InPlace(in_place, covered, moving=moving, backs=_backs_between(self._backs, slid)))
+        if not landed:
+            for uid in self._over:
+                shift(uid)()
+        flown, opacity = travelled, seen
+        for index, poses in enumerate(self._travels):
+            if settling and self._moves[index].new_uid in at_depth:
+                continue
+            if condensing is not None:
+                _draw_condensing(painter, poses, condensing, self.calm, index)
+            elif leaving is not None and index in self._departures:
+                lying, going, kind, delay, span = self._departures[index]
+                _draw_departure(painter, lying, going, kind, (delay, span), leaving, self.calm, index)
+            elif not landed and self._shattered(index) and not self.calm:
+                # the ghost of a shattered creature becomes solid on its way
+                solid = smooth(min(1.0, flown / GHOST_SOLID))
+                ghost = pygame.Color(GHOST).lerp("white", solid)
+                _draw_between(painter, *poses, flown, GHOST_OPACITY + (1 - GHOST_OPACITY) * solid, color=ghost)
+            elif not landed:
+                _draw_travel(painter, *poses, flown, opacity, index in self._from_deck, self.calm)
+            elif self._moves[index].new_uid not in at_depth:
+                if index in self._arrivals:
+                    self._arrival_at(painter, index, arrival)()
+                else:
+                    _draw_between(painter, *poses, 1.0)
+        if leaving is not None and self._swept is not None and not self.calm:
+            _draw_wave(painter, self._swept, leaving)
+        if leaving is not None and self._ripple is not None:
+            _draw_ripple(painter, *self._ripple, leaving)
+        if landed:
+            # the light of an arrival lies over the cards around it
+            for index, (landed_pose, end) in self._arrivals.items():
+                _draw_arrival(painter, landed_pose, end, arrival, self.calm, index, light=True)
+
+    def _shattered(self, index: int) -> bool:
+        return index in self._departures and self._departures[index][2] is Departure.SHATTER
+
+    def _arrival_at(self, painter: Painter, index: int, progress: float) -> Callable[[], None]:
+        landed, end = self._arrivals[index]
+        return lambda: _draw_arrival(painter, landed, end, progress, self.calm, index, light=False)
+
+
+class ManaPlay(Glide):
+    """A card played from a hand into mana condenses into its mana card, its element's particles spiralling into it,
+    and then goes small into its place. The player's own condenses where it was let go; one that was clicked into mana
+    first rises from the hand to the middle of the mana, as if it had been let go there. The opponent's comes out of
+    their hand face up and stops in front of their mana, to be read. All take the same time, as both players see the
+    same play."""
+
+    def __init__(self, after: MatchView, text: str | None, moves: Sequence[CardMoved], cards: Mapping[int, Card]):
+        super().__init__(after, MOVE_TIME, text, moves, cards)
+        self.timeline = Timeline(Part("condense", MANA_PLAY_TIME, "mana_condenses"), Part("in", MOVE_TIME))
+
+    def start(self, before: Board, after: Board) -> None:
+        super().start(before, after)
+        own = self._moves[0].owner == self.after.player
+        dropped = own and self._lifted is not None
+        # where it condenses, as the full card, and the same as its mana card
+        condensing = []
+        for start, end in self._travels:
+            end = replace(end, face=Face.MANA)
+            spot = start if dropped else _condensing_spot(end, own)
+            full = replace(spot, card=end.card, face=Face.FULL, angle=spot.angle if dropped else 0.0)
+            condensing.append((start, full, replace(full, face=Face.MANA), end))
+        self._condensing = condensing
+        total = MANA_PLAY_TIME + MOVE_TIME
+        out, condense = MANA_DROPPED if dropped else MANA_CLICKED if own else MANA_SHOWN
+        self.timeline = Timeline(
+            *([Part("out", total * out, "card_moved")] if out else []),
+            Part("condense", total * condense, "mana_condenses"),
+            Part("in", total * (1 - out - condense)),
+        )
+
+    def draw(self, painter: Painter, progress: float, draw_board: DrawBoard) -> None:
+        part, done = self.timeline.at(progress * self.duration)
+        if part == "out":
+            # face up on its way out of the hand, whose other cards close up meanwhile
+            self._travels = [(start, full) for start, full, _, _ in self._condensing]
+            self._draw_moves(painter, done, None, draw_board, shifted=0.0)
+        elif part == "condense":
+            self._travels = [(full, mana) for _, full, mana, _ in self._condensing]
+            self._draw_moves(painter, 0.0, None, draw_board, shifted=done, condensing=done)
+        else:
+            self._travels = [(mana, end) for _, _, mana, end in self._condensing]
+            # it goes under the mana on its right while it still moves, so that it doesn't jump there once it is still
+            settling = done >= MANA_SETTLES
+            self._draw_moves(painter, done, None, draw_board, shifted=1.0, settling=settling)
+
+
+def _condensing_spot(end: _Pose, own: bool) -> _Pose:
+    """Where a card played into mana that wasn't let go somewhere condenses, as large as a card of a hand: over the
+    middle of the player's own mana, or in front of the opponent's, where it is read."""
+    width, height = layout.card_size(layout.HAND_WIDTH)
+    mana = (OWN_ZONES if own else OPPONENT_ZONES)[Zone.MANA]
+    center = mana.center if own else (mana.centerx, mana.bottom + SHOWN_GAP + height / 2)
+    return replace(end, center=pygame.Vector2(center), size=(width, height))
+
+
+def _draw_condensing(painter: Painter, poses: tuple[_Pose, _Pose], progress: float, calm: bool, seed: int) -> None:
+    """A full card where it is turning into its mana card, its element's particles spiralling into it."""
+    full, mana = poses
+    assert full.card is not None
+    printed = collection()[full.card]
+    color = style.ELEMENTS[printed.element]
+    center, size, made_for = tuple(full.center), full.size, full.size[0]
+    turning = progress if calm else smooth(max(0.0, min(1.0, (progress - CONDENSE_LEAD) / (1 - CONDENSE_LEAD))))
+    for pose, opacity in ((full, 1 - turning), (mana, turning)):
+        painter.card(printed, pose.face, center, size, full.angle, opacity, made_for=made_for)
+    if calm:
+        return
+    glow = math.sin(math.pi * turning)
+    painter.halo(center, size, color, 30, full.angle, 0.7 * glow)
+    image = ELEMENT_PARTICLES[printed.element]
+    drawn = smooth(progress)
+    for number in range(DRAWN_PARTICLES):
+        turn = 2 * math.pi * number / DRAWN_PARTICLES + 2 * math.pi * drawn
+        reach = 1.0 * (1 - drawn) + 0.1
+        x = center[0] + math.cos(turn) * size[0] * reach
+        y = center[1] + math.sin(turn) * size[1] * reach * 0.8
+        side = 44 * (1 - 0.5 * drawn)
+        painter.light(image, (x, y), (side, side), math.degrees(turn), min(1.0, 4 * (1 - drawn)), color)
+
+
+def _draw_travel(
+    painter: Painter,
+    start: _Pose,
+    end: _Pose,
+    progress: float,
+    opacity: float = 1.0,
+    from_deck: bool = False,
+    calm: bool = False,
+) -> None:
+    """A card on its way. One that leaves with another face of the same card than it arrives with, such as a destroyed
+    creature on its way to the graveyard, turns into it as it lifts off. One from a deck lifts off it, turns over early
+    and flies along a slight bow towards the middle of the board."""
+    if from_deck and not calm:
+        turned = min(1.0, progress / DECK_TURN_SHARE)
+        toward = 1 if start.center.y < layout.RIBBON.centery else -1
+        bow = toward * min(BOW_MOST, start.center.distance_to(end.center) * BOW_SHARE) * math.sin(math.pi * progress)
+        lifted = 1 + LIFT_GROWTH * math.sin(math.pi * min(1.0, progress / (2 * DECK_TURN_SHARE)))
+        _draw_between(painter, start, end, progress, opacity, turned, (0.0, bow), lifted)
+        return
+    if start.card is None or start.card != end.card or start.face is end.face:
+        _draw_between(painter, start, end, progress, opacity)
+        return
+    lifted = min(1.0, progress / LIFT_SHARE)
+    if lifted < 1.0:
+        _draw_between(painter, start, replace(end, face=start.face), progress, opacity * (1 - lifted))
+    _draw_between(painter, replace(start, face=end.face), end, progress, opacity * lifted)
 
 
 class Return(Step):
@@ -305,17 +668,30 @@ class Show(Glide):
     """Cards from the top of a deck fly to the middle of the board together, turning face up, stay there to be read and
     then go on to where they lie."""
 
-    def __init__(self, after: MatchView, text: str | None, moves: Sequence[CardMoved]):
-        super().__init__(after, 0.0, text, moves)
+    def __init__(self, after: MatchView, text: str | None, moves: Sequence[CardMoved], cards: Mapping[int, Card]):
+        super().__init__(after, 0.0, text, moves, cards)
+        arriving = arrival_seconds(moves, cards)
+        # cards for mana condense into their mana cards where they are shown, once they have been read
+        self._condenses = any(condenses_from_deck(move) for move in moves)
         self.timeline = Timeline(
             Part("fly", SHOW_FLY_TIME, "cards_shown"),
             Part("hold", SHOW_HOLD_TIME),
+            *([Part("condense", DECK_CONDENSE_TIME, "mana_condenses")] if self._condenses else []),
             Part("land", MOVE_TIME, "card_moved"),
+            *([Part("arrive", arriving, "card_changes")] if arriving else []),
         )
 
     def start(self, before: Board, after: Board) -> None:
         super().start(before, after)
         middle = _in_the_middle([(end, move.card) for move, (_, end) in zip(self._moves, self._travels)])
+        # shown full in the middle, they go on as full cards
+        self._arrivals = {
+            index: (replace(landed, face=Face.FULL), end) for index, (landed, end) in self._arrivals.items()
+        }
+        self._travels = [
+            (start, self._arrivals[index][0] if index in self._arrivals else end)
+            for index, (start, end) in enumerate(self._travels)
+        ]
         # the hand makes room for what leaves it as that flies out, and for what comes to it as that lands
         self._backs_leaving = None
         if self._backs is not None:
@@ -324,6 +700,10 @@ class Show(Glide):
             self._backs = [(place, end) for (_, end), place in zip(self._backs, between)]
         self._to_middle = [(start, shown) for (start, _), shown in zip(self._travels, middle)]
         self._travels = [(shown, end) for shown, (_, end) in zip(middle, self._travels)]
+        # as their mana cards where they were shown, and then on their way
+        self._condensed = [(shown, replace(shown, face=end.face)) for shown, end in self._travels]
+        # they leave the deck on the way to the middle, and go on from there
+        self._to_middle_from_deck, self._from_deck = self._from_deck, set()
         # the board as it was, without the cards that have left it
         view = before.view
         for move in self._moves:
@@ -342,16 +722,34 @@ class Show(Glide):
 
     def draw(self, painter: Painter, progress: float, draw_board: DrawBoard) -> None:
         part, done = self.timeline.at(progress * self.duration)
+        if part == "condense":
+            # the mana makes room meanwhile
+            shown = self._travels
+            self._travels = list(self._condensed)
+            self._draw_moves(painter, 0.0, None, draw_board, shifted=done, condensing=done)
+            self._travels = shown
+            return
+        if part == "land" and self._condenses:
+            shown = self._travels
+            self._travels = [(mana, end) for (_, mana), (_, end) in zip(self._condensed, shown)]
+            self._draw_moves(painter, done, None, draw_board, shifted=1.0, settling=done >= MANA_SETTLES)
+            self._travels = shown
+            return
         if part == "land":
-            super().draw(painter, done, draw_board)
+            self._draw_moves(painter, done, None, draw_board)
+            return
+        if part == "arrive":
+            self._draw_moves(painter, 1.0, done, draw_board)
             return
         flown = _motion(done, self.calm) if part == "fly" else (1.0, 1.0)
+        # what closes up only slides, also with reduced motion
+        slid = smooth(done) if part == "fly" else 1.0
         closing = {
-            uid: lambda poses=poses: _draw_between(painter, *poses, *flown) for uid, poses in self._closing.items()
+            uid: lambda poses=poses: _draw_between(painter, *poses, slid) for uid, poses in self._closing.items()
         }
-        draw_board(self._taken, InPlace(closing, backs=_backs_between(self._backs_leaving, flown[0])))
-        for poses in self._to_middle:
-            _draw_between(painter, *poses, *flown)
+        draw_board(self._taken, InPlace(closing, backs=_backs_between(self._backs_leaving, slid)))
+        for index, poses in enumerate(self._to_middle):
+            _draw_travel(painter, *poses, *flown, index in self._to_middle_from_deck, self.calm)
 
 
 def _backs(count: int) -> list[_Pose]:
@@ -436,6 +834,69 @@ class Look(Step):
             _draw_between(painter, start, end, *_motion(done, self.calm))
 
 
+class Departure(StrEnum):
+    """How a creature that leaves the battle zone turns into the card that it goes as."""
+
+    # destroyed: it cracks and breaks into shards, leaving a ghost of the card that becomes solid on its way
+    SHATTER = "shatter"
+    # returned to a hand: it lifts off, its element's particles whirl around it, and it turns into the full card
+    RECALL = "recall"
+    # put into mana without being destroyed: it lifts off, and its element's particles are drawn into it as it
+    # condenses into its mana card
+    DRAWN = "drawn"
+    # returned to a hand by Tsunami: a wave sweeps across, and each creature is swept up by it as its crest arrives,
+    # turning into its full card in the spray
+    WAVE = "wave"
+
+
+# the slugs of cards with a way of their own for the creatures that they return to a hand
+SIGNATURE_RETURNS = {"water_tsunami": Departure.WAVE}
+
+
+class Shuffle(Step):
+    """The top cards of a deck split into two halves, which riffle back together one card after the other and square
+    up. With reduced motion, the deck only glows."""
+
+    def __init__(self, after: MatchView, text: str | None, own: bool):
+        super().__init__(after, SHUFFLE_TIME, text, cue="deck_shuffled")
+        self._own = own
+
+    def draw(self, painter: Painter, progress: float, draw_board: DrawBoard) -> None:
+        side = self.after.own if self._own else self.after.opponent
+        rect = (OWN_ZONES if self._own else OPPONENT_ZONES)[Zone.DECK]
+        pile = layout.deck_pile(rect, side.deck_count)
+        draw_board(self._after, InPlace(decks={self._own: lambda: _draw_shuffle(painter, pile, progress, self.calm)}))
+
+
+def _draw_shuffle(painter: Painter, pile: Sequence[pygame.Rect], progress: float, calm: bool) -> None:
+    size = layout.card_size(layout.BACK_ROW_WIDTH)
+    if not pile:
+        return
+    top = pile[-1]
+    moving = [] if calm else pile[-SHUFFLED_CARDS:]
+    for rect in pile[: len(pile) - len(moving)]:
+        color = "white" if rect == top else DECK_SHADOW
+        painter.card(None, Face.COMPACT, rect.center, size, color=color)
+    if calm:
+        painter.halo(top.center, size, style.CYAN, 16, 0.0, 0.6 * math.sin(math.pi * progress))
+        return
+    split = smooth(min(1.0, progress / SHUFFLE_SPLIT))
+    count = len(moving)
+    # the bottom card of the two halves comes back first, the top one last
+    for number, rect in enumerate(moving):
+        side = -1 if number % 2 else 1
+        start = SHUFFLE_SPLIT + (SHUFFLE_RIFFLE - SHUFFLE_SPLIT) * number / count
+        back = smooth(max(0.0, min(1.0, (progress - start) / ((SHUFFLE_RIFFLE - SHUFFLE_SPLIT) / count * 2))))
+        apart = split * (1 - back)
+        # the halves lie apart, each a little turned and lifted
+        center = (top.centerx + side * size[0] * 0.6 * apart, top.centery - 6 * apart + (rect.centery - top.centery))
+        # they square up at the end with a small drop
+        settle = max(0.0, (progress - SHUFFLE_RIFFLE) / (1 - SHUFFLE_RIFFLE))
+        center = center[0], center[1] - 3 * math.sin(math.pi * settle)
+        color = "white" if number == count - 1 else DECK_SHADOW
+        painter.card(None, Face.COMPACT, center, size, side * 7 * apart, color=color)
+
+
 def _rect_between(start: _Pose, end: _Pose, progress: float) -> pygame.Rect:
     """Where a card that moves or turns lies at the moment."""
     rect = pygame.Rect((0, 0), tuple(round(a + (b - a) * progress) for a, b in zip(start.size, end.size)))
@@ -487,7 +948,9 @@ def _spot(zone: Zone, own: bool, card: int | None, view: MatchView) -> _Pose:
     else:
         center, width = (OPPONENT_ZONES[Zone.BATTLE].centerx, 0), layout.OPPONENT_HAND_WIDTH
     shown = card if zone is Zone.GRAVEYARD else None
-    return _Pose(pygame.Vector2(center), layout.card_size(width), 0.0, shown, Face.COMPACT)
+    # a graveyard shows its cards as they are printed
+    face = Face.FULL if zone is Zone.GRAVEYARD else Face.COMPACT
+    return _Pose(pygame.Vector2(center), layout.card_size(width), 0.0, shown, face)
 
 
 def _motion(progress: float, calm: bool) -> tuple[float, float]:
@@ -499,21 +962,35 @@ def _motion(progress: float, calm: bool) -> tuple[float, float]:
 
 
 def _draw_between(
-    painter: Painter, start: _Pose, end: _Pose, progress: float, opacity: float = 1.0
+    painter: Painter,
+    start: _Pose,
+    end: _Pose,
+    progress: float,
+    opacity: float = 1.0,
+    turned: float | None = None,
+    offset: Point = (0.0, 0.0),
+    scale: float = 1.0,
+    color: pygame.typing.ColorLike = "white",
 ) -> None:
+    """A card on its way. One that turns over does so over the whole way, or as far as `turned` says. The offset moves
+    it off the straight line, the scale makes it larger, and the colour multiplies its face."""
     width, height = (a + (b - a) * progress for a, b in zip(start.size, end.size))
     shown = end if progress >= 0.5 else start
     if start.card != end.card:
         # turns over on the way
-        width *= abs(math.cos(math.pi * progress))
-    center, size = tuple(start.center.lerp(end.center, progress)), (max(1.0, width), height)
+        turning = progress if turned is None else turned
+        shown = end if turning >= 0.5 else start
+        width *= abs(math.cos(math.pi * turning))
+    middle = start.center.lerp(end.center, progress)
+    center = middle.x + offset[0], middle.y + offset[1]
+    size = max(1.0, width * scale), height * scale
     angle = start.angle + (end.angle - start.angle) * progress
     # one image for the whole way, or every size on it would be made and kept
     made_for = shown.size[0]
     if shown.card is not None:
         printed = collection()[shown.card]
         painter.card(
-            printed, shown.face, center, size, angle, opacity, made_for=made_for, power=shown.power
+            printed, shown.face, center, size, angle, opacity, color, made_for=made_for, power=shown.power
         )
     elif shown.safeguard:
         painter.safeguard(shown.safeguard, center, size, angle, made_for=made_for, opacity=opacity)
@@ -532,12 +1009,271 @@ def _draw_between(
         draw_eye(painter, center, size)
 
 
+def _draw_arrival(
+    painter: Painter, landed: _Pose, end: _Pose, progress: float, calm: bool, seed: int, light: bool
+) -> None:
+    """A card that has arrived where it lies, as a full card, turning into what lies there: the card itself, which lies
+    at its depth, or the light around it, over everything.
+
+    A creature flashes: a flare of the element's colour hides the change at its peak, with a pillar, a ring and the
+    element's particles, and it settles with one small bounce. A mana card sheds its full face like a shell, which
+    grows and fades while the mana card shows through it."""
+    assert end.card is not None
+    printed = collection()[end.card]
+    color = style.ELEMENTS[printed.element]
+    center, (width, height) = tuple(end.center), end.size
+
+    def card(pose: _Pose, scale: float = 1.0, opacity: float = 1.0) -> None:
+        size = width * scale, height * scale
+        painter.card(printed, pose.face, center, size, end.angle, opacity, made_for=width, power=pose.power)
+
+    if calm:
+        if not light:
+            card(end, opacity=progress)
+            card(landed, opacity=1 - progress)
+        return
+    if end.face is Face.COMPACT:
+        # the light is brightest as the card changes under it
+        peak = 0.35
+        before = progress < peak
+        flare = smooth(progress / peak) if before else 1 - smooth((progress - peak) / (1 - peak))
+        after = 0.0 if before else (progress - peak) / (1 - peak)
+        # it swells into the light, then dips below its size once and settles
+        scale = 1 + 0.06 * flare if before else 1 + 0.06 * (1 - after) ** 2 * math.cos(1.5 * math.pi * after)
+        if not light:
+            card(landed if before else end, scale)
+            return
+        size = width * scale, height * scale
+        # strong enough to hide the change, never a blank slab: the card stays seen through it
+        painter.halo(center, size, "white", 18, end.angle, 0.45 * flare)
+        painter.halo(center, size, color, 46, end.angle, 0.8 * flare)
+        rising = max(0.0, min(1.0, (progress - 0.15) / 0.85))
+        column = center[0], center[1] - height * 0.3
+        painter.light("pillar", column, (width * 1.6, height * 1.9), 0, math.sin(math.pi * rising), color)
+        if not before:
+            ring = width * (0.9 + 1.8 * smooth(after))
+            painter.light("shockwave", center, (ring, ring), 0, (1 - after) ** 1.5, color)
+            _draw_arrival_particles(painter, printed.element, center, (width, height), after, seed)
+        return
+    # a mana card lies among others, so all of it lies at its depth
+    if light:
+        return
+    card(end, opacity=smooth(min(1.0, progress / 0.55)))
+    scale = 1 + 0.14 * smooth(progress)
+    fading = 1 - smooth(min(1.0, progress / 0.7))
+    card(landed, scale, fading)
+    painter.halo(center, (width * scale, height * scale), color, 16, end.angle, 0.9 * fading, hollow=True)
+    painter.halo(center, (width, height), color, 18, end.angle, 0.5 * math.sin(math.pi * progress))
+    puff = width * (1.1 + 0.8 * progress)
+    painter.light("dust", center, (puff, puff), 0, 0.6 * math.sin(math.pi * progress), color)
+
+
+def _draw_departure(
+    painter: Painter,
+    lying: _Pose,
+    going: _Pose,
+    kind: Departure,
+    timing: tuple[float, float],
+    progress: float,
+    calm: bool,
+    seed: int,
+) -> None:
+    """A creature that leaves the battle zone turning, where it lies, into the card that it goes as, in the way of its
+    kind. All but a shattered one lift off the board first, leaving their shadow there, change in the air as the shadow
+    fades, and go from there. The timing is how late it begins, and the share of the time that is its own."""
+    assert lying.card is not None
+    printed = collection()[lying.card]
+    color = style.ELEMENTS[printed.element]
+    center, (width, height), angle = tuple(lying.center), lying.size, lying.angle
+
+    def card(
+        pose: _Pose,
+        scale: float = 1.0,
+        opacity: float = 1.0,
+        shift: float = 0.0,
+        shade: float = 0.0,
+        rise: float = 0.0,
+        color: pygame.typing.ColorLike = "white",
+        narrow: float = 1.0,
+    ) -> None:
+        size = max(1.0, width * scale * narrow), height * scale
+        where = center[0] + shift, center[1] - rise
+        tint = pygame.Color(color).lerp(CRACKED, shade)
+        # the same image as on its way, so that nothing in it moves as it sets off
+        made_for = pose.size[0]
+        painter.card(printed, pose.face, where, size, angle, opacity, tint, made_for=made_for, power=pose.power)
+
+    if calm:
+        card(lying, opacity=1 - progress)
+        card(going, opacity=progress)
+        return
+    if kind is Departure.WAVE:
+        _draw_swept(painter, lying, going, timing, progress, seed)
+        return
+    if kind is not Departure.SHATTER:
+        # its own time, after those of the creatures to its left
+        delay, span = timing
+        own = max(0.0, min(1.0, (progress - delay) / span))
+        lift = smooth(min(1.0, own / RECALL_LIFTED))
+        turning = smooth(max(0.0, min(1.0, (own - RECALL_LIFTED) / (1 - RECALL_LIFTED))))
+        leaving = smooth(max(0.0, (own - RECALL_SHADOW_GOES) / (1 - RECALL_SHADOW_GOES)))
+        rise, scale = RECALL_RISE * lift, 1 + RECALL_GROWTH * lift
+        # the shadow stays on the board, larger and softer the higher the card is, and is gone once it goes
+        shadow = center[0] + 3 * lift, center[1] + 4 + 6 * lift
+        spread = width * (1 + 0.04 * lift), height * (1 + 0.04 * lift)
+        painter.shadow(shadow, spread, round(8 + 14 * lift), angle, 0.75 * lift * (1 - leaving))
+        lifted, size = (center[0], center[1] - rise), (width * scale, height * scale)
+        glow = math.sin(math.pi * turning)
+        image = ELEMENT_PARTICLES[printed.element]
+        if kind is Departure.DRAWN:
+            card(lying, scale, 1 - turning, rise=rise)
+            card(going, scale, turning, rise=rise)
+            # its element's particles spiral into it as it condenses, lit from within
+            painter.halo(lifted, size, color, 30, angle, 0.7 * glow)
+            for number in range(DRAWN_PARTICLES):
+                turn = 2 * math.pi * number / DRAWN_PARTICLES + 2 * math.pi * turning
+                reach = 1.0 * (1 - turning) + 0.1
+                x = lifted[0] + math.cos(turn) * width * reach
+                y = lifted[1] + math.sin(turn) * height * reach * 0.8
+                side = 44 * (1 - 0.5 * turning)
+                # they show from the start, and go out as they reach it
+                painter.light(image, (x, y), (side, side), math.degrees(turn), min(1.0, 4 * (1 - turning)), color)
+            return
+        # it turns over like a card, and is its full card when it comes round: edge on, neither face shows, and a glint
+        # runs down the edge
+        facing = abs(math.cos(math.pi * turning))
+        card(lying if turning < 0.5 else going, scale, rise=rise, narrow=facing)
+        edge = 1 - facing
+        painter.light("glow", lifted, (30 + 50 * edge, size[1] * 1.2), angle, edge * edge, color)
+        painter.light("glow", lifted, (10 + 14 * edge, size[1] * 1.05), angle, edge * edge, "white")
+        for number in range(RECALL_PARTICLES):
+            turn = 2 * math.pi * number / RECALL_PARTICLES + 3 * math.pi * turning
+            x = lifted[0] + math.cos(turn) * width * 0.75
+            y = lifted[1] + math.sin(turn) * height * 0.6
+            painter.light(image, (x, y), (24, 24), math.degrees(turn), glow, color)
+        return
+    if progress < SHATTER_BREAK:
+        cracking = smooth(progress / SHATTER_BREAK)
+        tremble = 4 * cracking * math.sin(progress / SHATTER_BREAK * 6 * math.pi)
+        # it darkens, so that the glowing cracks stand out from its art
+        card(lying, shift=tremble, shade=cracking)
+        if lying.dead:
+            draw_skull(painter, (center[0] + tremble, center[1]), (width, height))
+        cracks = width * 1.2, height * 1.2
+        painter.light("cracks", (center[0] + tremble, center[1]), cracks, angle, cracking, style.DANGER)
+        painter.light("cracks", (center[0] + tremble, center[1]), cracks, angle, 0.6 * cracking, CRACK_CORE)
+        return
+    broken = (progress - SHATTER_BREAK) / (1 - SHATTER_BREAK)
+    # what is left of it is a faint dark ghost of the card, which becomes solid on its way
+    card(going, opacity=GHOST_OPACITY * smooth(min(1.0, broken / 0.6)), color=GHOST)
+    puff = width * (1.3 + 0.5 * broken)
+    painter.light("smoke", center, (puff, puff), 0, 0.45 * (1 - broken) * min(1.0, broken * 5), SMOKE)
+    rng = random.Random(seed)
+    for number in range(SHATTER_SHARDS):
+        image = SHARDS[number % len(SHARDS)]
+        start = rng.uniform(-0.45, 0.45) * width, rng.uniform(-0.45, 0.45) * height
+        direction = pygame.Vector2(start).normalize() if any(start) else pygame.Vector2(0, -1)
+        distance = rng.uniform(60, 160) * smooth(broken)
+        spin = rng.uniform(-240, 240) * broken + rng.uniform(0, 360)
+        side = rng.uniform(26, 46)
+        where = center[0] + start[0] + direction.x * distance, center[1] + start[1] + direction.y * distance
+        painter.light(image, where, (side, side), spin, 1 - broken, color)
+
+
+def _draw_swept(
+    painter: Painter, lying: _Pose, going: _Pose, timing: tuple[float, float], progress: float, seed: int
+) -> None:
+    """A creature that the wave has reached: water splashes up under it, and it rises and tilts with the wave, turning
+    into its full card in the spray, and rides there until it is carried off."""
+    assert lying.card is not None
+    printed = collection()[lying.card]
+    reached, hit = timing
+    own = max(0.0, min(1.0, (progress - reached) / hit))
+    lift, turning = smooth(own), smooth(max(0.0, min(1.0, (own - 0.15) / 0.7)))
+    center, (width, height) = lying.center, lying.size
+    scale = 1 + RECALL_GROWTH * lift
+    size = width * scale, height * scale
+    where = center.x, center.y - WAVE_RISE * lift
+    angle = lying.angle + WAVE_TILT * lift
+    painter.shadow((center.x + 4 * lift, center.y + 6 + 8 * lift), (width, height), round(8 + 16 * lift), 0, 0.7 * lift)
+    for pose, opacity in ((lying, 1 - turning), (going, turning)):
+        painter.card(printed, pose.face, where, size, angle, opacity, made_for=going.size[0], power=pose.power)
+    if 0.0 < own < 1.0:
+        splash = width * (1.2 + 0.6 * own)
+        below = center.x, center.y + height * 0.25 - 20 * own
+        painter.light("splash", below, (splash, splash), 0, math.sin(math.pi * own), WATER)
+        rng = random.Random(seed)
+        for _ in range(WAVE_SPRAY):
+            dx, up = rng.uniform(-0.6, 0.6) * width, rng.uniform(60, 140)
+            x, y = center.x + dx + 40 * own, center.y + height * 0.3 - up * own
+            painter.light("droplet", (x, y), (18, 18), 30, 1 - own, WATER)
+
+
+def _draw_ripple(painter: Painter, middle: pygame.Vector2, reach: float, color: str, progress: float) -> None:
+    """A ring of light that spreads from the card whose effect returns several creatures, reaching each in turn."""
+    spread = min(1.0, progress / RIPPLE_CROSSES)
+    if spread >= 1.0:
+        return
+    radius = reach * spread
+    # as strong when it reaches the farthest creature as at the first, and only then fading
+    strength = min(1.0, spread * 6) * (1 - smooth(max(0.0, (spread - RIPPLE_FADES) / (1 - RIPPLE_FADES))))
+    for scale, shade, share in ((2.0, color, 1.0), (2.04, color, 0.7), (1.9, "white", 0.6)):
+        painter.light("shockwave", middle, (scale * radius, scale * radius), 0, share * strength, shade)
+
+
+def _draw_wave(painter: Painter, zone: pygame.Rect, progress: float) -> None:
+    """The wave that sweeps across a battle zone from left to right: a curling crest with foam at its front."""
+    crossing = min(1.0, progress / WAVE_CROSSES)
+    front = zone.left - WAVE_REACH + (zone.width + 2 * WAVE_REACH) * crossing
+    strength = min(1.0, progress / 0.1) * (1 - smooth(max(0.0, (progress - WAVE_CROSSES) / (1 - WAVE_CROSSES))))
+    rows = 3
+    for row in range(rows):
+        y = zone.top + zone.height * (row + 0.5) / rows
+        # the body behind the crest, and the foam at its front
+        painter.light("wind", (front - WAVE_REACH * 0.55, y), (WAVE_REACH * 1.6, zone.height * 0.6), 0, strength, WATER)
+        painter.light("trail", (front, y), (WAVE_REACH * 1.2, zone.height * 0.5), 0, 0.8 * strength, FOAM)
+
+
+def _draw_arrival_particles(
+    painter: Painter, element: Element, center: Point, size: Point, progress: float, seed: int
+) -> None:
+    """The element's particles, flying out from the card's edge and up, the same way every time it is drawn."""
+    rng = random.Random(seed)
+    image, color = ELEMENT_PARTICLES[element], style.ELEMENTS[element]
+    for number in range(ARRIVAL_PARTICLES):
+        angle = 2 * math.pi * (number + rng.uniform(-0.3, 0.3)) / ARRIVAL_PARTICLES
+        speed, side, turn = rng.uniform(50, 110), rng.uniform(18, 30), rng.uniform(-90, 90)
+        direction = math.cos(angle), math.sin(angle)
+        travelled = smooth(progress) * speed
+        start = size[0] * 0.45 * direction[0], size[1] * 0.45 * direction[1]
+        x = center[0] + start[0] + direction[0] * travelled
+        # they drift upwards as they go
+        y = center[1] + start[1] + direction[1] * travelled - 40 * progress * progress
+        # the droplet and the swirl point the way that they fly; the others tumble
+        facing = math.degrees(math.atan2(direction[0], -direction[1]))
+        spin = facing if element in (Element.WATER, Element.AIR) else turn * progress + math.degrees(angle)
+        opacity = (1 - progress) * min(1.0, progress * 8)
+        painter.light(image, (x, y), (side, side), spin, opacity, color)
+
+
 class Arrow(Step):
     """An attack, a block, or an effect that acts on chosen cards."""
 
-    def __init__(self, after: MatchView, text: str | None, source: int, targets: Sequence[int], own_attack: bool):
+    def __init__(
+        self,
+        after: MatchView,
+        text: str | None,
+        source: int,
+        targets: Sequence[int],
+        own_attack: bool,
+        kind: str = "attack",
+    ):
+        """The kind is an attack, a block or an effect, which colours the light that runs along it."""
         super().__init__(after, ATTACK_TIME, text, cue="arrow")
         self._source, self._targets, self._own_attack = source, targets, own_attack
+        self._kind = kind
+        # the player drew it, so it is whole from the first frame instead of growing
+        self.whole = False
 
     @property
     def at_player(self) -> bool:
@@ -546,6 +1282,10 @@ class Arrow(Step):
 
     def is_between(self, source: int, targets: Sequence[int]) -> bool:
         return self._source == source and tuple(self._targets) == tuple(targets)
+
+    def shows(self, source: int, targets: Sequence[int]) -> bool:
+        """Whether it is the arrow from the card to these, in any order."""
+        return self._source == source and sorted(self._targets) == sorted(targets)
 
     def start(self, before: Board, after: Board) -> None:
         super().start(before, after)
@@ -558,19 +1298,46 @@ class Arrow(Step):
         }
         self._source_card = cards[piles.get(self._source, self._source)]
         self._target_cards = [cards[piles.get(uid, uid)] for uid in self._targets]
+        printed = self._source_card.view.card
+        if self._kind == "block":
+            self._color = style.CYAN
+        elif self._kind == "effect" and printed is not None:
+            self._color = style.ELEMENTS[collection()[printed].element]
+        else:
+            self._color = ATTACKER.color
 
     def draw(self, painter: Painter, progress: float, draw_board: DrawBoard) -> None:
+        """An arrow that the player drew is whole at once, and light runs along it to what it points at; any other
+        grows to it. Either way, where it arrives it flashes, so that what was done is seen to land."""
+        charge = hit = None
+        if self.calm:
+            length = 1.0
+        elif self.whole:
+            length = 1.0
+            charged, struck = ARROW_CHARGED
+            charge = smooth(progress / charged) if progress < charged else None
+            hit = (progress - charged) / (struck - charged) if charged <= progress < struck else None
+        else:
+            grown, struck = ARROW_GROWN
+            length = min(1.0, progress / grown)
+            hit = (progress - grown) / (struck - grown) if grown <= progress < struck else None
+
         def arrows() -> None:
             start = self._source_card.rect.center
             _draw_highlight(painter, self._source_card, ATTACKER)
-            length = 1.0 if self.calm else min(1.0, progress * 2.5)
+            ends = [target.rect.center for target in self._target_cards]
             for target in self._target_cards:
                 if length == 1.0:
                     _draw_highlight(painter, target, ATTACKED)
-                draw_arrow(painter, start, target.rect.center, length)
             if not self._target_cards:
                 # directly at a player
-                draw_arrow(painter, start, layout.portrait(not self._own_attack).center, length)
+                ends = [layout.portrait(not self._own_attack).center]
+            for end in ends:
+                draw_arrow(painter, start, end, length)
+                if charge is not None:
+                    draw_charge(painter, start, end, charge, self._color)
+                if hit is not None:
+                    _draw_hit(painter, end, hit, self._color)
 
         # under the ribbon, which says what happens, so that the arrow doesn't run through its text
         draw_board(self._before, InPlace(over_cards=arrows))
@@ -581,15 +1348,52 @@ def _draw_highlight(painter: Painter, placed: PlacedCard, highlight: Highlight) 
     painter.halo(placed.rect.center, placed.size, highlight.color, highlight.reach, placed.angle, 0.9)
 
 
-def draw_arrow(painter: Painter, start: Sequence[float], end: Sequence[float], length: float) -> None:
-    """A bow of light, with light flowing towards its tip."""
+def _bow(start: Sequence[float], end: Sequence[float]) -> list[pygame.Vector2]:
+    """The points of the bow of an arrow, from its start to its tip; none for one too short to be drawn."""
     start, end = pygame.Vector2(start), pygame.Vector2(end)
     whole = end - start
     if whole.length() < 40:
-        return
+        return []
     bend = start.lerp(end, 0.5) + whole.rotate(90) * 0.1
     count = max(12, round(whole.length() / 22))
-    shown = [start.lerp(bend, at).lerp(bend.lerp(end, at), at) for at in (i / count for i in range(count + 1))]
+    return [start.lerp(bend, at).lerp(bend.lerp(end, at), at) for at in (i / count for i in range(count + 1))]
+
+
+def draw_charge(
+    painter: Painter, start: Sequence[float], end: Sequence[float], at: float, color: str, strength: float = 1.0
+) -> None:
+    """A pulse of light this far along the arrow, from its start to its tip, lighting up the line behind it."""
+    points = _bow(start, end)
+    if not points:
+        return
+    place = at * (len(points) - 1)
+    index = min(len(points) - 2, int(place))
+    here = points[index].lerp(points[index + 1], place - index)
+    for behind in range(max(0, index - CHARGE_TAIL), index + 1):
+        first, second = points[behind], points[behind + 1]
+        step = second - first
+        lit = strength * (1 - (index - behind) / (CHARGE_TAIL + 1))
+        angle = math.degrees(math.atan2(step.y, step.x))
+        painter.light("glow", (first + second) / 2, (step.length() * 3.4, 40), angle, lit, color)
+    step = points[index + 1] - points[index]
+    painter.light("glow", here, (220, 100), math.degrees(math.atan2(step.y, step.x)), strength, color)
+    painter.light("glow", here, (120, 120), 0, strength, "#fff4e0")
+
+
+def _draw_hit(painter: Painter, end: Sequence[float], progress: float, color: str) -> None:
+    """A flash where the pulse of an arrow arrives."""
+    strength = math.sin(math.pi * progress)
+    burst = 120 + 80 * progress
+    painter.light("impact", end, (burst, burst), 0, 0.8 * strength, color)
+    painter.light("spark", end, (110, 110), 40 * progress, strength, "#ffffff")
+
+
+def draw_arrow(painter: Painter, start: Sequence[float], end: Sequence[float], length: float) -> None:
+    """A bow of light, with light flowing towards its tip."""
+    shown = _bow(start, end)
+    if not shown:
+        return
+    count = len(shown) - 1
     shown = shown[: max(2, round(count * length) + 1)]
     flow = pygame.time.get_ticks() / 90
     for index, (here, there) in enumerate(zip(shown, shown[1:])):
@@ -695,6 +1499,9 @@ def steps_for(
     steps = []
     # of the creatures that are fighting, with Bloodthirst or Fortify and whatever else holds during the attack
     fighting: dict[int, int] = {}
+    # the card that was played last, and its uid where it lies, whose effects may be shown in a way of their own
+    played: int | None = None
+    played_uid: int | None = None
     for _, group in groupby(events, key=together):
         group = list(group)
         for event in group:
@@ -731,12 +1538,14 @@ def steps_for(
         for event in group:
             texts.append(describe_event(event, after, cards))
             after = apply_event(after, event)
-        step = _step_for(group, view, after, _join(texts))
+        step = _step_for(group, view, after, _join(texts), cards, played, played_uid)
         step.powers = dict(fighting)
         step.attack = attack
         steps.append(step)
         view = after
         for event in group:
+            if isinstance(event, CardMoved) and event.destination is Zone.BATTLE and event.card is not None:
+                played, played_uid = event.card, event.new_uid
             if isinstance(event, CardMoved) and not event.lingers:
                 fighting.pop(event.uid, None)
             elif isinstance(event, CardDeparted):
@@ -761,17 +1570,31 @@ def _join(texts: Sequence[str | None]) -> str | None:
     return " ".join(texts) or None
 
 
-def _step_for(group: Sequence[Event], before: MatchView, after: MatchView, text: str | None) -> Step:
+def _step_for(
+    group: Sequence[Event],
+    before: MatchView,
+    after: MatchView,
+    text: str | None,
+    cards: Mapping[int, Card],
+    played: int | None = None,
+    played_uid: int | None = None,
+) -> Step:
     own_turn = after.active_player == after.player
     match group[0]:
         case CardMoved():
             # a destroyed card that stays where it was goes nowhere yet
             moves = [move for move in group if not move.lingers]
             if moves and is_shown(moves[0]):
-                return Show(after, text, moves)
-            return Glide(after, MOVE_TIME if moves else 0.0, text, moves)
+                return Show(after, text, moves, cards)
+            if moves and all(is_mana_play(move) for move in moves):
+                return ManaPlay(after, text, moves, cards)
+            glide = Glide(after, MOVE_TIME if moves else 0.0, text, moves, cards)
+            if played is not None and played in cards:
+                glide.returned_by = SIGNATURE_RETURNS.get(cards[played].slug)
+                glide.cause = played_uid
+            return glide
         case CardDeparted(uid=uid, owner=owner):
-            return Glide(after, MOVE_TIME, text, [_departure(uid, owner, before)])
+            return Glide(after, MOVE_TIME, text, [_departure(uid, owner, before)], cards)
         case (
             CardsEngaged(uids=uids) | CardsReadied(uids=uids) | EngagedByEffect(uids=uids) | ReadiedByEffect(uids=uids)
         ):
@@ -779,18 +1602,20 @@ def _step_for(group: Sequence[Event], before: MatchView, after: MatchView, text:
         case AttackDeclared(attacker=attacker, target=target, uids=uids):
             return Arrow(after, text, attacker, () if target is AttackTarget.PLAYER else uids, own_turn)
         case Blocked(attacker=attacker, blocker=blocker):
-            return Arrow(after, text, blocker, (attacker,), own_turn)
+            return Arrow(after, text, blocker, (attacker,), own_turn, "block")
         case EffectTargeted(source=source, uids=uids):
             if source is None or not uids:
                 # with nowhere to start an arrow from, it is only said
                 return Step(after, ATTACK_TIME if uids else 0.0, text)
-            return Arrow(after, text, source, uids, own_turn)
+            return Arrow(after, text, source, uids, own_turn, "effect")
         case BattleFought() as event:
             return Battle(after, event, f"{event.attacker_power} against {event.defender_power} power.")
         case ManaOnDestroyGranted(uids=uids):
             return Shine(after, uids)
         case LookedAt(uids=uids, cards=cards):
             return Look(after, text, uids, cards)
+        case Shuffled(player=player):
+            return Shuffle(after, text, player == after.player)
         case TurnStarted():
             return Banner(after, "Your turn" if own_turn else "Opponent's turn", style.GOLD if own_turn else style.TEXT)
         case (
@@ -799,7 +1624,6 @@ def _step_for(group: Sequence[Event], before: MatchView, after: MatchView, text:
             | BlockingPrevented()
             | TurnEffectsEnded()
             | Revealed()
-            | Shuffled()
             | StatesChanged()
             | DecisionNeeded()
             | GameOver()

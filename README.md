@@ -12,7 +12,7 @@ It is a Python remake of [Clash of the Elements](https://github.com/Gabriel-Em/C
 
 # About this remake
 
-The turn structure and the first 26 cards come from the original, ten of the cards with revised texts. 29 new cards have joined them so far. The code is new: a `pygame` client and a server that talk over WebSockets. The main differences are:
+The turn structure and the first 26 cards come from the original, ten of the cards with revised texts. 74 new cards have joined them, for 100 in all. The code is new: a `pygame` client and a server that talk over WebSockets. The main differences are:
 
 - **The server runs the rules.** In the original, each client worked out the results itself. Here the server checks every move and sends each player only what they are allowed to see.
 - **Cards do what they say.** Effects follow the card texts, so "creature" never includes spells. Effects that have a valid card must be used.
@@ -20,7 +20,7 @@ The turn structure and the first 26 cards come from the original, ten of the car
 - **Disconnecting doesn't break a match.** It pauses for up to a minute, then goes on, and the player can still come back.
 - **An empty deck no longer crashes the game**, and a match that gets stuck without cards to draw ends in a draw.
 - **Rooms** have their own screen with deck choice and chat, which continues during the match.
-- **New interface, artwork and animations.** Cards are drawn from their artwork, frame and data, sharp at every window size.
+- **New interface, artwork and animations.** Cards are drawn from their artwork, frame and data, sharp at every window size, and everything that happens in a match is shown as it happens, see [What the match shows](#what-the-match-shows).
 - **Safer accounts and connections**: salted password hashes, a "Remember me" that doesn't store the password, and optional encryption for playing over the internet.
 - **Simpler to run**: the data is in one SQLite file, and the client can be packaged for Windows so that players don't have to install anything.
 
@@ -164,6 +164,10 @@ A destroyed creature goes to its owner's graveyard, unless an effect sends it so
 | Rebound | After it attacks, it returns to its owner's hand |
 | Safeguard Active | It can be played for free when it is a broken safeguard |
 | Revive | A creature comes back from the graveyard into the battle zone for free, as if summoned |
+| Hunter | It can attack ready enemy creatures with lower power |
+| Guardbreaker | Creatures whose power while blocking would be the number or less can't block it |
+| Reckless | It must attack each turn if it can |
+| Circuit | Its text only works while you control another Circuit creature |
 
 Many cards also have their own effects, such as drawing cards, destroying creatures or returning cards to their owner's hand when they are played, or effects that happen whenever the creature attacks. Each card's text describes exactly what it does, and pointing at a card in a match shows what its abilities mean.
 
@@ -173,6 +177,8 @@ Many cards also have their own effects, such as drawing cards, destroying creatu
 - If no valid card exists, that effect is skipped. The card itself is still played.
 - An effect that says "creature" can only choose creatures, never spells.
 - A creature that another card puts into the battle zone counts as summoned, so its own effects happen too. For example, if Ejzif brings back Murriephan, you must return a card from your mana zone to your hand.
+- A **search** shows you your whole deck, what can be taken first. You must take a card of each kind that it asks for, as long as the deck has one, and the deck is shuffled once the effect is over. What is found and revealed is shown to both players.
+- A **look** picks face-down safeguards that nobody has looked at yet. Both players see them, and from then on they lie face down with an eye on them, and either player reads them by pointing at them.
 
 ![Black Plague is played, and one of the opponent's creatures is chosen on the board](docs/screenshots/card_effect.gif)
 
@@ -202,6 +208,8 @@ When time runs out, the game does as little as possible:
 | Looking at a broken safeguard | It goes to your hand |
 | Ordering broken safeguards | They are revealed in the order of their numbers |
 | Choosing cards for an effect | Random valid cards are chosen |
+| Searching your deck | A random card of each kind asked for is taken |
+| Your turn, with a Reckless creature that can still attack | It attacks something at random first |
 
 Running out of time never loses a match by itself, however often it happens.
 
@@ -238,11 +246,23 @@ Running out of time never loses a match by itself, however often it happens.
 
 While you hold a card, the zones that it can go to light up, along with the mana that would pay for it. Without mana that you selected yourself, the game chooses it, and tries to leave the other cards of your hand payable. A card that can't go where it was let go, and one that is let go anywhere else or taken back with a right click or Escape, flies back to where it lies, and the banner in the middle says why when there is a reason. Otherwise that banner only appears when there is something to say or to choose.
 
-While you hold an arrow, only the attacker and what it can reach stay lit, faintly, everything else is dimmed, and the cursor over it is forbidden. The arrow follows the mouse wherever it goes, and what letting go would attack lights up under it. Pointing it at a creature shows both powers and which of them the battle would destroy, and pointing it at something that can't be attacked says why when you let go. A Double Breaker breaks two safeguards: its first arrow stays where it was let go, and a second one follows the mouse to the other. When you are attacked, the arrow of the attack stays on the board, the Defenders that can block glow, and **Block** marks what is attacked; holding a Defender over the mark makes the Defender, the attacker and what would be saved glow green, bends the arrow of the attack onto the Defender, says in the banner that letting go blocks, and shows what the battle would do. A Defender on either of two attacked safeguards blocks the whole attack. Let go there, the Defender flies back to its place and blocks from there, while the guard and the arrow of the attack stay. A Defender let go anywhere else flies back and the decision stays open. A broken safeguard that you look at grows from where it lay to its place beside the banner.
+While you hold an arrow, only the attacker and what it can reach stay lit, faintly, everything else is dimmed, and the cursor over it is forbidden. The arrow follows the mouse wherever it goes, and what letting go would attack lights up under it. Pointing it at a creature shows both powers and which of them the battle would destroy, and pointing it at something that can't be attacked says why when you let go. A Double Breaker breaks two safeguards: its first arrow stays where it was let go, and a second one follows the mouse to the other. When you are attacked, the arrow of the attack stays on the board, the Defenders that can block glow, and **Block** marks what is attacked; holding a Defender over the mark makes the Defender, the attacker and what would be saved glow green, bends the arrow of the attack onto the Defender, says in the banner that letting go blocks, and shows what the battle would do. A Defender on either of two attacked safeguards blocks the whole attack. Let go there, the Defender flies back to its place and blocks from there, while the guard and the arrow of the attack stay. A Defender let go anywhere else flies back and the decision stays open. A broken safeguard that you look at turns face up as it grows from where it lay to its place beside the banner.
 
-The button that passes is always at the same place on the right and says what it does: **Skip mana**, **To attack**, **End turn**. The gear at the bottom right opens the settings. With **Auto-advance** on, the Mana and Summon phases pass by themselves once there is nothing left to do in them. The Attack phase never does, so a turn only ends when you end it or its time runs out. What happens to your broken safeguards is one of three choices. **Ask me every time**, the default, asks about each one. **Ask only for Safeguard Active** sends a safeguard that couldn't be played to your hand at once and only asks about one that could; your opponent can then tell when you have one, which the game says before the choice is made. **Never ask me** sends every one to your hand, also one with Safeguard Active, and several broken at once go in the order of their numbers. **Reduced motion** fades cards from one place to another instead of flying them, and nothing shakes or slides. **Fast animations** shows everything that happens faster; the clock still allows the full time, so nobody loses any. The settings are kept in `preferences.json` in the current folder. The panel also switches the question before an attack that skips a phase on again after **Don't ask again**.
+The button that passes is always at the same place on the right and says what it does: **Skip mana**, **To attack**, **End turn**. The gear at the bottom right opens the settings. With **Auto-advance** on, the Mana and Summon phases pass by themselves once there is nothing left to do in them. The Attack phase never does, so a turn only ends when you end it or its time runs out. What happens to your broken safeguards is one of three choices. **Ask me every time**, the default, asks about each one. **Ask only for Safeguard Active** sends a safeguard that couldn't be played to your hand at once and only asks about one that could; your opponent can then tell when you have one, which the game says before the choice is made. **Never ask me** sends every one to your hand, also one with Safeguard Active, and several broken at once go in the order of their numbers. **Reduced motion** takes away what flies and flashes: a card that changes its zone, or its row in the mana zone, fades out where it was and in where it goes, a card that changes its face fades into the new one, and the effects of light, the lifting and the rocking are left out. Cards that make room still slide, engaged and readied cards still turn, and a creature that has to attack still glows red. **Fast animations** shows everything that happens faster; the clock still allows the full time, so nobody loses any. The settings are kept in `preferences.json` in the current folder. The panel also switches the question before an attack that skips a phase on again after **Don't ask again**.
 
 In the chat of a match your name is cyan and your opponent's gold. The mouse wheel scrolls it row by row, and a click on a message copies its text. In its text field a click puts the cursor between two letters, dragging selects, a double click selects a word, and Ctrl+C, Ctrl+X, Ctrl+V and Ctrl+A copy, cut, paste and select everything. A line of light divides the two sides of the board, on every arena. Creatures in the battle zone show the power that they have now, an attacker with Bloodthirst and a blocker with Fortify as soon as the arrow is over what it can reach or the Defender over the mark, in green when it is more than is printed and in red when it is less, and the icons of the abilities that they have now along their right edge; a Defender that can't block shows the shield crossed in red in the place of its own icon, and one that an effect gives Defender is shown in green. The inspector lists what lasts under the title Aura, in green when it helps and in red when it harms, and shows a cancelled Defender struck through. Two more marks can appear on them: a **moon** means that it can't attack this turn, and a **crystal with a skull** means that it goes to its owner's mana zone when it is destroyed.
+
+## What the match shows
+
+Every change on the board is shown as it happens, for both players, and the clock waits for it.
+
+- **A summoned creature** flies from the hand as a full card, and where it lands a flare of its element's colour hides its change into the card of the battle zone, with a pillar of light, a ring and its element's particles: embers, drops, leaves, swirls of air or wisps. It settles with one small bounce.
+- **A card played into mana** condenses into its mana card as its element's particles spiral into it. Yours does so where you let go of it, or over your mana if you clicked it there, and then goes small into its place, while the other mana makes room. Your opponent's stops in front of their mana first, so that you can read what they gave up. A card that goes into mana from the top of a deck is shown in the middle of the board and read while nothing else moves, then condenses there.
+- **A destroyed creature** cracks and breaks into shards, leaving a dark ghost of the card that becomes solid on its way to the graveyard, where cards are shown as they are printed.
+- **A creature returned to a hand** lifts off the board, leaving its shadow there, and turns over like a card into its full card while its element's particles whirl around it. When a card returns several at once, a ring of light spreads from that card and reaches the nearest first. Tsunami sweeps them up in a wave. A creature put into mana without being destroyed lifts off and is drawn into its mana card.
+- **An attack, a block, or cards chosen for an effect** are lines on the board. One that you drew stays whole when you let go, light runs along it and it flashes where it lands. One that your opponent drew grows and flashes as it reaches its end. While your opponent decides whether to block, light keeps running along your attack, the banner says what they are deciding, and their name glows.
+- **Cards drawn or dealt** lift off the deck, turn face up early and fly in a slight bow, and **a shuffled deck** splits in two and riffles back together.
+- **A Reckless creature** that still has to attack rocks and glows red every few seconds.
 
 # Building and running
 
@@ -362,9 +382,9 @@ uv run pytest
 ```
 The tests don't open a window, so they also run on a machine without a screen.
 
-A whole run takes about 5 minutes in one process. `tools.run_tests` runs the tests in several processes at once:
+A whole run takes about 10 minutes in one process. `tools.run_tests` runs the tests in several processes at once:
 ```
-uv run python -m tools.run_tests              all the tests in 4 processes, about 2 minutes
+uv run python -m tools.run_tests              all the tests in 4 processes, about 4 minutes
 uv run python -m tools.run_tests --shards 6   in 6 processes
 uv run python -m tools.run_tests --quick      without the tests marked slow, for the time spent working
 uv run python -m tools.run_tests --rules      the tests that need no window, under a minute
@@ -390,7 +410,7 @@ uv run python -m tools.gallery
 ```
 With `--save` and a folder, it saves the pages as images in three window sizes instead.
 
-Motion is judged in a viewer that plays one animation of a match over and over on the game's own screen, with keys to show the other player's screen, to pause, step through it, slow it down and switch fast animations and reduced motion:
+Motion is judged in a viewer that plays one animation of a match over and over on the game's own screen, with keys to show the other player's screen, to pause, step through it, slow it down and switch fast animations and reduced motion. The keys are listed on its screen:
 ```
 tools/gpu.sh tools.animations
 ```

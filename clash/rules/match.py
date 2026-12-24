@@ -774,6 +774,7 @@ class Match:
         crushed: bool = False,
         fallen_power: int | None = None,
         shown: bool = False,
+        destroyed: bool = False,
     ) -> None:
         """With `fallen_power`, the card stays to be seen in the battle zone, with that power."""
         source, old_uid = instance.zone, instance.uid
@@ -817,6 +818,7 @@ class Match:
                 crushed,
                 fallen_power,
                 shown,
+                destroyed,
             )
         )
 
@@ -855,7 +857,7 @@ class Match:
                     fallen_powers[instance] = self.power(instance)
         for instance in instances:
             destination = Zone.MANA if instance.mana_on_destroy else Zone.GRAVEYARD
-            self._move(instance, destination, fallen_power=fallen_powers.get(instance))
+            self._move(instance, destination, fallen_power=fallen_powers.get(instance), destroyed=True)
         self.report_states()
 
     def _queue(self, source: CardInstance, trigger: Trigger, position: int) -> bool:

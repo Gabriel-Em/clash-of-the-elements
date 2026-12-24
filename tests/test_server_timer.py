@@ -10,6 +10,7 @@ from table import ANY_DECK, BY_NAME, CARDS, ME, OPPONENT, Table, engaged
 
 from clash.cards.decks import in_order, load_testing_decks
 from clash.protocol import messages as m
+from clash.protocol import pacing
 from clash.rules import CardMoved, DecisionKind, Match, Phase, TurnStarted, view_for
 from clash.rules.position import parse_position
 from clash.server import accounts, deck_storage
@@ -180,8 +181,8 @@ async def test_animations_come_before_the_time_of_a_turn():
         await server.start()
         await server.ask(server.active, m.PlayMana(server.match.actions(server.first).play_as_mana[0]))
 
-        # one card moves for half a second, and the turn had 90 seconds left
-        server.time.advance(90.4)
+        # one card condenses into its mana card and moves for half a second, and the turn had 90 seconds left
+        server.time.advance(90 + pacing.MOVE_TIME + pacing.MANA_PLAY_TIME - 0.05)
         assert server.match.turn == 1
         server.time.advance(0.1)
 

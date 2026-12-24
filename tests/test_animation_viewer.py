@@ -5,8 +5,9 @@ import pytest
 from window import NoScreen
 
 from clash.client import match_overlays
+from clash.client.painter import Painter
 from clash.client.preferences import Speed
-from tools.animations import SCENARIOS, Viewer
+from tools.animations import KEYS, SCENARIOS, Viewer
 
 FRAME = 1 / 30
 
@@ -26,7 +27,7 @@ def press(viewer, key):
     viewer.handle(pygame.Event(pygame.KEYDOWN, key=key))
 
 
-@pytest.mark.parametrize("name", [scenario.name for scenario in SCENARIOS])
+@pytest.mark.parametrize("name", [scenario.name for scenario in SCENARIOS if not scenario.idle])
 def test_every_animation_of_the_viewer_plays_on_the_match_screen(name):
     viewer = Viewer(NoScreen())
     viewer.choose(next(index for index, scenario in enumerate(SCENARIOS) if scenario.name == name))
@@ -78,7 +79,7 @@ def choose(viewer, name):
     viewer.choose(next(index for index, scenario in enumerate(SCENARIOS) if scenario.name == name))
 
 
-@pytest.mark.parametrize("name", [scenario.name for scenario in SCENARIOS if not scenario.particles])
+@pytest.mark.parametrize("name", [scenario.name for scenario in SCENARIOS if not (scenario.particles or scenario.idle)])
 def test_every_animation_also_plays_on_the_other_players_screen(name):
     viewer = Viewer(NoScreen())
     choose(viewer, name)
@@ -113,3 +114,32 @@ def test_the_mouse_is_nothing_to_the_screen_of_the_viewer(monkeypatch):
 
     assert viewer.app.screen.controls.choice
     assert not arrows
+
+
+def test_every_key_of_the_viewer_is_listed_on_the_screen(monkeypatch):
+    viewer = Viewer(NoScreen())
+    written = []
+    original = Painter.text
+    monkeypatch.setattr(
+        Painter,
+        "text",
+        lambda painter, text, *arguments, **options: (
+            written.append(text) or original(painter, text, *arguments, **options)
+        ),
+    )
+
+    viewer.draw()
+
+    assert {key for key, _ in KEYS} <= set(written)
+    assert {meaning for _, meaning in KEYS} <= set(written)
+
+
+def test_the_reckless_creature_of_the_viewer_rocks_while_it_is_watched():
+    viewer = Viewer(NoScreen())
+    choose(viewer, "Reckless creature")
+    turned = []
+    for _ in range(round(3.0 / FRAME)):
+        viewer.step(FRAME)
+        turned.append(viewer.app.screen.controls.shake)
+
+    assert min(turned) < 0 < max(turned)

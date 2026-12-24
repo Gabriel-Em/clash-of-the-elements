@@ -2,7 +2,7 @@
 
 Left and Right choose the animation, Enter starts it again, Space pauses and then "." goes on by one frame, V shows
 the other player's screen, S plays at a quarter of the speed and F switches fast animations, one in place of the other,
-R switches reduced motion, Tab hides the list and Escape quits.
+R switches reduced motion, Tab hides the lists and Escape quits. The keys are also listed on the screen.
 
 With --frame-check, the busiest board is drawn with a full supply of particles at 1440p instead, and the time that the
 frames take is reported.
@@ -26,6 +26,7 @@ from clash.client.app import App
 from clash.client.connection import Connection
 from clash.client.display import Display, initialize
 from clash.client.hidden_notices import HiddenNotices
+from clash.client.match_controls import CommittedArrow
 from clash.client.particles import Particles
 from clash.client.preferences import Preferences, Speed
 from clash.client.remembered_login import LoginStore
@@ -33,7 +34,7 @@ from clash.client.render_check import BUDGET_MS
 from clash.client.screens.match import MatchScreen
 from clash.client.style import Typeface
 from clash.protocol import messages as m
-from clash.rules import Event, Match, view_for
+from clash.rules import AttackDeclared, AttackTarget, Blocked, Event, Match, view_for
 from clash.rules.position import load_position, parse_position
 
 CARDS = load_cards()
@@ -45,6 +46,21 @@ LEAD, REST = 0.6, 1.2
 # how much slower the slow pace is
 SLOW = 0.25
 PARTICLES = 500
+# one plain creature of each element
+EVERY_ELEMENT = ["Zrul", "Orkallion", "Jugguro, The Protector", "Flux", "Araneidae"]
+# what each key of the viewer does, as listed on the screen
+KEYS = (
+    ("Left, Right", "previous, next"),
+    ("Enter", "start again"),
+    ("Space", "pause, go on"),
+    ("Period", "next frame, paused"),
+    ("V", "other player's view"),
+    ("S", "quarter speed"),
+    ("F", "fast animations"),
+    ("R", "reduced motion"),
+    ("Tab", "hide the lists"),
+    ("Escape", "quit"),
+)
 MANA = ["Zrul"] * 3 + ["June"] * 3 + ["Terrane"] * 3 + ["Ejzif"] * 3 + ["Volta"] * 3
 
 
@@ -99,6 +115,8 @@ class Scenario:
     # whose screen is shown
     viewer: int = 0
     particles: bool = False
+    # what is watched moves by itself on the board, with nothing happening in the match
+    idle: bool = False
 
 
 def sides(mine: Mapping, theirs: Mapping | None = None) -> tuple[Mapping, Mapping]:
@@ -128,6 +146,39 @@ SCENARIOS = (
         "Cast a spell",
         sides({"hand": ["Tsunami"]}, {"battle": ["Zrul", "Flux", "Qroax"]}),
         act=lambda play: play.summon("Tsunami"),
+    ),
+    Scenario(
+        "Return several",
+        sides({"hand": ["June"], "battle": ["Zrul"]}, {"battle": ["Qroax", "Spark Skitterer", "Hulor", "Flux"]}),
+        act=lambda play: play.summon("June"),
+    ),
+    Scenario(
+        "Opponent summons",
+        sides({"hand": ["Zrul"], "battle": ["Hulor"]}),
+        act=lambda play: play.summon("Zrul"),
+        viewer=1,
+    ),
+    Scenario(
+        "Summons of every element",
+        sides({"hand": EVERY_ELEMENT, "mana": MANA * 2}),
+        act=lambda play: [event for name in EVERY_ELEMENT for event in play.summon(name)],
+    ),
+    Scenario(
+        "Revive",
+        sides({"hand": ["Soul Reclamation"], "graveyard": ["Qroax"]}),
+        setup=lambda play: play.summon("Soul Reclamation"),
+        act=lambda play: play.choose(),
+    ),
+    Scenario(
+        "Mana from the deck",
+        sides({"hand": ["Runestone Conduit"], "deck": ["Zrul", "Flux"]}),
+        act=lambda play: play.summon("Runestone Conduit"),
+    ),
+    Scenario(
+        "Put into mana",
+        sides({"hand": ["Decadence of Life"]}, {"battle": ["Zrul", "Flux"]}),
+        setup=lambda play: play.summon("Decadence of Life"),
+        act=lambda play: play.choose(),
     ),
     Scenario("Draw cards", sides({"hand": ["Deep Scan"]}), act=lambda play: play.summon("Deep Scan")),
     Scenario(
@@ -196,6 +247,14 @@ SCENARIOS = (
         setup=lambda play: play.summon("Archive Uplink"),
         act=lambda play: play.take_one_of_each(),
     ),
+    Scenario(
+        "Shuffle after a search",
+        sides({"hand": ["Overgrowth Call"], "deck": ["Zrul", "Flux", "Hulor", "Qroax"] * 3}),
+        setup=lambda play: play.summon("Overgrowth Call"),
+        act=lambda play: play.choose(),
+    ),
+    # nothing happens: it rocks for as long as it is watched
+    Scenario("Reckless creature", sides({"battle": ["Cinder Charger", "Zrul"]}), "attack", idle=True),
     Scenario(
         "Circuit relay arrives",
         sides({"hand": ["Monolith Relay"], "battle": ["Ember Node", "Zrul"]}),
@@ -284,6 +343,10 @@ class Viewer:
             view = view_for(self._play.match, self.viewer)
             if events:
                 seen = tuple(cast(m.MatchEvent, event.seen_by(self.viewer)) for event in events)
+                screen = self.app.screen
+                assert isinstance(screen, MatchScreen)
+                # as if the player had just let go of the arrows that are theirs
+                screen.controls.committed_arrows = self._own_arrows(seen, view.active_player == self.viewer)
                 self._feed.inbox.append(m.MatchUpdate(seen, view))
         self.app.step(seconds)
         screen = self.app.screen
@@ -303,6 +366,18 @@ class Viewer:
             self._rested += seconds
             if self._rested >= REST:
                 self.choose(self.index)
+
+    @staticmethod
+    def _own_arrows(events: Sequence[Event], own_turn: bool) -> tuple[CommittedArrow, ...]:
+        """The attacks of the player whose turn it is, and the blocks of the other, are arrows that they drew."""
+        arrows: list[CommittedArrow] = []
+        for event in events:
+            match event:
+                case AttackDeclared(attacker=attacker, target=target, uids=uids) if own_turn:
+                    arrows.append((attacker, () if target is AttackTarget.PLAYER else tuple(uids), True))
+                case Blocked(attacker=attacker, blocker=blocker) if not own_turn:
+                    arrows.append((blocker, (attacker,), False))
+        return tuple(arrows)
 
     def handle(self, event: pygame.Event) -> None:
         if event.type == pygame.QUIT:
@@ -357,11 +432,20 @@ class Viewer:
         painter.text(caption, box.center, style.BODY, style.GOLD, Typeface.DISPLAY, "center", 740)
         if not self.lists:
             return
-        area = pygame.Rect(layout.INSPECTED_CARD.left, 160, layout.INSPECTED_CARD.width, 24 + 30 * len(SCENARIOS))
+        # as many as fit between the plates
+        row = min(30, (layout.OWN_PLATE.top - 170 - 24) // len(SCENARIOS))
+        area = pygame.Rect(layout.INSPECTED_CARD.left, 160, layout.INSPECTED_CARD.width, 24 + row * len(SCENARIOS))
         painter.nine_slice("tooltip_9slice", area, 14, opacity=0.95)
         for number, scenario in enumerate(SCENARIOS):
             color = style.GOLD if number == self.index else style.TEXT
-            painter.text(scenario.name, (area.left + 18, area.top + 26 + 30 * number), style.SMALL + 1, color)
+            size = style.SMALL + 1 if row >= 30 else style.SMALL
+            painter.text(scenario.name, (area.left + 18, area.top + 12 + row // 2 + row * number), size, color)
+        keys = pygame.Rect(layout.SCREEN.right - 320, 250, 300, 24 + 30 * len(KEYS))
+        painter.nine_slice("tooltip_9slice", keys, 14, opacity=0.95)
+        for number, (key, meaning) in enumerate(KEYS):
+            row = keys.top + 26 + 30 * number
+            painter.text(key, (keys.left + 18, row), style.SMALL, style.GOLD, Typeface.DISPLAY)
+            painter.text(meaning, (keys.left + 118, row), style.SMALL, style.TEXT, max_width=keys.width - 132)
 
 
 def check_frames(frames: int = 300) -> bool:

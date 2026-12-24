@@ -206,6 +206,8 @@ class CardMoved(Event):
     fallen_power: int | None = None
     # shown to both players on its way, wherever it comes from and goes
     shown: bool = False
+    # it left because it was destroyed
+    destroyed: bool = False
 
     @property
     def lingers(self) -> bool:

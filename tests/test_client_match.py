@@ -8,7 +8,7 @@ from window import NoScreen, Window
 from clash.cards import Ability, Element, Zone
 from clash.client import board, layout, match_overlays, match_panels, style
 from clash.client import board as board_module
-from clash.client.animation import Glide, Return
+from clash.client.animation import REVEAL_TIME, Glide, Return
 from clash.client.board import (
     ATTACKER,
     DEFENDED,
@@ -1984,7 +1984,7 @@ def dropped_and_played(window, table, uid, zone):
     return stage._steps[0]
 
 
-@pytest.mark.parametrize("zone, face, width", [(Zone.BATTLE, Face.COMPACT, 140), (Zone.MANA, Face.MANA, 88)])
+@pytest.mark.parametrize("zone, face, width", [(Zone.BATTLE, Face.COMPACT, 140)])
 def test_dropped_card_travels_as_a_card_of_the_hand_to_its_place_and_only_then_takes_the_face_of_the_zone(
     zone, face, width
 ):
@@ -2003,6 +2003,20 @@ def test_dropped_card_travels_as_a_card_of_the_hand_to_its_place_and_only_then_t
     assert end.size[0] == width
     # the board after it shows the card in its zone
     assert place.face is face
+
+
+def test_card_dropped_on_the_mana_zone_condenses_where_it_was_let_go_and_travels_as_a_mana_card():
+    table = Table(Phase.MANA, {"hand": ["Qroax"], "mana": ["Zrul"] * 2, "battle": ["Jollish"]})
+    window = MatchWindow(table)
+    qroax = table.mine("Qroax")
+
+    play = dropped_and_played(window, table, qroax, Zone.MANA)
+
+    [(start, full, mana, end)] = play._condensing
+    assert (full.face, full.size, full.center) == (Face.FULL, layout.card_size(layout.HAND_WIDTH), start.center)
+    assert full.center == OWN_ZONES[Zone.MANA].center and mana.face is Face.MANA
+    place = next(placed for placed in Board(play.after).cards if placed.view.uid == qroax)
+    assert (end.face, end.center, end.size[0]) == (Face.MANA, pygame.Vector2(place.rect.center), 88)
 
 
 def moves_of(window, uid):
@@ -2031,7 +2045,8 @@ def test_card_let_go_on_the_battle_zone_is_drawn_once_on_its_way_and_not_left_wh
     glide = dropped_and_played(window, table, qroax, Zone.BATTLE)
     let_go = OWN_ZONES[Zone.BATTLE].center
     place = next(placed for placed in Board(glide.after).cards if placed.view.uid == qroax)
-    window.screen._stage.advance(glide.duration / 2)
+    # halfway through its flight, before it arrives and changes into the card of the battle zone
+    window.screen._stage.advance(glide.timeline.parts[0].seconds / 2)
     drawn = []
     card = window.app.painter.card
 
@@ -2416,6 +2431,8 @@ def revealed_window(safeguard="Decadence of Life"):
 
 def test_settings_are_drawn_over_everything_also_over_a_revealed_safeguard_and_a_held_card(monkeypatch):
     table, window = revealed_window()
+    # turned face up
+    window.screen._reveal_time = REVEAL_TIME
     window.screen._open_settings()
     order = []
     monkeypatch.setattr(match_screen.skin, "draw_settings", lambda *arguments: order.append("settings"))
@@ -2465,6 +2482,48 @@ def test_revealed_safeguard_grows_from_its_place_to_the_place_beside_the_ribbon(
     window.frames(40)
     last = window.screen._reveal_flight()
     assert (last.rect, last.size) == (layout.REVEALED, layout.REVEALED.size)
+
+
+def what_the_reveal_draws(window, monkeypatch, seconds):
+    """At this time of the reveal: whether the back or the face of the safeguard is drawn, and how wide."""
+    drawn = []
+    monkeypatch.setattr(
+        Painter,
+        "safeguard",
+        lambda painter, number, center, size, *arguments, **options: drawn.append(("back", size[0])),
+    )
+    original = Painter.card
+
+    def card(painter, printed, face, center, size, *arguments, **options):
+        # not the larger one of the panel at the left
+        if printed is not None and printed.name == "Decadence of Life" and size[0] <= layout.REVEALED.width:
+            drawn.append(("face", size[0]))
+        return original(painter, printed, face, center, size, *arguments, **options)
+
+    monkeypatch.setattr(Painter, "card", card)
+    window.screen._reveal_time = seconds
+    window.app.draw()
+    monkeypatch.undo()
+    return drawn
+
+
+def test_revealed_safeguard_turns_face_up_on_its_way(monkeypatch):
+    table, window = revealed_window()
+    uid = window.screen.controls.view.decision.source
+    slot = rect_of(window, uid)
+
+    start = what_the_reveal_draws(window, monkeypatch, 0.0)
+    early = what_the_reveal_draws(window, monkeypatch, REVEAL_TIME * 0.3)
+    late = what_the_reveal_draws(window, monkeypatch, REVEAL_TIME * 0.8)
+    there = what_the_reveal_draws(window, monkeypatch, REVEAL_TIME)
+
+    # the other safeguards lie in their slots, as wide as it was there
+    assert not [kind for kind, _ in start if kind == "face"]
+    assert not [kind for kind, _ in early if kind == "face"]
+    assert [width for kind, width in early if kind == "back" and width != slot.width]
+    # its face, still narrow as it turns, then whole
+    assert [width for kind, width in late if kind == "face" and width < layout.REVEALED.width]
+    assert ("face", layout.REVEALED.width) in there
 
 
 def test_revealed_safeguard_is_dragged_to_the_battle_zone_or_the_hand():
@@ -3632,12 +3691,51 @@ def test_end_turn_says_why_it_waits_for_a_reckless_creature():
     assert window.screen.prompt == "Cinder Charger has to attack first."
 
 
-def test_reckless_creature_that_has_to_attack_shakes_and_others_keep_still(monkeypatch):
+def turned_by(window, card_name, monkeypatch, seconds):
+    """By how many degrees the card is turned in each frame of the time that passes."""
+    angles = []
+    original = Painter.card
+
+    def record(painter, card, face, center, size, angle=0.0, *arguments, **options):
+        if card is not None and card.name == card_name:
+            angles.append(round(angle, 2))
+        return original(painter, card, face, center, size, angle, *arguments, **options)
+
+    monkeypatch.setattr(Painter, "card", record)
+    for _ in range(round(seconds / 0.02)):
+        window.app.step(0.02)
+        window.app.draw()
+    monkeypatch.undo()
+    return angles
+
+
+def test_reckless_creature_that_has_to_attack_rocks_in_place_and_others_keep_still(monkeypatch):
     table = Table(Phase.ATTACK, {"battle": ["Cinder Charger", "Flux"]})
     window = MatchWindow(table)
 
-    assert len(drawn_at(window, "Cinder Charger", monkeypatch, 3.0)) > 1
-    assert len(drawn_at(window, "Flux", monkeypatch, 3.0)) == 1
+    rocking = turned_by(window, "Cinder Charger", monkeypatch, 3.0)
+    assert min(rocking) < -2 and max(rocking) > 2 and max(map(abs, rocking)) <= match_screen.SHAKE_REACH
+    assert set(turned_by(window, "Flux", monkeypatch, 3.0)) == {0.0}
+    # it stays where it lies
+    assert len(drawn_at(window, "Cinder Charger", monkeypatch, 3.0)) == 1
+
+
+def test_reckless_creature_glows_red_while_it_rocks(monkeypatch):
+    table = Table(Phase.ATTACK, {"battle": ["Cinder Charger"]})
+    window = MatchWindow(table)
+    glows = []
+    original = Painter.halo
+
+    def record(painter, center, size, color, *arguments, **options):
+        glows.append(color)
+        return original(painter, center, size, color, *arguments, **options)
+
+    monkeypatch.setattr(Painter, "halo", record)
+    for _ in range(30):
+        window.app.step(0.02)
+        window.app.draw()
+
+    assert style.DANGER in glows
 
 
 # circuits and auras
@@ -3802,3 +3900,63 @@ def test_panel_of_a_creature_with_many_keywords_prints_no_text_over_another(monk
     assert not over
     assert all(layout.INSPECTOR_NOTES.contains(area) for _, area in areas)
     assert all(area.height >= style.font(Typeface.BODY, style.SMALL - 2).get_linesize() for _, area in areas)
+
+
+# arrows that the player lets go of
+
+
+def test_arrow_of_an_attack_stays_whole_while_the_server_is_asked(monkeypatch):
+    table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"battle": [engaged("Ejzif")]})
+    window = MatchWindow(table)
+    zrul, ejzif = rect_of(window, table.mine("Zrul", "battle")).center, rect_of(window, table.theirs("Ejzif")).center
+
+    window.drag(zrul, ejzif)
+
+    assert window.sent == [m.AttackCreature(table.mine("Zrul", "battle"), table.theirs("Ejzif"))]
+    assert (zrul, ejzif) in arrows_drawn(window, monkeypatch)
+
+
+def test_arrows_of_an_effect_with_several_targets_stay_whole_while_the_server_is_asked(monkeypatch):
+    table, window = barrage_window()
+    spell = rect_of(window, table.mine("Meltdown Barrage", "battle")).center
+    jollish, qroax = (rect_of(window, table.theirs(name)).center for name in ("Jollish", "Qroax"))
+
+    window.click_card(table.theirs("Jollish"), table.theirs("Qroax"))
+
+    assert window.sent
+    assert {(spell, jollish), (spell, qroax)} <= set(arrows_drawn(window, monkeypatch))
+
+
+def test_arrow_of_a_refused_attack_is_gone(monkeypatch):
+    table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"battle": [engaged("Ejzif")]})
+    window = MatchWindow(table)
+    window.drag(window.card_position(table.mine("Zrul", "battle")), window.card_position(table.theirs("Ejzif")))
+
+    window.receive(m.Rejected("AttackCreature", "That is not possible."))
+
+    assert arrows_drawn(window, monkeypatch) == []
+
+
+def test_with_reduced_motion_a_reckless_creature_only_glows(monkeypatch):
+    table = Table(Phase.ATTACK, {"battle": ["Cinder Charger"]})
+    window = MatchWindow(table)
+    window.app.preferences.set_reduced_motion(True)
+
+    assert set(turned_by(window, "Cinder Charger", monkeypatch, 3.0)) == {0.0}
+    assert window.screen.controls.shake_glow or any(
+        window.app.step(0.02) or window.screen.controls.shake_glow for _ in range(100)
+    )
+
+
+def test_the_portrait_goes_a_little_past_its_place_as_it_comes_in_and_settles_back_once():
+    table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"safeguards": []})
+    window = MatchWindow(table)
+    overlays = window.screen.overlays
+    window.drag(window.card_position(table.mine("Zrul", "battle")), layout.portrait(False).center)
+    places = []
+    while overlays.portrait[False] < 1.0:
+        window.app.step(0.01)
+        places.append(overlays.portrait_place(False))
+
+    turns = sum(1 for a, b, c in zip(places, places[1:], places[2:]) if (b - a) * (c - b) < 0)
+    assert 1.0 < max(places) < 1.1 and places[-1] == 1.0 and turns == 1

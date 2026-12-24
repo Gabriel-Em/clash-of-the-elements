@@ -6,7 +6,7 @@ from typing import get_args
 import pygame
 import pytest
 from table import ANY_DECK, BY_NAME, CARDS, ME, OPPONENT, PLENTY_OF_MANA, Table, card, engaged
-from test_client_match import MatchWindow, ribbon_texts
+from test_client_match import MatchWindow, guards, ribbon_texts
 from test_random_matches import play_random_match
 from window import NoScreen
 
@@ -37,7 +37,7 @@ from clash.client.particles import Particles
 from clash.client.preferences import SafeguardAsking, Speed
 from clash.client.screens.result import ResultScreen
 from clash.client.style import Typeface
-from clash.client.timeline import Part, Timeline
+from clash.client.timeline import Part, Timeline, smooth
 from clash.protocol import messages as m
 from clash.protocol import pacing
 from clash.rules import CardMoved, EndReason, Match, Phase, view_for
@@ -219,8 +219,9 @@ def test_mana_that_makes_room_keeps_its_depth_and_the_card_put_into_mana_flies_o
 
     assert mana_in_layout_order(after) == ["Volta", "Terrane", "Zrul", "June"]
     assert drawn[:3] == ["Volta", "Terrane", "June"]
-    # until it lies in its place, also over the hand
-    assert drawn[-1] == "Zrul" and drawn.count("Zrul") == 1
+    # until it lies in its place, also over the hand; while it condenses, both its faces are drawn
+    first = drawn.index("Zrul")
+    assert set(drawn[first:]) == {"Zrul"} and 1 <= drawn.count("Zrul") <= 2
 
 
 def test_mana_that_turns_to_pay_keeps_its_depth_while_it_turns():
@@ -285,7 +286,7 @@ def test_server_allows_exactly_as_much_time_as_the_animations_take(player):
     def watch(match, events):
         before = stage[0]
         steps = steps_for(before, seen(events, player), CARDS)
-        assert pacing.animation_seconds(events) == pytest.approx(sum(step.duration for step in steps))
+        assert pacing.animation_seconds(events, CARDS) == pytest.approx(sum(step.duration for step in steps))
         stage[0] = view_for(match, player)
 
     for seed in range(40):
@@ -543,7 +544,6 @@ def test_attack_is_drawn_in_every_frame_from_the_declaration_until_it_is_settled
     window.happens(table.attack_safeguards("Iron-Vane Weathercock", 1))
     assert all(runs_between(vane, safeguard, frame) for frame in play(2))
 
-
     window.happens(table.choose(zrul))
     after_the_choice = list(play(0.3))
     # while the effect takes the engaged creature, the attack is still there, and so is the arrow of the effect
@@ -710,9 +710,11 @@ def test_open_graveyard_changes_before_the_last_step():
     window = AnimatedWindow(table)
     window.click_at(OWN_ZONES[Zone.GRAVEYARD].center)
 
-    # the destroyed creature reaches the graveyard while Flux is still on its way back to the hand
+    # the destroyed creature shatters and reaches the graveyard while Flux is still on its way back to the hand
     window.happens(table.attack_creature("Flux", "Zrul"))
-    window.wait(3.1)
+    window.wait(
+        pacing.ATTACK_TIME + pacing.ROTATE_TIME + pacing.BATTLE_TIME + pacing.SHATTER_TIME + pacing.MOVE_TIME + 0.05
+    )
 
     assert window.stage.is_busy
     assert len(window.screen._graveyards.cards) == 2
@@ -972,7 +974,7 @@ def sample_table():
 def handle(event, table):
     """By everything that does something that depends on the kind of event."""
     view = view_for(table.match, ME)
-    pacing.animation_seconds((event,))
+    pacing.animation_seconds((event,), CARDS)
     apply_event(view, event)
     describe_event(event, view, CARDS)
     steps_for(view, (event,), CARDS)
@@ -1000,7 +1002,7 @@ def test_event_that_nothing_is_said_about_is_not_passed_over(handler):
 
     view = view_for(sample_table().match, ME)
     handlers = {
-        "pacing": lambda event: pacing.animation_seconds((event,)),
+        "pacing": lambda event: pacing.animation_seconds((event,), CARDS),
         "applying": lambda event: apply_event(view, event),
         "describing": lambda event: describe_event(event, view, CARDS),
         "animating": lambda event: steps_for(view, (event,), CARDS),
@@ -1757,8 +1759,8 @@ def test_power_from_an_aura_shows_as_soon_as_its_source_has_arrived(monkeypatch)
 
     window.happens(table.play("Stormwake Albatross"))
     monkeypatch.setattr(Painter, "card", record)
-    # past the eight mana that pay and the flight of the Albatross, while the enemy still turns
-    window.wait(8 * pacing.PAY_TIME + pacing.MOVE_TIME + 0.05)
+    # past the eight mana that pay and the flight and arrival of the Albatross, while the enemy still turns
+    window.wait(8 * pacing.PAY_TIME + pacing.MOVE_TIME + pacing.ARRIVAL_TIMES[Zone.BATTLE] + 0.05)
 
     assert window.stage.is_busy
     assert numbers[-1] == 5000
@@ -2115,3 +2117,743 @@ def test_rail_that_is_there_when_the_match_is_opened_is_drawn_whole(monkeypatch)
     window.wait(2)
 
     assert first == pytest.approx(sum(wires))
+
+
+# cards that arrive in the battle or mana zone
+
+
+def faces_while_it_arrives(monkeypatch, window, name, events, widest=layout.HAND_WIDTH * 1.3):
+    """For each frame, the part of the card's step that is shown, and the faces that the card is drawn with, up to the
+    widest, which leaves out the larger one of the panel at the left."""
+    frames = []
+    original = Painter.card
+
+    def record(painter, card, face, center, size, *arguments, **options):
+        if card is not None and card.name == name and frames and size[0] <= widest:
+            frames[-1][1].append(face)
+        return original(painter, card, face, center, size, *arguments, **options)
+
+    monkeypatch.setattr(Painter, "card", record)
+    window.happens(events)
+    while window.stage.is_busy:
+        window.app.step(0.02)
+        step = window.stage.current
+        part = step.timeline.at(window.stage._elapsed)[0] if isinstance(step, Glide) and step._moves else None
+        frames.append((part if window.stage.is_busy else "after", []))
+        window.app.draw()
+    return frames
+
+
+def test_a_summoned_creature_flies_as_a_full_card_and_becomes_compact_once_it_has_arrived(monkeypatch):
+    table = Table(mine={"hand": ["Qroax"]})
+    window = AnimatedWindow(table, ME)
+    window.wait(10)
+
+    frames = faces_while_it_arrives(monkeypatch, window, "Qroax", table.play("Qroax"))
+
+    flying = {face for part, faces in frames if part == "play" for face in faces}
+    arriving = {face for part, faces in frames if part == "arrive" for face in faces}
+    assert flying == {Face.FULL}
+    assert arriving == {Face.FULL, Face.COMPACT}
+    assert frames[-1] == ("after", [Face.COMPACT])
+
+
+def test_a_card_clicked_into_mana_rises_over_the_mana_condenses_there_and_goes_in_as_a_mana_card(monkeypatch):
+    table = Table(Phase.MANA, {"hand": ["Flux", "Qroax"], "mana": []})
+    window = AnimatedWindow(table, ME)
+    window.wait(10)
+    window.happens(table.match.play_mana(ME, table.mine("Flux", "hand")))
+    play = step_with_moves(window, animation.ManaPlay, Zone.HAND)
+    [(_, spot, _, _)] = play._condensing
+
+    frames = faces_while_it_arrives(monkeypatch, window, "Flux", ())
+
+    assert [part.name for part in play.timeline.parts] == ["out", "condense", "in"]
+    assert play.duration == pytest.approx(pacing.MOVE_TIME + pacing.MANA_PLAY_TIME)
+    assert spot.center == OWN_ZONES[Zone.MANA].center
+    assert {face for part, faces in frames if part == "out" for face in faces} == {Face.FULL}
+    assert {face for part, faces in frames if part == "condense" for face in faces} == {Face.FULL, Face.MANA}
+    assert {face for part, faces in frames if part == "in" for face in faces} == {Face.MANA}
+    assert frames[-1] == ("after", [Face.MANA])
+
+
+def test_the_opponents_card_played_into_mana_comes_out_face_up_and_stops_in_front_of_their_mana(monkeypatch):
+    table = Table(Phase.MANA, {"hand": ["Flux", "Qroax"], "mana": []})
+    window = AnimatedWindow(table, OPPONENT)
+    window.wait(10)
+    window.happens(table.match.play_mana(ME, table.mine("Flux", "hand")))
+    play = step_with_moves(window, animation.ManaPlay, Zone.HAND)
+
+    assert [part.name for part in play.timeline.parts] == ["out", "condense", "in"]
+    assert play.duration == pytest.approx(pacing.MOVE_TIME + pacing.MANA_PLAY_TIME)
+    [(_, shown, _, end)] = play._condensing
+    mana = OPPONENT_ZONES[Zone.MANA]
+    # in front of their mana, large enough to be read, and then small in its place
+    assert shown.center.y > mana.bottom and shown.size[0] == layout.HAND_WIDTH and shown.face is Face.FULL
+    assert end.size[0] < shown.size[0]
+    frames = faces_while_it_arrives(monkeypatch, window, "Flux", ())
+    assert {face for part, faces in frames if part == "condense" for face in faces} == {Face.FULL, Face.MANA}
+
+
+def test_the_opponents_creature_turns_face_up_on_its_way_and_arrives_as_a_full_card(monkeypatch):
+    table = Table(mine={"hand": ["Qroax"]})
+    window = AnimatedWindow(table, OPPONENT)
+    window.wait(10)
+
+    frames = faces_while_it_arrives(monkeypatch, window, "Qroax", table.play("Qroax"))
+
+    assert {face for part, faces in frames if part == "play" for face in faces} == {Face.FULL}
+    assert {face for part, faces in frames if part == "arrive" for face in faces} >= {Face.COMPACT}
+
+
+def test_with_reduced_motion_an_arriving_card_only_fades_into_the_new_one(monkeypatch):
+    table = Table(mine={"hand": ["Qroax"]})
+    window = AnimatedWindow(table, ME)
+    window.wait(10)
+    window.app.preferences.set_reduced_motion(True)
+    lights = []
+    monkeypatch.setattr(Painter, "light", lambda painter, name, *arguments, **options: lights.append(name))
+
+    frames = faces_while_it_arrives(monkeypatch, window, "Qroax", table.play("Qroax"))
+
+    assert {face for part, faces in frames if part == "arrive" for face in faces} == {Face.FULL, Face.COMPACT}
+    assert not {"pillar", "shockwave", "ember", "dust"} & set(lights)
+
+
+@pytest.mark.parametrize(
+    ("source", "destination", "arrives"),
+    [
+        (Zone.HAND, Zone.BATTLE, True),
+        # a card played into mana condenses before it goes instead
+        (Zone.HAND, Zone.MANA, False),
+        (Zone.GRAVEYARD, Zone.BATTLE, True),
+        (Zone.SAFEGUARDS, Zone.BATTLE, True),
+        # from the top of a deck it is shown, and then condenses
+        (Zone.DECK, Zone.MANA, False),
+        (Zone.GRAVEYARD, Zone.MANA, True),
+        (Zone.BATTLE, Zone.MANA, False),
+        (Zone.MANA, Zone.HAND, False),
+        (Zone.BATTLE, Zone.GRAVEYARD, False),
+        (Zone.HAND, Zone.GRAVEYARD, False),
+    ],
+)
+def test_only_a_card_that_comes_into_the_battle_or_mana_zone_from_elsewhere_arrives(source, destination, arrives):
+    move = CardMoved(1, 2, ME, source, destination, BY_NAME["Qroax"].id)
+
+    assert pacing.arrives(move, CARDS) is arrives
+    assert (pacing.arrival_seconds([move], CARDS) > 0) is arrives
+
+
+def test_a_spell_passes_through_the_battle_zone_without_arriving():
+    move = CardMoved(1, 2, ME, Zone.HAND, Zone.BATTLE, BY_NAME["Tsunami"].id)
+
+    assert not pacing.arrives(move, CARDS)
+    assert pacing.arrives(replace(move, source=Zone.GRAVEYARD, destination=Zone.MANA), CARDS)
+
+
+def test_an_arrival_gives_its_cue_between_the_flight_and_the_landing():
+    table = Table(mine={"hand": ["Qroax"]})
+    stage = Stage(view_for(table.match, ME))
+    stage.add(steps_for(stage.view, seen(table.play("Qroax"), ME), CARDS))
+    cues = stage.take_cues()
+
+    while stage.is_busy:
+        stage.advance(0.05)
+        cues += stage.take_cues()
+
+    assert cues.index("card_moved") < cues.index("card_changes") < cues.index("card_landed")
+
+
+def test_a_card_from_the_top_of_the_deck_is_shown_then_condenses_into_its_mana_card_and_goes_in(monkeypatch):
+    table = Table(mine={"hand": ["Runestone Conduit"], "deck": ["Flux", "Zrul"]})
+    window = AnimatedWindow(table, ME)
+    window.wait(10)
+
+    # as large as it is shown in the middle
+    frames = faces_while_it_arrives(monkeypatch, window, "Flux", table.play("Runestone Conduit"), layout.RAISED_WIDTH)
+
+    assert {face for part, faces in frames if part == "condense" for face in faces} == {Face.FULL, Face.MANA}
+    assert {face for part, faces in frames if part == "land" for face in faces} == {Face.MANA}
+    assert not [faces for part, faces in frames if part == "arrive" and faces]
+    assert frames[-1] == ("after", [Face.MANA])
+
+
+def test_mana_stays_where_it_is_while_a_card_from_the_deck_is_read_and_makes_room_as_it_condenses(monkeypatch):
+    table = Table(mine={"hand": ["Runestone Conduit"], "deck": ["Flux", "Zrul"]})
+    window = AnimatedWindow(table, ME)
+    window.wait(10)
+    window.happens(table.play("Runestone Conduit"))
+    show = step_with_moves(window, animation.Show, Zone.DECK)
+    fly, hold, condense = (part.seconds for part in show.timeline.parts[:3])
+
+    def mana_places(at):
+        return {center for name, center, _ in draws_at(monkeypatch, window, at) if name != "Flux"}
+
+    assert mana_places(fly + hold * 0.5) == mana_places(fly + hold * 0.99)
+    assert mana_places(fly + hold + condense * 0.5) != mana_places(fly + hold * 0.99)
+
+
+# a mana card that has to change its row makes room for one put into mana
+ROWS_OF_MANA = ["Zrul"] * 3 + ["June"] * 3 + ["Terrane"] * 3 + ["Ejzif"] * 3 + ["Volta"] * 3
+
+
+def mana_glide(calm=False):
+    """A window showing Flux on its way into a mana zone where a card changes rows, and the step that shows it."""
+    table = Table(Phase.MANA, {"hand": ["Flux", "Qroax"], "mana": ROWS_OF_MANA})
+    window = AnimatedWindow(table, ME)
+    window.wait(10)
+    window.app.preferences.set_reduced_motion(calm)
+    window.happens(table.match.play_mana(ME, table.mine("Flux", "hand")))
+    while not (isinstance(window.stage.current, Glide) and window.stage.current._moves):
+        window.app.step(0.01)
+    return window, window.stage.current
+
+
+def draws_at(monkeypatch, window, elapsed):
+    """The cards drawn in a frame at this time of the running step: name, center and opacity, in the order drawn."""
+    drawn = []
+    original = Painter.card
+
+    def record(painter, card, face, center, size, angle=0.0, opacity=1.0, *arguments, **options):
+        if card is not None:
+            drawn.append((card.name, tuple(center), opacity))
+        return original(painter, card, face, center, size, angle, opacity, *arguments, **options)
+
+    monkeypatch.setattr(Painter, "card", record)
+    window.stage._elapsed = elapsed
+    window.app.draw()
+    monkeypatch.undo()
+    return drawn
+
+
+def test_with_reduced_motion_only_what_changes_its_zone_or_row_fades_and_the_rest_slides(monkeypatch):
+    window, glide = mana_glide(calm=True)
+    assert glide._over, "a mana card changes its row"
+    out, condensing, flight = (part.seconds for part in glide.timeline.parts)
+
+    # the mana makes room while the card that was played condenses
+    drawn = draws_at(monkeypatch, window, out + condensing * 0.25)
+    flying = draws_at(monkeypatch, window, out + condensing + flight * 0.25)
+
+    # the card that changes its row, and nothing else but the card played, which fades into its mana card
+    faded = [name for name, _, opacity in drawn if opacity < 1]
+    assert len([name for name in faded if name != "Flux"]) == len(glide._over)
+    assert "Qroax" not in faded
+    # the others that make room are on their way, fully seen
+    halfway = {
+        tuple(start.center.lerp(end.center, smooth(0.25)))
+        for uid, (start, end) in glide._shifts.items()
+        if uid not in glide._over and start.center != end.center
+    }
+    assert halfway and halfway <= {center for _, center, opacity in drawn if opacity == 1}
+    # it doesn't fly, but fades out where it was and in where it goes
+    assert pytest.approx(0.5) in [opacity for name, _, opacity in flying if name == "Flux"]
+
+
+def test_a_card_played_into_mana_goes_on_moving_as_it_slips_under_the_mana_on_its_right(monkeypatch):
+    window, glide = mana_glide()
+    *_, flight = glide.timeline.parts
+    start = glide.duration - flight.seconds
+    [(_, _, _, end)] = glide._condensing
+    drawn = draws_at(monkeypatch, window, start + flight.seconds * 0.85)
+
+    late = [center for name, center, _ in drawn if name == "Flux"]
+
+    # still on its way, not already in its place
+    assert late and all(center != tuple(end.center) for center in late)
+
+
+def test_a_card_played_into_mana_lies_at_its_depth_under_the_cards_on_its_right_once_it_is_there(monkeypatch):
+    window, glide = mana_glide()
+
+    # nearly there, and still moving
+    drawn = draws_at(monkeypatch, window, glide.duration - 0.05)
+
+    names = [name for name, _, _ in drawn]
+    flux = names.index("Flux")
+    # the mana to its right, and the hand, are drawn over it
+    assert {"Volta", "Zrul", "Qroax"} & set(names[flux + 1 :])
+
+
+def test_a_summoned_creature_dips_below_its_size_once_as_it_settles(monkeypatch):
+    table = Table(mine={"hand": ["Qroax"]})
+    window = AnimatedWindow(table, ME)
+    window.wait(10)
+    window.happens(table.play("Qroax"))
+    while not (isinstance(window.stage.current, Glide) and window.stage.current._moves):
+        window.app.step(0.01)
+    glide = window.stage.current
+    flight, arrival = (part.seconds for part in glide.timeline.parts)
+    widths = []
+    original = Painter.card
+
+    def record(painter, card, face, center, size, *arguments, **options):
+        if card is not None and card.name == "Qroax" and face is Face.COMPACT:
+            widths.append(size[0])
+        return original(painter, card, face, center, size, *arguments, **options)
+
+    monkeypatch.setattr(Painter, "card", record)
+    for frame in range(101):
+        window.stage._elapsed = flight + arrival * frame / 100
+        window.app.draw()
+
+    rest = widths[-1]
+    signs = [width > rest + 0.01 for width in widths if abs(width - rest) > 0.01]
+    changes = sum(1 for first, second in zip(signs, signs[1:]) if first != second)
+    assert min(widths) < rest and changes == 1
+
+
+def test_a_revived_creature_leaves_the_graveyard_as_the_full_card_it_lies_there_as_and_arrives_as_one(monkeypatch):
+    table = Table(mine={"hand": ["Soul Reclamation"], "graveyard": ["Qroax"]})
+    window = AnimatedWindow(table, ME)
+    window.wait(10)
+    table.play("Soul Reclamation")
+
+    frames = faces_while_it_arrives(monkeypatch, window, "Qroax", table.choose(table.mine("Qroax", "graveyard")))
+
+    arrived = next(number for number, (part, _) in enumerate(frames) if part == "arrive")
+    assert {face for part, faces in frames[:arrived] if part == "play" for face in faces} == {Face.FULL}
+    assert {face for part, faces in frames if part == "arrive" for face in faces} == {Face.FULL, Face.COMPACT}
+
+
+# arrows that the player drew are not drawn again
+
+
+def arrow_lengths(monkeypatch, window):
+    """Of the arrows that the steps draw in the next frame."""
+    lengths = []
+    original = animation.draw_arrow
+
+    def record(painter, start, end, length):
+        lengths.append(length)
+        return original(painter, start, end, length)
+
+    monkeypatch.setattr(animation, "draw_arrow", record)
+    window.wait(0.02)
+    monkeypatch.undo()
+    return lengths
+
+
+@pytest.mark.parametrize(("player", "whole"), [(ME, True), (OPPONENT, False)])
+def test_an_attack_is_whole_from_its_first_frame_for_the_player_who_drew_it_and_grows_for_the_other(
+    monkeypatch, player, whole
+):
+    table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"battle": [engaged("Ejzif")]})
+    window = AnimatedWindow(table, player)
+    window.wait(10)
+    if player == ME:
+        window.drag(window.card_position(table.mine("Zrul", "battle")), window.card_position(table.theirs("Ejzif")))
+
+    window.happens(table.attack_creature("Zrul", "Ejzif"))
+
+    lengths = arrow_lengths(monkeypatch, window)
+    assert lengths and all(length == 1.0 for length in lengths) is whole
+
+
+def test_a_block_is_whole_from_its_first_frame_for_the_player_who_made_it(monkeypatch):
+    table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"battle": ["Hulor"]})
+    table.attack_safeguards("Zrul", 1)
+    window = AnimatedWindow(table, OPPONENT)
+    window.wait(10)
+    hulor = table.theirs("Hulor")
+    window.drag(window.card_position(hulor), guards(window)[0].center)
+    window.happens(table.choose(hulor))
+    # the Defender flies back to where it blocks from first
+    while not isinstance(window.stage.current, Arrow):
+        window.wait(0.02)
+
+    assert all(length == 1.0 for length in arrow_lengths(monkeypatch, window))
+
+
+# cards that leave a deck, and shuffles
+
+
+def step_with_moves(window, kind=Glide, source=Zone.DECK):
+    """Waits until the stage shows a step of this kind that moves a card from this zone."""
+    for _ in range(2000):
+        step = window.stage.current
+        if isinstance(step, kind) and any(move.source is source for move in step._moves):
+            return step
+        window.app.step(0.005)
+    raise AssertionError("no such step")
+
+
+def test_a_drawn_card_turns_face_up_early_and_flies_in_a_bow_towards_the_middle(monkeypatch):
+    table = Table(mine={"hand": ["Deep Scan"], "deck": ["Qroax", "Qroax", "Hulor"]})
+    window = AnimatedWindow(table, ME)
+    window.wait(10)
+    window.happens(table.play("Deep Scan"))
+    glide = step_with_moves(window)
+
+    early = draws_at(monkeypatch, window, glide.duration * 0.35)
+    middle = draws_at(monkeypatch, window, glide.duration * 0.5)
+
+    # face up already about a third of the time into its way, which starts slowly
+    assert "Qroax" in [name for name, _, _ in early]
+    drawn = [center for name, center, _ in middle if name == "Qroax"]
+    # each above its straight line, which is towards the middle of the board from the own deck
+    for start, end in glide._travels:
+        straight = start.center.lerp(end.center, smooth(0.5))
+        assert [x for x, y in drawn if abs(x - straight.x) < 1 and y < straight.y - 5]
+
+
+def test_a_shuffled_deck_splits_and_comes_back_together_on_the_screen_of_both_players(monkeypatch):
+    for player in (ME, OPPONENT):
+        table = Table(mine={"hand": ["Overgrowth Call"], "deck": ["Zrul", "Flux", "Hulor", "Qroax"] * 3})
+        table.play("Overgrowth Call")
+        window = AnimatedWindow(table, player)
+        window.wait(10)
+        window.happens(table.choose(*table.match.decision.options[:1]))
+        while not isinstance(window.stage.current, animation.Shuffle):
+            window.app.step(0.005)
+        shuffle = window.stage.current
+        deck = (OWN_ZONES if player == ME else OPPONENT_ZONES)[Zone.DECK]
+        backs = []
+        original = Painter.card
+
+        def record(painter, card, face, center, *arguments, **options):
+            if card is None:
+                backs.append(center)
+            return original(painter, card, face, center, *arguments, **options)
+
+        monkeypatch.setattr(Painter, "card", record)
+        window.stage._elapsed = shuffle.duration * 0.4
+        window.app.draw()
+        monkeypatch.undo()
+
+        assert shuffle.duration == pacing.SHUFFLE_TIME
+        # the two halves lie to both sides of the pile
+        beside = [x for x, y in backs if deck.top - 20 < y < deck.bottom + 20 and abs(x - deck.centerx) > 20]
+        assert min(beside) < deck.centerx < max(beside)
+
+
+# creatures that leave the battle zone
+
+
+@pytest.mark.parametrize(
+    ("source", "destination", "name", "lingers", "departs"),
+    [
+        (Zone.BATTLE, Zone.GRAVEYARD, "Qroax", False, True),
+        (Zone.BATTLE, Zone.MANA, "Qroax", False, True),
+        (Zone.BATTLE, Zone.HAND, "Qroax", False, True),
+        # a card that the player can't see any more is a creature returned to the opponent's hand
+        (Zone.BATTLE, Zone.HAND, None, False, True),
+        # a spell only passes through
+        (Zone.BATTLE, Zone.GRAVEYARD, "Tsunami", False, False),
+        # a destroyed creature that stays where it is until its effect is done leaves later
+        (Zone.BATTLE, Zone.GRAVEYARD, "Qroax", True, False),
+        (Zone.HAND, Zone.GRAVEYARD, "Qroax", False, False),
+    ],
+)
+def test_only_a_creature_that_leaves_the_battle_zone_turns_before_it_goes(source, destination, name, lingers, departs):
+    card = BY_NAME[name].id if name else None
+    move = CardMoved(1, 2, ME, source, destination, card, fallen_power=1000 if lingers else None)
+
+    assert move.lingers is lingers
+    assert pacing.departs(move, CARDS) is departs
+
+
+def leaving_frames(monkeypatch, window, name, events):
+    """For each frame: the part of the step, the faces the card is drawn with, and the effects drawn."""
+    frames = []
+    card, light = Painter.card, Painter.light
+
+    def record_card(painter, printed, face, center, size, *arguments, **options):
+        if printed is not None and printed.name == name and frames and size[0] <= layout.HAND_WIDTH * 1.3:
+            frames[-1][1].append(face)
+        return card(painter, printed, face, center, size, *arguments, **options)
+
+    def record_light(painter, image, *arguments, **options):
+        if frames:
+            frames[-1][2].append(image)
+        return light(painter, image, *arguments, **options)
+
+    monkeypatch.setattr(Painter, "card", record_card)
+    monkeypatch.setattr(Painter, "light", record_light)
+    window.happens(events)
+    while window.stage.is_busy:
+        window.app.step(0.02)
+        step = window.stage.current
+        part = step.timeline.at(window.stage._elapsed)[0] if isinstance(step, Glide) and step._moves else None
+        frames.append((part, [], []))
+        window.app.draw()
+    monkeypatch.undo()
+    return frames
+
+
+def test_a_destroyed_creature_cracks_and_shatters_into_its_full_card_before_it_flies_to_the_graveyard(monkeypatch):
+    table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"battle": [engaged("Qroax")]})
+    window = AnimatedWindow(table, ME)
+    window.wait(10)
+
+    frames = leaving_frames(monkeypatch, window, "Qroax", table.attack_creature("Zrul", "Qroax"))
+
+    leaving = [frame for frame in frames if frame[0] == "leave"]
+    assert leaving
+    assert {face for _, faces, _ in leaving for face in faces} == {Face.COMPACT, Face.FULL}
+    lights = {image for _, _, images in leaving for image in images}
+    assert {"cracks", "smoke"} <= lights and lights & set(animation.SHARDS)
+    # it flies as the full card
+    assert {face for part, faces, _ in frames if part == "play" for face in faces} == {Face.FULL}
+
+
+def test_a_creature_returned_to_the_hand_is_called_back_into_its_full_card_before_it_flies(monkeypatch):
+    table = Table(mine={"hand": ["Spiral Surge"]}, theirs={"battle": ["Qroax"]})
+    table.play("Spiral Surge")
+    window = AnimatedWindow(table, ME)
+    window.wait(10)
+
+    frames = leaving_frames(monkeypatch, window, "Qroax", table.choose(table.theirs("Qroax")))
+
+    leaving = [frame for frame in frames if frame[0] == "leave"]
+    assert {face for _, faces, _ in leaving for face in faces} == {Face.COMPACT, Face.FULL}
+    lights = {image for _, _, images in leaving for image in images}
+    assert animation.ELEMENT_PARTICLES[BY_NAME["Qroax"].element] in lights and "cracks" not in lights
+
+
+def test_with_reduced_motion_a_leaving_creature_only_fades_into_its_new_card(monkeypatch):
+    table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"battle": [engaged("Qroax")]})
+    window = AnimatedWindow(table, ME)
+    window.wait(10)
+    window.app.preferences.set_reduced_motion(True)
+
+    frames = leaving_frames(monkeypatch, window, "Qroax", table.attack_creature("Zrul", "Qroax"))
+
+    leaving = [frame for frame in frames if frame[0] == "leave"]
+    assert {face for _, faces, _ in leaving for face in faces} == {Face.COMPACT, Face.FULL}
+    assert not {image for _, _, images in leaving for image in images} & {"cracks", "smoke", *animation.SHARDS}
+
+
+# light that runs along an arrow
+
+
+def charges_and_hits(monkeypatch, window, seconds):
+    """For each frame of an arrow's step: how far the pulse is along it, or None, and whether a flash is drawn."""
+    frames = []
+    charge, light = animation.draw_charge, Painter.light
+
+    def record_charge(painter, start, end, at, *arguments, **options):
+        frames[-1][0] = at
+        return charge(painter, start, end, at, *arguments, **options)
+
+    def record_light(painter, image, *arguments, **options):
+        if image == "impact" and frames:
+            frames[-1][1] = True
+        return light(painter, image, *arguments, **options)
+
+    monkeypatch.setattr(animation, "draw_charge", record_charge)
+    monkeypatch.setattr(Painter, "light", record_light)
+    for _ in range(round(seconds / 0.02)):
+        if not isinstance(window.stage.current, Arrow):
+            break
+        frames.append([None, False])
+        window.wait(0.02)
+    monkeypatch.undo()
+    return frames
+
+
+def test_light_runs_along_an_attack_that_the_player_drew_and_flashes_where_it_lands(monkeypatch):
+    table = Table(Phase.ATTACK, {"battle": ["Zrul"]})
+    window = AnimatedWindow(table, ME)
+    window.wait(10)
+    window.drag(window.card_position(table.mine("Zrul", "battle")), window.card_position(table.safeguards(1)[0]))
+
+    window.happens(table.attack_safeguards("Zrul", 1))
+    frames = charges_and_hits(monkeypatch, window, pacing.ATTACK_TIME)
+
+    pulses = [at for at, _ in frames if at is not None]
+    # whole at once, so the light sets off at once
+    assert frames[0][0] is not None and pulses == sorted(pulses) and pulses[-1] > 0.7
+    last_pulse = max(index for index, (at, _) in enumerate(frames) if at is not None)
+    assert any(hit for _, hit in frames[last_pulse:])
+    assert not any(hit for _, hit in frames[: last_pulse - 1])
+
+
+def test_an_arrow_that_the_opponent_drew_only_grows_and_flashes_where_it_lands(monkeypatch):
+    table = Table(Phase.ATTACK, {"battle": ["Zrul"]})
+    window = AnimatedWindow(table, OPPONENT)
+    window.wait(10)
+    lengths = []
+    original = animation.draw_arrow
+    monkeypatch.setattr(
+        animation, "draw_arrow", lambda *arguments: lengths.append(arguments[3]) or original(*arguments)
+    )
+
+    window.happens(table.attack_safeguards("Zrul", 1))
+    frames = charges_and_hits(monkeypatch, window, pacing.ATTACK_TIME)
+
+    # no light runs along it
+    assert all(at is None for at, _ in frames)
+    assert lengths[0] < 1.0 and lengths == sorted(lengths) and lengths[-1] == 1.0
+    assert any(hit for _, hit in frames)
+
+
+def test_light_keeps_running_along_an_attack_while_the_opponent_decides_whether_to_block(monkeypatch):
+    table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"battle": ["Hulor"]})
+    table.attack_safeguards("Zrul", 1)
+    waiting, deciding, calm = MatchWindow(table, ME), MatchWindow(table, OPPONENT), MatchWindow(table, ME)
+    calm.app.preferences.set_reduced_motion(True)
+
+    def charges_drawn(window):
+        charges = []
+        monkeypatch.setattr(match_overlays, "draw_charge", lambda *arguments, **options: charges.append(arguments[3]))
+        window.app.draw()
+        monkeypatch.undo()
+        return len(charges)
+
+    assert charges_drawn(waiting) == 1
+    assert charges_drawn(deciding) == 0
+    assert charges_drawn(calm) == 0
+
+
+def test_creatures_returned_together_are_reached_by_a_ripple_from_the_card_that_returns_them(monkeypatch):
+    # June returns all other creatures of 3000 power or less, in the way of every card without one of its own
+    table = Table(mine={"hand": ["June"]}, theirs={"battle": ["Qroax", "Spark Skitterer", "Hulor"]})
+    window = AnimatedWindow(table, ME)
+    window.wait(10)
+    window.happens(table.play("June"))
+    glide = step_with_moves(window, source=Zone.BATTLE)
+    june = next(
+        placed
+        for placed in window.screen.board.cards
+        if placed.view.card == BY_NAME["June"].id and placed.zone is Zone.BATTLE
+    )
+    places = {poses[0].card: poses[0] for poses in glide._departures.values()}
+    by_distance = sorted(places, key=lambda card: places[card].center.distance_to(june.rect.center))
+    reached = {poses[0].card: poses[3] for poses in glide._departures.values()}
+    drawn, shadows, lights = {}, [], []
+    card = Painter.card
+
+    def record(painter, printed, face, center, size, *arguments, **options):
+        if printed is not None and printed.id in places and face is Face.COMPACT:
+            drawn[printed.id] = center, size
+        return card(painter, printed, face, center, size, *arguments, **options)
+
+    monkeypatch.setattr(Painter, "card", record)
+    monkeypatch.setattr(Painter, "shadow", lambda painter, *arguments, **options: shadows.append(arguments))
+    monkeypatch.setattr(Painter, "light", lambda painter, image, *arguments, **options: lights.append(image))
+    # the nearest has lifted off, the farthest not yet
+    window.stage._elapsed = glide.timeline.parts[0].seconds * (reached[by_distance[-1]] - 0.01)
+    window.app.draw()
+
+    nearest, farthest = by_distance[0], by_distance[-1]
+    assert reached[nearest] < reached[farthest]
+    assert drawn[nearest][0][1] < places[nearest].center.y - 1 and drawn[nearest][1][0] > places[nearest].size[0]
+    assert drawn[farthest][0][1] == places[farthest].center.y
+    assert shadows and "shockwave" in lights
+
+
+def test_a_creature_put_into_mana_without_being_destroyed_lifts_off_and_particles_are_drawn_into_it(monkeypatch):
+    table = Table(mine={"hand": ["Decadence of Life"]}, theirs={"battle": ["Qroax"]})
+    table.play("Decadence of Life")
+    window = AnimatedWindow(table, ME)
+    window.wait(10)
+
+    frames = leaving_frames(monkeypatch, window, "Qroax", table.choose(table.theirs("Qroax")))
+
+    glides = [frame for frame in frames if frame[0] == "leave"]
+    assert {face for _, faces, _ in glides for face in faces} == {Face.COMPACT, Face.MANA}
+    images = {image for _, _, images in glides for image in images}
+    assert animation.ELEMENT_PARTICLES[BY_NAME["Qroax"].element] in images
+    assert not images & {"cracks", *animation.SHARDS}
+    assert len(glides) * 0.02 == pytest.approx(pacing.INTO_MANA_TIME, abs=0.05)
+
+
+def test_a_destroyed_creature_that_goes_to_mana_shatters_into_its_mana_card(monkeypatch):
+    table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"battle": [engaged("Qroax")]})
+    table.match.zones[OPPONENT][Zone.BATTLE][0].mana_on_destroy = True
+    window = AnimatedWindow(table, ME)
+    window.wait(10)
+
+    frames = leaving_frames(monkeypatch, window, "Qroax", table.attack_creature("Zrul", "Qroax"))
+
+    leaving = [frame for frame in frames if frame[0] == "leave"]
+    assert {face for _, faces, _ in leaving for face in faces} == {Face.COMPACT, Face.MANA}
+    assert "cracks" in {image for _, _, images in leaving for image in images}
+
+
+def test_a_lone_creature_called_back_turns_over_into_its_full_card_over_its_whole_time(monkeypatch):
+    table = Table(mine={"hand": ["Spiral Surge"]}, theirs={"battle": ["Qroax"]})
+    table.play("Spiral Surge")
+    window = AnimatedWindow(table, ME)
+    window.wait(10)
+    window.happens(table.choose(table.theirs("Qroax")))
+    glide = step_with_moves(window, source=Zone.BATTLE)
+    [(lying, going, *_)] = glide._departures.values()
+    drawn = []
+    original = Painter.card
+
+    def record(painter, printed, face, center, size, angle=0.0, opacity=1.0, *arguments, **options):
+        if printed is not None and printed.name == "Qroax" and size[0] <= layout.HAND_WIDTH * 1.3:
+            drawn[-1].append((face, round(size[0]), center[1], opacity))
+        return original(painter, printed, face, center, size, angle, opacity, *arguments, **options)
+
+    monkeypatch.setattr(Painter, "card", record)
+    for share in (0.55, 0.65, 0.9):
+        drawn.append([])
+        window.stage._elapsed = glide.timeline.parts[0].seconds * share
+        window.app.draw()
+
+    (before,), (after,), (late,) = drawn
+    # one face at a time, never both: compact as it turns away, full as it comes round, narrow near the edge
+    assert before[0] is Face.COMPACT and after[0] is Face.FULL
+    assert all(opacity == 1.0 for _, _, _, opacity in (before, after, late))
+    assert before[1] < going.size[0] and after[1] < going.size[0]
+    # still turning near the end of its time, and no longer rising
+    assert late[1] < going.size[0] and late[2] == after[2]
+
+
+def test_a_destroyed_creature_leaves_a_ghost_that_becomes_solid_on_its_way(monkeypatch):
+    table = Table(Phase.ATTACK, {"battle": ["Zrul"]}, {"battle": [engaged("Qroax")]})
+    window = AnimatedWindow(table, ME)
+    window.wait(10)
+    window.happens(table.attack_creature("Zrul", "Qroax"))
+    glide = step_with_moves(window, source=Zone.BATTLE)
+    leave, flight = (part.seconds for part in glide.timeline.parts[:2])
+    colors = []
+    original = Painter.card
+
+    def record(painter, printed, face, center, size, angle=0.0, opacity=1.0, color="white", *arguments, **options):
+        if printed is not None and printed.name == "Qroax" and face is Face.FULL and size[0] < layout.HAND_WIDTH * 1.3:
+            colors.append((pygame.Color(color).r, round(opacity, 2)))
+        return original(painter, printed, face, center, size, angle, opacity, color, *arguments, **options)
+
+    monkeypatch.setattr(Painter, "card", record)
+    for at in (leave * 0.9, leave + flight * 0.3, leave + flight * 0.9):
+        window.stage._elapsed = at
+        window.app.draw()
+
+    (broken_red, broken), (early_red, early), (late_red, late) = colors
+    assert broken < early < late == 1.0
+    assert broken_red < early_red < late_red == 255
+
+
+def test_tsunami_sweeps_the_creatures_up_in_a_wave_from_left_to_right(monkeypatch):
+    # none of them among the mana
+    table = Table(mine={"hand": ["Tsunami"]}, theirs={"battle": ["Spark Skitterer", "Flux", "Qroax"]})
+    window = AnimatedWindow(table, ME)
+    window.wait(10)
+    window.happens(table.play("Tsunami"))
+    glide = step_with_moves(window, source=Zone.BATTLE)
+    assert {kind for _, _, kind, _, _ in glide._departures.values()} == {animation.Departure.WAVE}
+    places = {poses[0].card: poses[0] for poses in glide._departures.values()}
+    by_place = sorted(places, key=lambda card: places[card].center.x)
+    drawn, lights = {}, []
+    card = Painter.card
+
+    def record(painter, printed, face, center, size, *arguments, **options):
+        if printed is not None and printed.id in places:
+            drawn.setdefault(printed.id, center)
+        return card(painter, printed, face, center, size, *arguments, **options)
+
+    monkeypatch.setattr(Painter, "card", record)
+    monkeypatch.setattr(Painter, "light", lambda painter, image, *arguments, **options: lights.append(image))
+    # the crest has passed the first and not yet reached the last
+    reached = {poses[0].card: poses[3] for poses in glide._departures.values()}
+    window.stage._elapsed = glide.timeline.parts[0].seconds * (reached[by_place[-1]] - 0.01)
+    window.app.draw()
+
+    first, last = by_place[0], by_place[-1]
+    assert drawn[first][1] < places[first].center.y - 5
+    assert drawn[last][1] == places[last].center.y
+    assert {"wind", "trail", "splash"} <= set(lights)
